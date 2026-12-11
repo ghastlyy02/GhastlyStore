@@ -1,0 +1,4 @@
+# Скопируйте в local.properties и подставьте свои значения.
+# local.properties добавлен в .gitignore и не попадает в репозиторий.
+SUPABASE_URL=https://ваш-проект.supabase.co
+SUPABASE_ANON_KEY=ваш-anon-ключ
