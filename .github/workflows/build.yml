@@ -48,9 +48,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v0.4.0" \
-            --title "GhastlyStore 0.4.0" \
-            --notes "Material You, новости, профиль-печенька, репосты отзывов." \
-            "app/build/outputs/apk/debug/app-debug.apk#GhastlyStore-debug.apk" \
-          || gh release upload "v0.4.0" \
-            "app/build/outputs/apk/debug/app-debug.apk#GhastlyStore-debug.apk" --clobber
+          set -e
+          VERSION="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n1)"
+          TAG="v${VERSION}"
+          cp app/build/outputs/apk/debug/app-debug.apk GhastlyStore-debug.apk
+          echo "Публикуем $TAG"
+          gh release create "$TAG" \
+            --title "GhastlyStore $VERSION" \
+            --notes "Лента сообщества, посты, репосты с подписями, 5 фигур аватарки." \
+            "GhastlyStore-debug.apk" \
+          || gh release upload "$TAG" "GhastlyStore-debug.apk" --clobber
