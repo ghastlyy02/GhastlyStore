@@ -139,10 +139,10 @@ private fun DrawScope.drawCover(painter: Painter) {
         return
     }
     val factor = ContentScale.Crop.computeScaleFactor(intrinsic, size)
-    val dx = (size.width - intrinsic.width * factor.first) / 2f
-    val dy = (size.height - intrinsic.height * factor.second) / 2f
+    val dx = (size.width - intrinsic.width * factor.scaleX) / 2f
+    val dy = (size.height - intrinsic.height * factor.scaleY) / 2f
     translate(left = dx, top = dy) {
-        scale(scaleX = factor.first, scaleY = factor.second, pivot = Offset.Zero) {
+        scale(scaleX = factor.scaleX, scaleY = factor.scaleY, pivot = Offset.Zero) {
             with(painter) { draw(intrinsic) }
         }
     }
