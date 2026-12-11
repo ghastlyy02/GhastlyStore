@@ -1,0 +1,572 @@
+package com.ghastlystore.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+
+/** Лента сообщества: посты обычных пользователей, отдельно от официальных новостей. */
+@Composable
+fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
+    val query = state.feedQuery.trim()
+    val visible = state.feed.filter { post ->
+        query.isBlank() ||
+            post.content.contains(query, ignoreCase = true) ||
+            post.username.contains(query, ignoreCase = true)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Лента сообщества",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Посты пользователей · без официальных новостей",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { state.refreshFeed() }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Обновить ленту")
+                }
+            }
+        }
+
+        item {
+            OutlinedTextField(
+                value = state.feedQuery,
+                onValueChange = { state.feedQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = PillShape,
+                placeholder = { Text("Поиск по постам") },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                },
+                trailingIcon = {
+                    if (state.feedQuery.isNotBlank()) {
+                        IconButton(onClick = { state.feedQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                        }
+                    }
+                }
+            )
+        }
+
+        if (state.feedLoading) {
+            item { LoadingRow("Обновляем ленту…") }
+        }
+
+        if (!state.feedLoading && state.feed.isNotEmpty()) {
+            item {
+                Text(
+                    text = if (query.isBlank()) {
+                        "Публикаций: ${state.feed.size}"
+                    } else {
+                        "Найдено: ${visible.size}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (!state.feedLoading && visible.isEmpty()) {
+            item {
+                EmptyHint(
+                    icon = Icons.Rounded.Forum,
+                    title = if (state.feed.isEmpty()) "Пока тихо" else "Ничего не найдено",
+                    subtitle = if (state.feed.isEmpty()) {
+                        "Станьте первым: откройте профиль → «Посты» → «+ Добавить пост»"
+                    } else {
+                        "Попробуйте другой запрос или очистите поиск"
+                    }
+                )
+            }
+        }
+
+        items(visible, key = { it.id }) { post ->
+            PostCard(state = state, post = post)
+        }
+    }
+}
+
+/** Карточка пользовательского поста. Свои посты можно изменить или удалить. */
+@Composable
+fun PostCard(
+    state: StoreState,
+    post: Post,
+    showAuthor: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val mine = post.userId == state.deviceId
+    val author = state.profileForPost(post)
+    var menuOpen by remember(post.id) { mutableStateOf(false) }
+    var confirmDelete by remember(post.id) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(14.dp)
+    ) {
+        if (showAuthor) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CookieAvatar(
+                    imageUrl = author?.avatarUrl ?: "",
+                    name = post.username,
+                    size = 42.dp,
+                    shape = author?.shape ?: AvatarShapeKind.COOKIE,
+                    spin = false
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = post.username.ifBlank { "Пользователь" },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isOwnerName(post.username)) {
+                            Spacer(Modifier.width(2.dp))
+                            VerifiedBadge(
+                                size = 16.dp,
+                                onClick = { state.showOwnerBadge = true }
+                            )
+                        }
+                    }
+                    Text(
+                        text = post.date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (mine) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Меню поста")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Изменить") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    state.openPostComposer(post)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Удалить") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    confirmDelete = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (post.content.isNotBlank()) {
+            Text(text = post.content, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (post.hasMedia) {
+            Spacer(Modifier.height(10.dp))
+            PostMedia(
+                url = post.mediaUrl,
+                isVideo = post.isVideo,
+                height = 210.dp,
+                onClick = { openUrl(state.context, post.mediaUrl) }
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val reposted = state.isReposted(RepostKind.POST, post.id)
+            TextButton(
+                onClick = {
+                    state.toggleRepost(
+                        RepostTarget(
+                            kind = RepostKind.POST,
+                            targetId = post.id,
+                            post = post
+                        )
+                    )
+                },
+                shape = PillShape
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Repeat,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = if (reposted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (reposted) "В профиле" else "Репост",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (reposted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+            title = { Text("Удалить пост?") },
+            text = { Text("Пост исчезнет из ленты и из вашего профиля. Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        state.deletePost(post)
+                    }
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
+            }
+        )
+    }
+}
+
+/** Медиа поста: фото показывается сразу, видео открывается по нажатию. */
+@Composable
+fun PostMedia(
+    url: String,
+    isVideo: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit
+) {
+    if (isVideo) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(SmallShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+                        )
+                    )
+                )
+                .springClick(onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = "Смотреть видео",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+    } else {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(SmallShape)
+                .springClick(onClick)
+        )
+    }
+}
+
+/** Плашка репоста над публикацией: кто репостнул, подпись и сам контент. */
+@Composable
+fun RepostTile(
+    state: StoreState,
+    repost: RepostItem,
+    reposterName: String,
+    reposterAvatar: String,
+    reposterShape: AvatarShapeKind,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val clickModifier = if (onClick != null) Modifier.springClick(onClick) else Modifier
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(clickModifier)
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CookieAvatar(
+                imageUrl = reposterAvatar,
+                name = reposterName,
+                size = 30.dp,
+                shape = reposterShape,
+                spin = false
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = reposterName,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isOwnerName(reposterName)) {
+                        Spacer(Modifier.width(2.dp))
+                        VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
+                    }
+                }
+                Text(
+                    text = "репост · ${repost.date}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                Icons.Rounded.Repeat,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (repost.note.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = SmallShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ) {
+                Text(
+                    text = "«${repost.note}»",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 10.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        )
+
+        val review = repost.review
+        val post = repost.post
+        when {
+            review != null -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LabelChip(
+                        text = repost.appName.ifBlank { "ОТЗЫВ" }.take(20).uppercase(),
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = review.date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Stars(rating = review.stars.toFloat(), starSize = 14.dp)
+                Spacer(Modifier.height(4.dp))
+                Text(text = review.text, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "— ${review.author}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            post != null -> {
+                if (post.content.isNotBlank()) {
+                    Text(text = post.content, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (post.hasMedia) {
+                    Spacer(Modifier.height(8.dp))
+                    PostMedia(
+                        url = post.mediaUrl,
+                        isVideo = post.isVideo,
+                        height = 160.dp,
+                        onClick = { openUrl(state.context, post.mediaUrl) }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "— ${post.username}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** Отзыв в листе отзывов: автор, звёзды, текст и кнопка репоста. */
+@Composable
+fun ReviewTile(
+    state: StoreState,
+    review: Review,
+    onRepost: (() -> Unit)? = null,
+    reposted: Boolean = false
+) {
+    val author = state.authorProfile(review.author)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SmallShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CookieAvatar(
+                imageUrl = author?.avatarUrl ?: "",
+                name = review.author,
+                size = 34.dp,
+                shape = author?.shape ?: AvatarShapeKind.COOKIE,
+                spin = false
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = review.author,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isOwnerName(review.author)) {
+                        Spacer(Modifier.width(2.dp))
+                        VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
+                    }
+                }
+                Stars(rating = review.stars.toFloat(), starSize = 12.dp)
+            }
+            Text(
+                text = review.date,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(text = review.text, style = MaterialTheme.typography.bodySmall)
+        if (onRepost != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRepost, shape = PillShape) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (reposted) "В профиле" else "Репостнуть",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+    }
+}

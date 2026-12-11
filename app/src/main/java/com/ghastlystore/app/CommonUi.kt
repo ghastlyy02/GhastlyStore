@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.StarHalf
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,6 +117,38 @@ fun DevBadge(modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
+    }
+}
+
+/** Зелёная галочка владельца. Нажатие открывает окно «Владелец и создатель». */
+@Composable
+fun VerifiedBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+    onClick: (() -> Unit)? = null
+) {
+    val green = Color(0xFF1E9E55)
+    val icon: @Composable (Modifier) -> Unit = { m ->
+        Icon(
+            imageVector = Icons.Rounded.Verified,
+            contentDescription = "Владелец и создатель GhastlyStore",
+            tint = green,
+            modifier = m.size(size)
+        )
+    }
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .size(size + 8.dp)
+                .springClick(onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            icon(Modifier)
+        }
+    } else {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            icon(Modifier)
+        }
     }
 }
 

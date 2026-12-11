@@ -33,7 +33,7 @@ object LocalPrefs {
             put("username", profile.username)
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
-            put("cookie_shape", profile.cookieShape)
+            put("avatar_shape", profile.shape.id)
         }
         prefs(context).edit().putString(KEY_PROFILE, json.toString()).apply()
     }
@@ -47,7 +47,7 @@ object LocalPrefs {
                 username = json.optString("username"),
                 bio = json.optString("bio"),
                 avatarUrl = json.optString("avatar_url"),
-                cookieShape = json.optBoolean("cookie_shape", false)
+                shape = AvatarShapeKind.from(json.optString("avatar_shape"))
             )
         } catch (e: Exception) {
             null

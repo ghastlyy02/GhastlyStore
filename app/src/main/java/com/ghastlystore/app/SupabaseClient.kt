@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.UUID
 
 /**
  * Минимальный клиент Supabase REST + Storage без тяжёлых SDK:
@@ -23,6 +24,9 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val key = anonKey.trim()
 
     val isConfigured: Boolean = base.startsWith("https://") && key.isNotBlank()
+
+    private val profileColumns = "id,username,bio,avatar_url,avatar_shape"
+    private val profileColumnsLegacy = "id,username,bio,avatar_url"
 
     // ------------------------------------------------------------------ apps
 
@@ -54,6 +58,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("icon_url", iconUrl)
             put("apk_url", apkUrl)
             put("discord_url", discordUrl)
+            put("likes", 0)
         }
         val (code, body) = request("/rest/v1/apps", "POST", payload.toString())
         if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
@@ -77,12 +82,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             "GET"
         )
         if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
-        val result = ArrayList<Review>(array.length())
-        for (index in 0 until array.length()) {
-            result.add(array.getJSONObject(index).toReview())
-        }
-        result
+        parseReviews(body)
     }
 
     suspend fun fetchReviews(appId: String): List<Review> = withContext(Dispatchers.IO) {
@@ -92,12 +92,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             "GET"
         )
         if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
-        val result = ArrayList<Review>(array.length())
-        for (index in 0 until array.length()) {
-            result.add(array.getJSONObject(index).toReview())
-        }
-        result
+        parseReviews(body)
     }
 
     suspend fun postReview(appId: String, author: String, stars: Int, text: String): Review =
@@ -125,63 +120,196 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             }
         }
 
+    private fun parseReviews(body: String): List<Review> {
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = ArrayList<Review>(array.length())
+        for (index in 0 until array.length()) {
+            result.add(array.getJSONObject(index).toReview())
+        }
+        return result
+    }
+
     // ------------------------------------------------------------------ news
 
     suspend fun fetchNews(): List<NewsItem> = withContext(Dispatchers.IO) {
         val (code, body) = request(
-            "/rest/v1/news?select=id,title,content,media_url,media_type,created_at" +
+            "/rest/v1/news?select=id,title,content,media_url,media_type,category,created_at" +
                 "&order=created_at.desc&limit=100",
             "GET"
         )
-        if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
-        val result = ArrayList<NewsItem>(array.length())
-        for (index in 0 until array.length()) {
-            result.add(array.getJSONObject(index).toNews())
+        if (code !in 200..299) {
+            // Колонки category может ещё не быть — читаем без неё.
+            val (fallbackCode, fallbackBody) = request(
+                "/rest/v1/news?select=id,title,content,media_url,media_type,created_at" +
+                    "&order=created_at.desc&limit=100",
+                "GET"
+            )
+            if (fallbackCode !in 200..299) {
+                throw IOException("Supabase $fallbackCode: ${fallbackBody.take(160)}")
+            }
+            return@withContext parseNews(fallbackBody)
         }
-        result
+        parseNews(body)
     }
 
     suspend fun createNews(
         title: String,
         content: String,
         mediaUrl: String,
-        mediaType: String
+        mediaType: String,
+        category: String
     ): NewsItem = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("title", title)
             put("content", content)
             put("media_url", mediaUrl)
             put("media_type", if (mediaType.equals("video", true)) "video" else "image")
+            put("category", category.ifBlank { NewsCategories.DEFAULT })
         }
         val (code, body) = request("/rest/v1/news", "POST", payload.toString())
-        if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
+        if (code !in 200..299) {
+            // Схема без category: публикуем без неё.
+            if (body.contains("category")) {
+                payload.remove("category")
+                val (retryCode, retryBody) = request("/rest/v1/news", "POST", payload.toString())
+                if (retryCode !in 200..299) throw IOException("Supabase $retryCode: ${retryBody.take(160)}")
+                val retryArray = if (retryBody.isBlank()) JSONArray() else JSONArray(retryBody)
+                if (retryArray.length() == 0) throw IOException("Сервер не вернул новость")
+                return@withContext retryArray.getJSONObject(0).toNews()
+            }
+            throw IOException("Supabase $code: ${body.take(160)}")
+        }
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         if (array.length() == 0) throw IOException("Сервер не вернул новость")
         array.getJSONObject(0).toNews()
     }
 
+    private fun parseNews(body: String): List<NewsItem> {
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = ArrayList<NewsItem>(array.length())
+        for (index in 0 until array.length()) {
+            result.add(array.getJSONObject(index).toNews())
+        }
+        return result
+    }
+
+    // ----------------------------------------------------------------- posts
+
+    suspend fun fetchPosts(limit: Int = 100): List<Post> = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/posts?select=id,user_id,username,content,media_url,media_type,created_at" +
+                "&order=created_at.desc&limit=$limit",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        parsePosts(body)
+    }
+
+    suspend fun fetchPostsByUser(userId: String): List<Post> = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/posts?user_id=eq.${enc(userId)}" +
+                "&select=id,user_id,username,content,media_url,media_type,created_at" +
+                "&order=created_at.desc&limit=100",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        parsePosts(body)
+    }
+
+    suspend fun createPost(
+        userId: String,
+        username: String,
+        content: String,
+        mediaUrl: String,
+        mediaType: String
+    ): Post = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("user_id", userId)
+            put("username", username)
+            put("content", content)
+            put("media_url", mediaUrl)
+            put("media_type", mediaType)
+        }
+        val (code, body) = request("/rest/v1/posts", "POST", payload.toString())
+        if (code !in 200..299) {
+            throw IOException(postsErrorMessage(code, body))
+        }
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        if (array.length() == 0) throw IOException("Сервер не вернул пост")
+        array.getJSONObject(0).toPost()
+    }
+
+    suspend fun updatePost(
+        postId: String,
+        content: String,
+        mediaUrl: String,
+        mediaType: String
+    ): Post? = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("content", content)
+            put("media_url", mediaUrl)
+            put("media_type", mediaType)
+        }
+        val (code, body) = request("/rest/v1/posts?id=eq.${enc(postId)}", "PATCH", payload.toString())
+        if (code !in 200..299) throw IOException(postsErrorMessage(code, body))
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        if (array.length() == 0) null else array.getJSONObject(0).toPost()
+    }
+
+    suspend fun deletePost(postId: String): Boolean = withContext(Dispatchers.IO) {
+        val (code, _) = request("/rest/v1/posts?id=eq.${enc(postId)}", "DELETE")
+        code in 200..299
+    }
+
+    private fun parsePosts(body: String): List<Post> {
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = ArrayList<Post>(array.length())
+        for (index in 0 until array.length()) {
+            result.add(array.getJSONObject(index).toPost())
+        }
+        return result
+    }
+
+    private fun postsErrorMessage(code: Int, body: String): String =
+        if (code == 404 || body.contains("PGRST205")) {
+            "Таблица posts не создана. Выполните SQL из README в Supabase SQL Editor."
+        } else {
+            "Supabase $code: ${body.take(160)}"
+        }
+
     // -------------------------------------------------------------- profiles
 
     suspend fun fetchProfile(id: String): Profile? = withContext(Dispatchers.IO) {
-        val (code, body) = request(
-            "/rest/v1/profiles?id=eq.${enc(id)}&select=id,username,bio,avatar_url,cookie_shape&limit=1",
+        val modern = request(
+            "/rest/v1/profiles?id=eq.${enc(id)}&select=$profileColumns&limit=1",
             "GET"
         )
-        if (code !in 200..299) return@withContext null
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val response = if (modern.first in 200..299) {
+            modern
+        } else {
+            request("/rest/v1/profiles?id=eq.${enc(id)}&select=$profileColumnsLegacy&limit=1", "GET")
+        }
+        if (response.first !in 200..299) return@withContext null
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) null else array.getJSONObject(0).toProfile()
     }
 
     suspend fun fetchProfileByUsername(username: String): Profile? = withContext(Dispatchers.IO) {
         if (username.isBlank()) return@withContext null
-        val (code, body) = request(
-            "/rest/v1/profiles?username=eq.${enc(username)}" +
-                "&select=id,username,bio,avatar_url,cookie_shape&limit=1",
+        val modern = request(
+            "/rest/v1/profiles?username=eq.${enc(username)}&select=$profileColumns&limit=1",
             "GET"
         )
-        if (code !in 200..299) return@withContext null
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val response = if (modern.first in 200..299) {
+            modern
+        } else {
+            request(
+                "/rest/v1/profiles?username=eq.${enc(username)}&select=$profileColumnsLegacy&limit=1",
+                "GET"
+            )
+        }
+        if (response.first !in 200..299) return@withContext null
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) null else array.getJSONObject(0).toProfile()
     }
 
@@ -190,17 +318,45 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             val clean = names.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(60)
             if (clean.isEmpty()) return@withContext emptyMap()
             val list = clean.joinToString(",", prefix = "(", postfix = ")") { "\"${it.replace("\"", "")}\"" }
-            val (code, body) = request(
-                "/rest/v1/profiles?username=in.${enc(list)}" +
-                    "&select=id,username,bio,avatar_url,cookie_shape",
+            val modern = request(
+                "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumns",
                 "GET"
             )
-            if (code !in 200..299) return@withContext emptyMap()
-            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            val response = if (modern.first in 200..299) {
+                modern
+            } else {
+                request("/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
+            }
+            if (response.first !in 200..299) return@withContext emptyMap()
+            val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
             val result = HashMap<String, Profile>()
             for (index in 0 until array.length()) {
                 val profile = array.getJSONObject(index).toProfile()
                 result[profile.username] = profile
+            }
+            result
+        }
+
+    suspend fun fetchProfilesByIds(ids: List<String>): Map<String, Profile> =
+        withContext(Dispatchers.IO) {
+            val clean = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(60)
+            if (clean.isEmpty()) return@withContext emptyMap()
+            val list = clean.joinToString(",", prefix = "(", postfix = ")") { "\"${it.replace("\"", "")}\"" }
+            val modern = request(
+                "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumns",
+                "GET"
+            )
+            val response = if (modern.first in 200..299) {
+                modern
+            } else {
+                request("/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
+            }
+            if (response.first !in 200..299) return@withContext emptyMap()
+            val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
+            val result = HashMap<String, Profile>()
+            for (index in 0 until array.length()) {
+                val profile = array.getJSONObject(index).toProfile()
+                result[profile.id] = profile
             }
             result
         }
@@ -211,7 +367,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("username", profile.username)
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
-            put("cookie_shape", profile.cookieShape)
+            put("avatar_shape", profile.shape.id)
         }
         val (code, body) = request(
             "/rest/v1/profiles",
@@ -219,74 +375,135 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             payload.toString(),
             prefer = "resolution=merge-duplicates,return=representation"
         )
-        if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
+        if (code !in 200..299) {
+            // Старая схема без avatar_shape: сохраняем остальные поля.
+            if (body.contains("avatar_shape")) {
+                payload.remove("avatar_shape")
+                val (retryCode, retryBody) = request(
+                    "/rest/v1/profiles",
+                    "POST",
+                    payload.toString(),
+                    prefer = "resolution=merge-duplicates,return=representation"
+                )
+                if (retryCode !in 200..299) throw IOException("Supabase $retryCode: ${retryBody.take(160)}")
+                return@withContext profile
+            }
+            throw IOException("Supabase $code: ${body.take(160)}")
+        }
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         if (array.length() == 0) profile else array.getJSONObject(0).toProfile()
     }
 
     // --------------------------------------------------------------- reposts
 
-    suspend fun fetchRepostIds(userId: String): Set<String> = withContext(Dispatchers.IO) {
-        val (code, body) = request(
-            "/rest/v1/reposts?user_id=eq.${enc(userId)}&select=review_id&limit=300",
+    /** Ключи вида «review:uuid» / «post:uuid» — что я уже репостнул. */
+    suspend fun fetchRepostKeys(userId: String): Set<String> = withContext(Dispatchers.IO) {
+        val modern = request(
+            "/rest/v1/reposts?user_id=eq.${enc(userId)}&select=review_id,post_id&limit=300",
             "GET"
         )
-        if (code !in 200..299) return@withContext emptySet()
+        val body: String
+        if (modern.first in 200..299) {
+            body = modern.second
+        } else {
+            val legacy = request(
+                "/rest/v1/reposts?user_id=eq.${enc(userId)}&select=review_id&limit=300",
+                "GET"
+            )
+            if (legacy.first !in 200..299) return@withContext emptySet()
+            body = legacy.second
+        }
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         val result = HashSet<String>()
         for (index in 0 until array.length()) {
-            val id = array.getJSONObject(index).optString("review_id")
-            if (id.isNotBlank()) result.add(id)
+            val row = array.getJSONObject(index)
+            val reviewId = row.optString("review_id")
+            val postId = row.optString("post_id")
+            if (reviewId.isNotBlank()) result.add(repostKey(RepostKind.REVIEW, reviewId))
+            if (postId.isNotBlank()) result.add(repostKey(RepostKind.POST, postId))
         }
         result
     }
 
     suspend fun fetchReposts(userId: String): List<RepostItem> = withContext(Dispatchers.IO) {
-        val (code, body) = request(
+        val modern = request(
             "/rest/v1/reposts?user_id=eq.${enc(userId)}" +
-                "&select=id,review_id,created_at&order=created_at.desc&limit=100",
+                "&select=id,review_id,post_id,note,created_at&order=created_at.desc&limit=100",
             "GET"
         )
-        if (code !in 200..299) return@withContext emptyList()
+        val hasNotes = modern.first in 200..299
+        val body: String
+        if (hasNotes) {
+            body = modern.second
+        } else {
+            // Старая схема без note/post_id.
+            val legacy = request(
+                "/rest/v1/reposts?user_id=eq.${enc(userId)}" +
+                    "&select=id,review_id,created_at&order=created_at.desc&limit=100",
+                "GET"
+            )
+            if (legacy.first !in 200..299) return@withContext emptyList()
+            body = legacy.second
+        }
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         if (array.length() == 0) return@withContext emptyList()
 
-        val repostRows = ArrayList<Triple<String, String, String>>(array.length())
+        data class Row(val id: String, val kind: RepostKind, val target: String, val note: String, val created: String)
+
+        val rows = ArrayList<Row>(array.length())
         for (index in 0 until array.length()) {
-            val row = array.getJSONObject(index)
-            repostRows.add(
-                Triple(
-                    row.optString("id"),
-                    row.optString("review_id"),
-                    row.optString("created_at")
-                )
+            val obj = array.getJSONObject(index)
+            val reviewId = obj.optString("review_id")
+            val postId = if (hasNotes) obj.optString("post_id") else ""
+            val note = if (hasNotes) obj.optString("note") else ""
+            when {
+                reviewId.isNotBlank() -> rows.add(Row(obj.optString("id"), RepostKind.REVIEW, reviewId, note, obj.optString("created_at")))
+                postId.isNotBlank() -> rows.add(Row(obj.optString("id"), RepostKind.POST, postId, note, obj.optString("created_at")))
+            }
+        }
+        if (rows.isEmpty()) return@withContext emptyList()
+
+        val reviewIds = rows.filter { it.kind == RepostKind.REVIEW }.map { it.target }.distinct()
+        val postIds = rows.filter { it.kind == RepostKind.POST }.map { it.target }.distinct()
+
+        val reviewsById = HashMap<String, Review>()
+        if (reviewIds.isNotEmpty()) {
+            val list = reviewIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
+            val (rcode, rbody) = request(
+                "/rest/v1/reviews?id=in.${enc(list)}&select=id,app_id,author,rating,comment,created_at",
+                "GET"
             )
+            if (rcode in 200..299) {
+                val rarray = if (rbody.isBlank()) JSONArray() else JSONArray(rbody)
+                for (index in 0 until rarray.length()) {
+                    val review = rarray.getJSONObject(index).toReview()
+                    reviewsById[review.id] = review
+                }
+            }
         }
 
-        val reviewIds = repostRows.map { it.second }.filter { it.isNotBlank() }.distinct()
-        if (reviewIds.isEmpty()) return@withContext emptyList()
-        val reviewList = reviewIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
-        val (rcode, rbody) = request(
-            "/rest/v1/reviews?id=in.${enc(reviewList)}" +
-                "&select=id,app_id,author,rating,comment,created_at",
-            "GET"
-        )
-        if (rcode !in 200..299) return@withContext emptyList()
-        val rarray = if (rbody.isBlank()) JSONArray() else JSONArray(rbody)
-        val reviewsById = HashMap<String, Review>()
-        for (index in 0 until rarray.length()) {
-            val review = rarray.getJSONObject(index).toReview()
-            reviewsById[review.id] = review
+        val postsById = HashMap<String, Post>()
+        if (postIds.isNotEmpty()) {
+            val list = postIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
+            val (pcode, pbody) = request(
+                "/rest/v1/posts?id=in.${enc(list)}" +
+                    "&select=id,user_id,username,content,media_url,media_type,created_at",
+                "GET"
+            )
+            if (pcode in 200..299) {
+                val parray = if (pbody.isBlank()) JSONArray() else JSONArray(pbody)
+                for (index in 0 until parray.length()) {
+                    val post = parray.getJSONObject(index).toPost()
+                    postsById[post.id] = post
+                }
+            }
         }
 
         val appIds = reviewsById.values.map { it.appId }.filter { it.isNotBlank() }.distinct()
         val appNames = HashMap<String, String>()
         if (appIds.isNotEmpty()) {
-            val appList = appIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
-            val (acode, abody) = request(
-                "/rest/v1/apps?id=in.${enc(appList)}&select=id,name",
-                "GET"
-            )
+            val list = appIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
+            val (acode, abody) = request("/rest/v1/apps?id=in.${enc(list)}&select=id,name", "GET")
             if (acode in 200..299) {
                 val aarray = if (abody.isBlank()) JSONArray() else JSONArray(abody)
                 for (index in 0 until aarray.length()) {
@@ -296,34 +513,104 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             }
         }
 
-        val result = ArrayList<RepostItem>(repostRows.size)
-        for (row in repostRows) {
-            val review = reviewsById[row.second] ?: continue
-            result.add(
-                RepostItem(
-                    repostId = row.first,
-                    review = review,
-                    appName = appNames[review.appId] ?: "Приложение"
-                )
-            )
+        val result = ArrayList<RepostItem>(rows.size)
+        for (row in rows) {
+            when (row.kind) {
+                RepostKind.REVIEW -> {
+                    val review = reviewsById[row.target] ?: continue
+                    result.add(
+                        RepostItem(
+                            repostId = row.id,
+                            kind = RepostKind.REVIEW,
+                            targetId = row.target,
+                            review = review,
+                            note = row.note,
+                            date = prettyDate(row.created),
+                            appName = appNames[review.appId] ?: "Приложение"
+                        )
+                    )
+                }
+                RepostKind.POST -> {
+                    val post = postsById[row.target] ?: continue
+                    result.add(
+                        RepostItem(
+                            repostId = row.id,
+                            kind = RepostKind.POST,
+                            targetId = row.target,
+                            post = post,
+                            note = row.note,
+                            date = prettyDate(row.created)
+                        )
+                    )
+                }
+            }
         }
         result
     }
 
-    /** true — репост сохранён (в том числе если уже был). */
-    suspend fun addRepost(userId: String, reviewId: String): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * Идемпотентный репост: id считается из (пользователь + цель),
+     * поэтому второй такой же репост получает 409 и не создаёт дубль.
+     */
+    private fun repostId(userId: String, kind: RepostKind, targetId: String): String =
+        UUID.nameUUIDFromBytes("repost|$userId|${kind.id}|$targetId".toByteArray(Charsets.UTF_8)).toString()
+
+    suspend fun addRepost(
+        userId: String,
+        kind: RepostKind,
+        targetId: String,
+        note: String = ""
+    ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
+            put("id", repostId(userId, kind, targetId))
             put("user_id", userId)
-            put("review_id", reviewId)
+            if (kind == RepostKind.REVIEW) put("review_id", targetId) else put("post_id", targetId)
+            put("note", note)
         }
-        val (code, _) = request("/rest/v1/reposts", "POST", payload.toString())
-        code in 200..299 || code == 409
+        val (code, body) = request("/rest/v1/reposts", "POST", payload.toString())
+        if (code == 409) return@withContext true
+        if (code !in 200..299) {
+            // Схема без post_id/note: пробуем минимальный набор полей.
+            val legacy = JSONObject().apply {
+                put("user_id", userId)
+                put("review_id", targetId)
+            }
+            if (kind == RepostKind.REVIEW) {
+                val (legacyCode, _) = request("/rest/v1/reposts", "POST", legacy.toString())
+                return@withContext legacyCode in 200..299 || legacyCode == 409
+            }
+            throw IOException("Supabase $code: ${body.take(160)}")
+        }
+        true
     }
 
-    suspend fun removeRepost(userId: String, reviewId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun removeRepost(userId: String, kind: RepostKind, targetId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val filter = if (kind == RepostKind.REVIEW) {
+                "review_id=eq.${enc(targetId)}"
+            } else {
+                "post_id=eq.${enc(targetId)}"
+            }
+            val (code, _) = request("/rest/v1/reposts?user_id=eq.${enc(userId)}&$filter", "DELETE")
+            code in 200..299
+        }
+
+    suspend fun setRepostNote(
+        userId: String,
+        kind: RepostKind,
+        targetId: String,
+        note: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val filter = if (kind == RepostKind.REVIEW) {
+            "review_id=eq.${enc(targetId)}"
+        } else {
+            "post_id=eq.${enc(targetId)}"
+        }
+        val payload = JSONObject().put("note", note).toString()
         val (code, _) = request(
-            "/rest/v1/reposts?user_id=eq.${enc(userId)}&review_id=eq.${enc(reviewId)}",
-            "DELETE"
+            "/rest/v1/reposts?user_id=eq.${enc(userId)}&$filter",
+            "PATCH",
+            payload
         )
         code in 200..299
     }
@@ -523,6 +810,21 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             mediaUrl = optString("media_url"),
             mediaType = optString("media_type").ifBlank { "image" },
             date = prettyDateTime(createdAt),
+            createdAt = createdAt,
+            category = optString("category").ifBlank { NewsCategories.DEFAULT }
+        )
+    }
+
+    private fun JSONObject.toPost(): Post {
+        val createdAt = optString("created_at")
+        return Post(
+            id = optString("id").ifBlank { "local-${createdAt.hashCode()}-${optString("content").hashCode()}" },
+            userId = optString("user_id"),
+            username = optString("username").ifBlank { "Пользователь" },
+            content = optString("content"),
+            mediaUrl = optString("media_url"),
+            mediaType = optString("media_type"),
+            date = prettyDateTime(createdAt),
             createdAt = createdAt
         )
     }
@@ -532,6 +834,6 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         username = optString("username"),
         bio = optString("bio"),
         avatarUrl = optString("avatar_url"),
-        cookieShape = optBoolean("cookie_shape", false)
+        shape = AvatarShapeKind.from(optString("avatar_shape"))
     )
 }

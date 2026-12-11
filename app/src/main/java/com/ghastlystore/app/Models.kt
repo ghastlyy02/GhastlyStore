@@ -16,7 +16,40 @@ enum class AppCategory(val label: String, val shortLabel: String) {
 enum class AppTab(val label: String) {
     STORE("Магазин"),
     NEWS("Новости"),
+    FEED("Лента"),
     PROFILE("Профиль")
+}
+
+/** Ник владельца проекта: только он пишет официальные новости. */
+const val OWNER_USERNAME = "!Ghastly"
+
+fun isOwnerName(name: String): Boolean =
+    name.trim().equals(OWNER_USERNAME, ignoreCase = true)
+
+/** Формы аватарки: картинка обрезается по фигуре, маска плавно вращается. */
+enum class AvatarShapeKind(val label: String, val id: String) {
+    COOKIE("Печенька", "cookie"),
+    CLOVER("Клевер", "clover"),
+    CIRCLE("Круг", "circle"),
+    SQUIRKLE("Сквиркл", "squirkle"),
+    FLOWER("Цветок", "flower");
+
+    companion object {
+        fun from(raw: String): AvatarShapeKind =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: COOKIE
+    }
+}
+
+/** Категории официальных новостей (фильтр в ленте). */
+object NewsCategories {
+    const val DEFAULT = "Обновления магазина"
+    val all = listOf(
+        "Обновления магазина",
+        "Моды",
+        "Лаунчеры",
+        "Анонсы",
+        "Гайды"
+    )
 }
 
 data class Review(
@@ -28,10 +61,28 @@ data class Review(
     val date: String
 )
 
-/** Запись ленты новостей (таблица news). */
+/** Запись официальной ленты (таблица news). */
 data class NewsItem(
     val id: String,
     val title: String,
+    val content: String,
+    val mediaUrl: String,
+    val mediaType: String,
+    val date: String,
+    val createdAt: String = "",
+    val category: String = NewsCategories.DEFAULT
+) {
+    val hasMedia: Boolean get() = mediaUrl.isNotBlank()
+    val isVideo: Boolean
+        get() = mediaType.equals("video", ignoreCase = true) ||
+            mediaUrl.matches(Regex(".*\\.(mp4|webm|mov|mkv|m4v)(\\?.*)?", RegexOption.IGNORE_CASE))
+}
+
+/** Пользовательский пост (таблица posts). */
+data class Post(
+    val id: String,
+    val userId: String,
+    val username: String,
     val content: String,
     val mediaUrl: String,
     val mediaType: String,
@@ -50,18 +101,33 @@ data class Profile(
     val username: String,
     val bio: String,
     val avatarUrl: String,
-    val cookieShape: Boolean
+    val shape: AvatarShapeKind = AvatarShapeKind.COOKIE
 ) {
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }
+    val isOwner: Boolean get() = isOwnerName(username)
 }
 
-/** Отзыв, сохранённый пользователем в профиль (таблица reposts). */
+enum class RepostKind(val id: String) {
+    REVIEW("review"),
+    POST("post")
+}
+
+/** Репост отзыва или поста (таблица reposts). */
 data class RepostItem(
     val repostId: String,
-    val review: Review,
-    val appName: String
-)
+    val kind: RepostKind,
+    val targetId: String,
+    val review: Review? = null,
+    val post: Post? = null,
+    val note: String = "",
+    val date: String = "",
+    val appName: String = ""
+) {
+    val key: String get() = repostKey(kind, targetId)
+}
+
+fun repostKey(kind: RepostKind, targetId: String): String = "${kind.id}:$targetId"
 
 class StoreApp(
     val id: String,

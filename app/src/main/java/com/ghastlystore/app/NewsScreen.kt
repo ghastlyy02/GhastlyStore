@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,17 +16,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,29 +50,111 @@ import coil.compose.AsyncImage
 
 @Composable
 fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
+    val query = state.newsQuery.trim()
+    val selected = state.selectedNewsCategories
+    val visible = state.news.filter { item ->
+        val byQuery = query.isBlank() ||
+            item.title.contains(query, ignoreCase = true) ||
+            item.content.contains(query, ignoreCase = true)
+        val byCategory = selected.isEmpty() || item.category in selected
+        byQuery && byCategory
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Новости",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        VerifiedBadge(
+                            size = 17.dp,
+                            onClick = { state.showOwnerBadge = true }
+                        )
+                    }
                     Text(
-                        text = "Лента новостей",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Лаунчеры, обновления и моды",
+                        text = "Официальная лента · пишет только ${OWNER_USERNAME}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = { state.refreshNews() }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
+                }
+                IconButton(onClick = { state.newsSearchOpen = !state.newsSearchOpen }) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = "Поиск по новостям",
+                        tint = if (state.newsSearchOpen) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                IconButton(onClick = { state.newsFilterOpen = true }) {
+                    Icon(
+                        Icons.Rounded.Menu,
+                        contentDescription = "Фильтр категорий",
+                        tint = if (selected.size < NewsCategories.all.size) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+        }
+
+        if (state.newsSearchOpen) {
+            item {
+                OutlinedTextField(
+                    value = state.newsQuery,
+                    onValueChange = { state.newsQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = PillShape,
+                    placeholder = { Text("Поиск по заголовку и тексту") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                    },
+                    trailingIcon = {
+                        if (state.newsQuery.isNotBlank()) {
+                            IconButton(onClick = { state.newsQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (selected.size < NewsCategories.all.size) {
+                    selected.forEach { category ->
+                        LabelChip(
+                            text = category,
+                            container = MaterialTheme.colorScheme.secondaryContainer,
+                            content = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    TextButton(onClick = { state.selectedNewsCategories = NewsCategories.all.toSet() }) {
+                        Text("Сбросить", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
@@ -69,18 +163,100 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
             item { LoadingRow("Обновляем ленту…") }
         }
 
-        if (!state.newsLoading && state.news.isEmpty()) {
+        if (!state.newsLoading && visible.isEmpty()) {
             item {
                 EmptyHint(
                     icon = Icons.Rounded.Newspaper,
-                    title = "Новостей пока нет",
-                    subtitle = "В Dev-режиме новость можно опубликовать с фото или видео"
+                    title = if (state.news.isEmpty()) "Новостей пока нет" else "Ничего не найдено",
+                    subtitle = if (state.news.isEmpty()) {
+                        "Официальные новости публикует владелец ${OWNER_USERNAME}"
+                    } else {
+                        "Измените запрос или включите другие категории в фильтре"
+                    }
                 )
             }
         }
 
-        items(state.news, key = { it.id }) { item ->
+        items(visible, key = { it.id }) { item ->
             NewsCard(state, item)
+        }
+    }
+
+    if (state.newsFilterOpen) {
+        NewsFilterSheet(state)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewsFilterSheet(state: StoreState) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = { state.newsFilterOpen = false },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Интересы",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Лента обновится под выбранные категории",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(
+                    onClick = { state.selectedNewsCategories = NewsCategories.all.toSet() }
+                ) { Text("Все") }
+            }
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(4.dp))
+
+            NewsCategories.all.forEach { category ->
+                val checked = state.selectedNewsCategories.contains(category)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(SmallShape)
+                        .springClick {
+                            state.selectedNewsCategories = if (checked) {
+                                state.selectedNewsCategories - category
+                            } else {
+                                state.selectedNewsCategories + category
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = category,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+
+            if (state.selectedNewsCategories.isEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Ни одна категория не выбрана — лента пустая. Нажмите «Все».",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }
@@ -158,9 +334,15 @@ private fun NewsCard(state: StoreState, item: NewsItem) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LabelChip(
-                        text = if (item.isVideo) "ВИДЕО" else "НОВОСТЬ",
+                        text = item.category.uppercase(),
                         container = MaterialTheme.colorScheme.primaryContainer,
                         content = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    LabelChip(
+                        text = if (item.isVideo) "ВИДЕО" else "НОВОСТЬ",
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        content = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
