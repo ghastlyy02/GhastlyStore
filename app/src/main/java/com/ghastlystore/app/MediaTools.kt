@@ -75,4 +75,50 @@ object MediaTools {
         }
         return file
     }
+
+    /**
+     * Скриншот приложения: пропорции не ломаем, просто уменьшаем
+     * длинную сторону до maxSide и сжимаем в JPEG.
+     */
+    fun compressScreenshot(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = 1440,
+        quality: Int = 84
+    ): File {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+
+        var sample = 1
+        if (width > 0 && height > 0) {
+            val longSide = maxOf(width, height)
+            while (longSide / (sample * 2) >= maxSide) {
+                sample *= 2
+            }
+        }
+
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: throw IOException("Не удалось прочитать скриншот")
+
+        val longSide = maxOf(decoded.width, decoded.height).coerceAtLeast(1)
+        val factor = if (longSide > maxSide) maxSide.toFloat() / longSide else 1f
+        val targetWidth = (decoded.width * factor).toInt().coerceAtLeast(1)
+        val targetHeight = (decoded.height * factor).toInt().coerceAtLeast(1)
+        val scaled = if (factor < 1f) {
+            Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+        } else {
+            decoded
+        }
+
+        val file = File(context.cacheDir, "shot-${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        }
+        return file
+    }
 }

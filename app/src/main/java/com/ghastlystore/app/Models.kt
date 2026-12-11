@@ -116,7 +116,7 @@ enum class BadgeKind(
         "GHASTLYTESTER26"
     ),
     BRO(
-        "Bro",
+        "BRO",
         "BRO",
         "Единственный скруглённый квадратный бейдж для друзей. Открывается промокодом.",
         "GHASTLYBRO26"

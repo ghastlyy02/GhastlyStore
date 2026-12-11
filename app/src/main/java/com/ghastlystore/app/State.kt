@@ -670,7 +670,7 @@ class StoreState(
                 request.screenshotUrls.forEach { uploadedScreenshots.add(it) }
                 request.screenshots.forEachIndexed { index, uri ->
                     try {
-                        val file = MediaTools.compressImage(context, uri, 1280, 84)
+                        val file = MediaTools.compressScreenshot(context, uri)
                         val url = supabase.uploadFile(
                             file,
                             "shots",

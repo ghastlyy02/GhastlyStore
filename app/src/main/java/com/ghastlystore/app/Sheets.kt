@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
@@ -220,9 +223,9 @@ fun PublishAppSheet(state: StoreState) {
                         leadingIcon = {
                             Icon(
                                 imageVector = if (item == StoreKind.GAME) {
-                                    androidx.compose.material.icons.Icons.Rounded.Extension
+                                    Icons.Rounded.Extension
                                 } else {
-                                    androidx.compose.material.icons.Icons.Rounded.Add
+                                    Icons.Rounded.Add
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
@@ -366,7 +369,7 @@ fun PublishAppSheet(state: StoreState) {
                             AsyncImage(
                                 model = uri,
                                 contentDescription = "Скриншот ${index + 1}",
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxSize(),
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
                             )
                             Surface(
