@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -41,3 +41,16 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Прямая ссылка на APK без распаковки zip:
+      # releases/latest/download/GhastlyStore-debug.apk
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v0.4.0" \
+            --title "GhastlyStore 0.4.0" \
+            --notes "Material You, новости, профиль-печенька, репосты отзывов." \
+            "app/build/outputs/apk/debug/app-debug.apk#GhastlyStore-debug.apk" \
+          || gh release upload "v0.4.0" \
+            "app/build/outputs/apk/debug/app-debug.apk#GhastlyStore-debug.apk" --clobber
