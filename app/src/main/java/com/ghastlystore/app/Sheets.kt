@@ -140,15 +140,20 @@ fun PublishAppSheet(state: StoreState) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = state.context
 
+    var kind by remember {
+        mutableStateOf(if (state.tab == AppTab.GAMES) StoreKind.GAME else StoreKind.APP)
+    }
     var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(AppCategory.MODS) }
+    var category by remember { mutableStateOf("Инструменты") }
     var version by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var iconUrl by remember { mutableStateOf("") }
     var apkUrl by remember { mutableStateOf("") }
-    var discordUrl by remember { mutableStateOf("") }
+    var sizeMb by remember { mutableStateOf("") }
+    var ageRating by remember { mutableStateOf("12+") }
     var apkUri by remember { mutableStateOf<Uri?>(null) }
     var apkFileName by remember { mutableStateOf("") }
+    var screenshots by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val pickApk = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -156,6 +161,21 @@ fun PublishAppSheet(state: StoreState) {
             apkFileName = MediaTools.displayName(context, uri) ?: "app.apk"
         }
     }
+
+    val pickScreenshots = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            screenshots = (screenshots + uris).take(8)
+        }
+    }
+
+    val appCategories = listOf(
+        "Инструменты", "Медиа", "Соцсети", "Продуктивность", "Моды", "Фото"
+    )
+    val gameCategories = listOf(
+        "Аркады", "Экшн", "Головоломки", "Стратегии", "Симуляторы", "Гонки"
+    )
 
     ModalBottomSheet(
         onDismissRequest = { if (!state.publishing) state.showPublishApp = false },
@@ -172,7 +192,7 @@ fun PublishAppSheet(state: StoreState) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Новое приложение",
+                    text = "Новая публикация",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -181,21 +201,56 @@ fun PublishAppSheet(state: StoreState) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Публикация в таблицу apps и bucket apks",
+                text = "Публикация появится в каталоге и в вашем профиле",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StoreKind.values().forEach { item ->
+                    FilterChip(
+                        selected = kind == item,
+                        onClick = {
+                            kind = item
+                            category = if (item == StoreKind.GAME) gameCategories.first() else appCategories.first()
+                        },
+                        enabled = !state.publishing,
+                        label = { Text(item.label) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (item == StoreKind.GAME) {
+                                    androidx.compose.material.icons.Icons.Rounded.Extension
+                                } else {
+                                    androidx.compose.material.icons.Icons.Rounded.Add
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
 
             FormField(value = name, onValueChange = { name = it }, label = "Название")
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppCategory.values().forEach { item ->
+            Text(
+                text = "Категория",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                (if (kind == StoreKind.GAME) gameCategories else appCategories).forEach { item ->
                     FilterChip(
                         selected = category == item,
                         onClick = { category = item },
                         enabled = !state.publishing,
-                        label = { Text(item.label) }
+                        label = { Text(item) }
                     )
                 }
             }
@@ -209,6 +264,32 @@ fun PublishAppSheet(state: StoreState) {
                 singleLine = false,
                 minLines = 3
             )
+            Spacer(Modifier.height(12.dp))
+            FormField(
+                value = sizeMb,
+                onValueChange = { value ->
+                    sizeMb = value.filter { it.isDigit() || it == '.' || it == ',' }.take(7)
+                },
+                label = "Размер в МБ (например 48.6)",
+                keyboardType = KeyboardType.Decimal
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Возрастной рейтинг",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("3+", "12+", "16+", "18+").forEach { rating ->
+                    FilterChip(
+                        selected = ageRating == rating,
+                        onClick = { ageRating = rating },
+                        enabled = !state.publishing,
+                        label = { Text(rating) }
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             FormField(
                 value = iconUrl,
@@ -246,27 +327,90 @@ fun PublishAppSheet(state: StoreState) {
                     Text("Убрать файл")
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            FormField(
-                value = discordUrl,
-                onValueChange = { discordUrl = it },
-                label = "Discord авторов (https://…)",
-                keyboardType = KeyboardType.Uri
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Скриншоты (до 8)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { pickScreenshots.launch("image/*") },
+                enabled = !state.publishing,
+                modifier = Modifier.fillMaxWidth(),
+                shape = SmallShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (screenshots.isEmpty()) {
+                        "Добавить скриншоты"
+                    } else {
+                        "Добавлено: ${screenshots.size}"
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            if (screenshots.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(screenshots.size) { index ->
+                        val uri = screenshots[index]
+                        Box(
+                            modifier = Modifier
+                                .size(74.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = "Скриншот ${index + 1}",
+                                modifier = Modifier.fillMaxWidth(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(3.dp)
+                                    .size(22.dp)
+                                    .springClick {
+                                        if (!state.publishing) {
+                                            screenshots = screenshots.filterIndexed { i, _ -> i != index }
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Убрать скриншот",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
                     state.publishApp(
                         PublishRequest(
                             name = name.trim(),
+                            kind = kind,
                             category = category,
                             version = version.ifBlank { "1.0.0" }.trim(),
                             description = description.ifBlank { "Описание пока не добавлено" }.trim(),
                             iconUrl = iconUrl.trim(),
                             apkUrl = apkUrl.trim(),
-                            discordUrl = discordUrl.trim(),
                             apkUri = apkUri,
-                            apkFileName = apkFileName.ifBlank { "app.apk" }
+                            apkFileName = apkFileName.ifBlank { "app.apk" },
+                            sizeMb = sizeMb.replace(',', '.').toFloatOrNull() ?: 0f,
+                            ageRating = ageRating,
+                            screenshots = screenshots
                         )
                     )
                 },
@@ -481,220 +625,6 @@ fun PublishNewsSheet(state: StoreState) {
                 }
             }
             Spacer(Modifier.height(28.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReviewsSheet(state: StoreState) {
-    val app = state.reviewsTarget ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-
-    var stars by remember(app.id) { mutableIntStateOf(5) }
-    var text by remember(app.id) { mutableStateOf("") }
-    var loading by remember(app.id) { mutableStateOf(state.supabase.isConfigured) }
-    var loadError by remember(app.id) { mutableStateOf<String?>(null) }
-    var submitting by remember(app.id) { mutableStateOf(false) }
-
-    LaunchedEffect(app.id) {
-        if (!state.supabase.isConfigured) {
-            loading = false
-            return@LaunchedEffect
-        }
-        loading = true
-        loadError = null
-        try {
-            val remote = state.supabase.fetchReviews(app.id)
-            app.reviews.clear()
-            app.reviews.addAll(remote)
-        } catch (e: Exception) {
-            loadError = e.message ?: "Не удалось загрузить отзывы"
-        } finally {
-            loading = false
-        }
-    }
-
-    val submit: () -> Unit = {
-        if (text.isNotBlank() && !submitting) {
-            val author = state.profile?.username?.takeIf { it.isNotBlank() } ?: "Гость"
-            val reviewText = text.trim()
-            val reviewStars = stars
-            if (!state.supabase.isConfigured) {
-                app.reviews.add(
-                    0,
-                    Review(
-                        id = "local-${System.currentTimeMillis()}",
-                        appId = app.id,
-                        author = author,
-                        stars = reviewStars,
-                        text = reviewText,
-                        date = todayLabel()
-                    )
-                )
-                text = ""
-                stars = 5
-            } else {
-                submitting = true
-                scope.launch {
-                    try {
-                        val created = state.supabase.postReview(app.id, author, reviewStars, reviewText)
-                        app.reviews.add(0, created)
-                        text = ""
-                        stars = 5
-                        loadError = null
-                        state.toast("Спасибо за отзыв!")
-                    } catch (e: Exception) {
-                        loadError = e.message ?: "Не удалось отправить отзыв"
-                    } finally {
-                        submitting = false
-                    }
-                }
-            }
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = { state.reviewsTarget = null },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .imePadding()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = app.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (app.reviews.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${formatRating(app.averageRating)} · ${app.reviews.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider()
-
-            when {
-                loading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(80.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                }
-                app.reviews.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(90.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = loadError ?: "Пока нет отзывов. Будьте первым!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (loadError != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
-                    }
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 300.dp),
-                        contentPadding = PaddingValues(vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(app.reviews, key = { it.id }) { review ->
-                            ReviewTile(
-                                state = state,
-                                review = review,
-                                onRepost = {
-                                    state.toggleRepost(
-                                        RepostTarget(
-                                            kind = RepostKind.REVIEW,
-                                            targetId = review.id,
-                                            review = review,
-                                            appName = app.name
-                                        )
-                                    )
-                                },
-                                reposted = state.isReposted(RepostKind.REVIEW, review.id)
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Оставить отзыв",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Stars(rating = stars.toFloat(), starSize = 28.dp, onSelect = { stars = it })
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text("Ваш отзыв") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 4,
-                shape = SmallShape
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = submit,
-                enabled = text.isNotBlank() && !submitting,
-                modifier = Modifier.fillMaxWidth(),
-                shape = SmallShape,
-                contentPadding = PaddingValues(vertical = 14.dp)
-            ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Отправка…", fontWeight = FontWeight.SemiBold)
-                } else {
-                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Отправить", fontWeight = FontWeight.SemiBold)
-                }
-            }
-            if (state.profile?.username.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Подсказка: заполните никнейм в профиле, чтобы отзыв подписался вашим именем.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -1154,6 +1084,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
     var profile by remember(username) { mutableStateOf<Profile?>(null) }
     var posts by remember(username) { mutableStateOf<List<Post>>(emptyList()) }
     var reposts by remember(username) { mutableStateOf<List<RepostItem>>(emptyList()) }
+    var appsByAuthor by remember(username) { mutableStateOf<List<StoreApp>>(emptyList()) }
     var loading by remember(username) { mutableStateOf(state.supabase.isConfigured) }
 
     LaunchedEffect(username) {
@@ -1168,6 +1099,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
             if (remote != null) {
                 posts = state.supabase.fetchPostsByUser(remote.id)
                 reposts = state.supabase.fetchReposts(remote.id)
+                appsByAuthor = state.supabase.fetchAppsByDeveloper(remote.id)
             }
         } catch (e: Exception) {
             // остаётся заглушка
@@ -1195,7 +1127,10 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                         name = profile?.displayName ?: username,
                         size = 84.dp,
                         shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                        spin = true
+                        spin = profile?.spinShape ?: true,
+                        ghostFrame = profile?.ghostFrame == true &&
+                            profile?.badges?.contains(BadgeKind.CREATOR) == true &&
+                            isOwnerName(profile?.username ?: username)
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -1216,6 +1151,15 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                                 )
                             }
                         }
+                        val badges = profile?.visibleBadges ?: emptyList()
+                        if (badges.isNotEmpty()) {
+                            Spacer(Modifier.height(5.dp))
+                            BadgesRow(
+                                badges = badges,
+                                size = 21.dp,
+                                onBadgeClick = { state.openedBadge = it }
+                            )
+                        }
                         Text(
                             text = profile?.bio?.takeIf { it.isNotBlank() } ?: "Без описания",
                             style = MaterialTheme.typography.bodySmall,
@@ -1224,6 +1168,26 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+
+            item {
+                HorizontalDivider()
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Игры и приложения · ${appsByAuthor.size}")
+            }
+
+            if (!loading && appsByAuthor.isEmpty()) {
+                item {
+                    Text(
+                        text = "Пользователь пока не публиковал приложения.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                items(appsByAuthor, key = { it.id }) { app ->
+                    StoreRow(state = state, app = app)
                 }
             }
 

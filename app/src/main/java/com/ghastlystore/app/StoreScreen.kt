@@ -1,6 +1,5 @@
 package com.ghastlystore.app
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,36 +14,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,72 +39,97 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import java.util.Locale
 
+/**
+ * Каталог в стиле Google Play: поиск, карточка создателя и
+ * аккуратные строки с иконкой 56.dp и статистикой.
+ */
 @Composable
-fun StoreScreen(state: StoreState, contentPadding: PaddingValues) {
-    val visible = state.apps.filter { app ->
-        val byCategory = state.categoryFilter == null || app.category == state.categoryFilter
-        val query = state.search.trim()
-        val bySearch = query.isBlank() ||
-            app.name.contains(query, ignoreCase = true) ||
-            app.description.contains(query, ignoreCase = true)
-        byCategory && bySearch
-    }
+fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues) {
+    val list = state.appsFor(kind)
+    val official = state.officialApp()
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         item {
             OutlinedTextField(
                 value = state.search,
                 onValueChange = { state.search = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Поиск приложений и модов") },
+                placeholder = { Text("Поиск в ${kind.label.lowercase(Locale.getDefault())}ах") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(22.dp)
             )
         }
 
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = state.categoryFilter == null,
-                        onClick = { state.categoryFilter = null },
-                        label = { Text("Все") }
-                    )
-                }
-                items(AppCategory.values().toList()) { category ->
-                    FilterChip(
-                        selected = state.categoryFilter == category,
-                        onClick = {
-                            state.categoryFilter = if (state.categoryFilter == category) null else category
-                        },
-                        label = { Text(category.label) }
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (kind == StoreKind.GAME) "Игры" else "Приложения",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.weight(1f))
+                if (state.canPublishApps) {
+                    TextButton(onClick = { state.showPublishApp = true }) {
+                        Text("Опубликовать")
+                    }
                 }
             }
         }
 
         if (state.catalogLoading) {
-            item { LoadingRow("Загружаем каталог из облака…") }
+            item { LoadingRow("Загружаем каталог…") }
         }
 
-        if (!state.catalogLoading && visible.isEmpty()) {
+        if (kind == StoreKind.APP && official != null) {
+            item {
+                Text(
+                    text = "От создателя",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                )
+            }
+            item(key = official.id) {
+                StoreRow(state = state, app = official)
+            }
+            item {
+                Spacer(Modifier.height(10.dp))
+                if (list.isNotEmpty()) {
+                    Text(
+                        text = "От разработчиков",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                    )
+                }
+            }
+        }
+
+        if (!state.catalogLoading && list.isEmpty()) {
             item {
                 EmptyHint(
-                    icon = if (state.categoryFilter == AppCategory.MODS) {
-                        Icons.Rounded.Extension
-                    } else {
-                        Icons.Rounded.Apps
-                    },
+                    icon = if (kind == StoreKind.GAME) Icons.Rounded.Extension else Icons.Rounded.Apps,
                     title = if (state.search.isBlank()) "Пока пусто" else "Ничего не нашлось",
                     subtitle = if (state.search.isBlank()) {
-                        "В Dev-режиме можно опубликовать первое приложение"
+                        if (state.canPublishApps) {
+                            "Нажмите «Опубликовать», чтобы добавить ${if (kind == StoreKind.GAME) "первую игру" else "первое приложение"}"
+                        } else {
+                            "Здесь появятся публикации разработчиков"
+                        }
                     } else {
                         "Попробуйте другой запрос"
                     }
@@ -126,225 +137,121 @@ fun StoreScreen(state: StoreState, contentPadding: PaddingValues) {
             }
         }
 
-        items(visible, key = { it.id }) { app ->
-            StoreCard(state = state, app = app)
+        items(list, key = { it.id }) { app ->
+            StoreRow(state = state, app = app)
         }
     }
 }
 
+/** Строка каталога как в Google Play. */
 @Composable
-private fun StoreCard(state: StoreState, app: StoreApp) {
-    val isDownloading = state.downloadingId == app.id
-    val patternPrimary = MaterialTheme.colorScheme.primary
-    val patternTertiary = MaterialTheme.colorScheme.tertiary
-
-    Card(
+fun StoreRow(state: StoreState, app: StoreApp) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(CardShape),
-        shape = CardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .springClick { state.openDetail(app) }
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawCircle(
-                    color = patternPrimary.copy(alpha = 0.10f),
-                    radius = size.minDimension * 0.60f,
-                    center = Offset(size.width * 0.98f, size.height * 0.02f)
+        StoreAppIcon(app = app, size = 56.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = app.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                drawCircle(
-                    color = patternTertiary.copy(alpha = 0.09f),
-                    radius = size.minDimension * 0.42f,
-                    center = Offset(size.width * 0.02f, size.height * 1.02f)
-                )
-                val step = size.width / 8f
-                var x = -size.height
-                while (x < size.width) {
-                    drawLine(
-                        color = patternPrimary.copy(alpha = 0.05f),
-                        start = Offset(x, 0f),
-                        end = Offset(x + size.height, size.height),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                    x += step
+                if (app.official) {
+                    Spacer(Modifier.width(6.dp))
+                    VerifiedBadge(size = 15.dp)
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp)
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    AppIcon(app, 64.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = app.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LabelChip(app.category.shortLabel)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "v${app.version}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = app.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Stars(rating = app.averageRating, starSize = 18.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (app.reviews.isEmpty()) "нет оценок" else formatRating(app.averageRating),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "(${app.reviews.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.weight(1f))
-                    LikeButton(app = app, onToggle = { state.toggleLike(app) })
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(SmallShape)
-                        .background(if (isDownloading) Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) else accentGradient())
-                        .springClick { if (!isDownloading) state.requestDownload(app) }
-                        .padding(vertical = 13.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isDownloading) {
-                            CircularProgressIndicator(
-                                progress = { state.downloadProgress / 100f },
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Загрузка ${state.downloadProgress}%",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Скачать APK",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    TextButton(
-                        onClick = {
-                            if (app.discordUrl.isBlank()) {
-                                state.toast("Ссылка на Discord не указана")
-                            } else {
-                                openUrl(state.context, app.discordUrl)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = SmallShape
-                    ) {
-                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Discord", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                    TextButton(
-                        onClick = { state.reviewsTarget = app },
-                        modifier = Modifier.weight(1f),
-                        shape = SmallShape
-                    ) {
-                        Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Отзывы (${app.reviews.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = app.displayDeveloper,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = StarAmber,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = app.ratingLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Dot()
+                Text(
+                    text = app.displaySize,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Dot()
+                Text(
+                    text = app.displayDownloads,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (app.inDevelopment) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AppIcon(app: StoreApp, size: Dp) {
+private fun Dot() {
+    Text(
+        text = "·",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.padding(horizontal = 5.dp)
+    )
+}
+
+/** Иконка приложения 56.dp со скруглением 14.dp и мягким градиентом. */
+@Composable
+fun StoreAppIcon(app: StoreApp, size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(if (size >= 72.dp) 22.dp else 14.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f)
                     )
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = app.name.take(1).uppercase(Locale.getDefault()),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            text = app.name.trim().take(1).uppercase(Locale.getDefault()),
+            style = if (size >= 72.dp) {
+                MaterialTheme.typography.headlineMedium
+            } else {
+                MaterialTheme.typography.headlineSmall
+            },
+            fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface
         )
         if (app.iconUrl.isNotBlank()) {
@@ -355,44 +262,6 @@ private fun AppIcon(app: StoreApp, size: Dp) {
                 modifier = Modifier.fillMaxSize()
             )
         }
-    }
-}
-
-@Composable
-private fun LikeButton(app: StoreApp, onToggle: () -> Unit) {
-    val liked = app.liked
-    val tint = if (liked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-    val background = if (liked) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(background)
-            .springClick(onToggle)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            contentDescription = if (liked) "Убрать лайк" else "Поставить лайк",
-            tint = tint,
-            modifier = Modifier
-                .size(18.dp)
-                .graphicsLayer {
-                    scaleX = if (liked) 1.12f else 1f
-                    scaleY = if (liked) 1.12f else 1f
-                }
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = app.likes.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = tint
-        )
     }
 }
 

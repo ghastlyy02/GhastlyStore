@@ -35,10 +35,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,9 +74,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            GhastlyTheme {
-                GhastlyStoreApp()
-            }
+            GhastlyStoreApp()
         }
     }
 }
@@ -92,6 +91,16 @@ fun GhastlyStoreApp() {
     val state = remember { StoreState(context, supabase, scope, snackbar, deviceId) }
 
     LaunchedEffect(Unit) { state.bootstrap() }
+
+    // Тема выбирается в настройках и применяется сразу ко всему приложению.
+    GhastlyTheme(theme = state.theme) {
+        AppRoot(state = state, snackbar = snackbar)
+    }
+}
+
+@Composable
+private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
 
     var pendingInstall by remember { mutableStateOf<File?>(null) }
 
@@ -144,33 +153,41 @@ fun GhastlyStoreApp() {
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { AppHeader(state) },
-        bottomBar = { AppBottomBar(state) },
-        floatingActionButton = { AppFab(state) }
-    ) { innerPadding ->
-        AnimatedContent(
-            targetState = state.tab,
-            transitionSpec = {
-                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                (
-                    fadeIn(animationSpec = tween(220)) +
-                        slideInHorizontally(animationSpec = tween(280)) { it / 9 * direction }
-                    ) togetherWith (
-                    fadeOut(animationSpec = tween(140)) +
-                        slideOutHorizontally(animationSpec = tween(200)) { -it / 14 * direction }
-                    )
-            },
-            label = "tabContent"
-        ) { tab ->
-            when (tab) {
-                AppTab.STORE -> StoreScreen(state, innerPadding)
-                AppTab.NEWS -> NewsScreen(state, innerPadding)
-                AppTab.FEED -> FeedScreen(state, innerPadding)
-                AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = { AppHeader(state) },
+            bottomBar = { if (state.detailApp == null) AppBottomBar(state) },
+            floatingActionButton = { AppFab(state) }
+        ) { innerPadding ->
+            AnimatedContent(
+                targetState = state.tab,
+                transitionSpec = {
+                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    (
+                        fadeIn(animationSpec = tween(220)) +
+                            slideInHorizontally(animationSpec = tween(280)) { it / 9 * direction }
+                        ) togetherWith (
+                        fadeOut(animationSpec = tween(140)) +
+                            slideOutHorizontally(animationSpec = tween(200)) { -it / 14 * direction }
+                        )
+                },
+                label = "tabContent"
+            ) { tab ->
+                when (tab) {
+                    AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
+                    AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
+                    AppTab.NEWS -> NewsScreen(state, innerPadding)
+                    AppTab.FEED -> FeedScreen(state, innerPadding)
+                    AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                }
             }
+        }
+
+        // Полноэкранная карточка приложения как в Google Play.
+        state.detailApp?.let { app ->
+            AppDetailScreen(state = state, app = app)
         }
     }
 
@@ -179,8 +196,7 @@ fun GhastlyStoreApp() {
             onDismiss = { state.showPin = false },
             onSuccess = {
                 state.showPin = false
-                state.devMode = true
-                state.toast("Dev-режим включён")
+                state.unlockDev()
             }
         )
     }
@@ -193,10 +209,6 @@ fun GhastlyStoreApp() {
         PublishNewsSheet(state)
     }
 
-    if (state.reviewsTarget != null) {
-        ReviewsSheet(state)
-    }
-
     if (state.postComposerOpen) {
         PostComposerSheet(state)
     }
@@ -207,6 +219,10 @@ fun GhastlyStoreApp() {
 
     if (state.showOwnerBadge) {
         OwnerBadgeDialog(onDismiss = { state.showOwnerBadge = false })
+    }
+
+    state.openedBadge?.let { kind ->
+        BadgeDialog(kind = kind, onDismiss = { state.openedBadge = null })
     }
 
     state.authorTarget?.let { name ->
@@ -239,12 +255,12 @@ private fun AppFab(state: StoreState) {
                 )
             }
         }
-        AppTab.STORE -> {
-            if (state.devMode) {
+        AppTab.APPS, AppTab.GAMES -> {
+            if (state.canPublishApps) {
                 ExtendedFloatingActionButton(
                     onClick = { state.showPublishApp = true },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Приложение") },
+                    text = { Text(if (state.tab == AppTab.GAMES) "Игра" else "Приложение") },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
@@ -256,30 +272,11 @@ private fun AppFab(state: StoreState) {
 
 @Composable
 private fun AppHeader(state: StoreState) {
-    var taps by remember { mutableStateOf(0) }
-    var lastTapAt by remember { mutableStateOf(0L) }
-
-    val registerTap: () -> Unit = {
-        val now = System.currentTimeMillis()
-        taps = if (now - lastTapAt > 1200L) 1 else taps + 1
-        lastTapAt = now
-        if (taps >= 5) {
-            taps = 0
-            state.showPin = true
-        }
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 10.dp)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { registerTap() },
-                    onLongPress = { state.showPin = true }
-                )
-            },
+            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CookieAvatar(
@@ -287,10 +284,20 @@ private fun AppHeader(state: StoreState) {
             name = state.profile?.displayName ?: "G",
             size = 42.dp,
             shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
-            spin = true
+            spin = state.profile?.spinShape ?: true,
+            ghostFrame = state.ghostFrameEnabled,
+            modifier = Modifier.pointerInput(Unit) {
+                detectTapGestures(onLongPress = { state.showPin = true })
+            }
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .springClick { state.tapLogo() }
+                .padding(vertical = 2.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "GhastlyStore",
@@ -305,14 +312,21 @@ private fun AppHeader(state: StoreState) {
                     DevBadge()
                 }
             }
+            val hint = state.devHint
             Text(
                 text = when {
+                    hint != null -> hint
                     state.devMode -> "Режим разработчика · публикация включена"
                     state.supabase.isConfigured -> "Магазин, новости и сообщество · онлайн"
                     else -> "Локальный режим · без облака"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (hint != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                fontWeight = if (hint != null) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -325,7 +339,7 @@ private fun AppBottomBar(state: StoreState) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .navigationBarsPadding()
     ) {
         Surface(
@@ -339,15 +353,18 @@ private fun AppBottomBar(state: StoreState) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 AppTab.values().forEach { tab ->
                     BottomTab(
                         tab = tab,
                         selected = tab == state.tab,
                         modifier = Modifier.weight(1f)
-                    ) { state.tab = tab }
+                    ) {
+                        state.tab = tab
+                        state.detailApp = null
+                    }
                 }
             }
         }
@@ -355,9 +372,10 @@ private fun AppBottomBar(state: StoreState) {
 }
 
 private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
-    AppTab.STORE -> Icons.Rounded.Storefront
-    AppTab.NEWS -> Icons.Rounded.Newspaper
+    AppTab.APPS -> Icons.Rounded.Apps
+    AppTab.GAMES -> Icons.Rounded.Extension
     AppTab.FEED -> Icons.Rounded.Forum
+    AppTab.NEWS -> Icons.Rounded.Newspaper
     AppTab.PROFILE -> Icons.Rounded.Person
 }
 
@@ -397,14 +415,14 @@ private fun BottomTab(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(background)
             .springClick(onClick)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -412,16 +430,19 @@ private fun BottomTab(
             imageVector = tabIcon(tab),
             contentDescription = tab.label,
             tint = foreground,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
-        Spacer(Modifier.size(3.dp))
+        Spacer(Modifier.size(2.dp))
         Text(
             text = tab.label,
             color = foreground,
             style = MaterialTheme.typography.labelSmall,
+            fontSize = 9.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             letterSpacing = 0.sp,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -1,45 +1,76 @@
 # GhastlyStore
 
-Магазин приложений и модов на Kotlin + Jetpack Compose (Material 3 / Material You):
-каталог, лайки, отзывы, официальные новости, лента сообщества, посты и профили
-с фигурными аватарками. Все данные — в Supabase.
+Магазин приложений и игр на Kotlin + Jetpack Compose (Material 3 / Material You,
+стиль Google Pixel): каталог как в Google Play, официальная карточка Ghastly Tok,
+Dev-режим, бейджи, три темы и лента сообщества. Все данные — в Supabase.
 
-## Что нового в 0.5.0
+## Что нового в 0.6.0
 
-- **Четыре вкладки**: «Магазин», «Новости», «Лента», «Профиль».
-- **Новости отделены от сообщества**. Официальную ленту пишет только владелец
-  `!Ghastly` (зелёная галочка). Посты пользователей живут во вкладке «Лента».
-- **Поиск и интересы в новостях**: лупа открывает поиск по заголовку и тексту,
-  иконка меню — `ModalBottomSheet` с категориями (все включены по умолчанию).
-- **Посты**: создание из профиля (`+`), текст + фото/видео из галереи,
-  редактирование и удаление через меню из трёх точек. В чужом профиле —
-  просмотр его постов.
-- **Репосты как в TikTok**: отзывы и посты, ровно один раз на объект,
-  подпись-заметка («о это я ахахах»), удаление и изменение подписи
-  по повторному нажатию на свой репост.
-- **Редизайн профиля**: без серых плиток и внешней волнистой обводки;
-  выбор из 5 фигур (Печенька, Клевер, Круг, Сквиркл, Цветок). Вращается только
-  маска, фото остаётся ровным. Зелёная галочка `!Ghastly` кликабельна —
-  открывается пружинное окно «Владелец и создатель GhastlyStore».
-- **Честные счётчики**: лайки начинаются с 0, демо-накрутка в БД сбрасывается.
+- **Каталог как в Google Play**: пять вкладок — «Приложения», «Игры», «Лента»,
+  «Новости», «Профиль». Строки с иконкой 56 dp (`RoundedCornerShape(14.dp)`),
+  названием, разработчиком, рейтингом, размером и статусом.
+- **Официальная карточка Ghastly Tok**: мод TikTok в стиле Material You / Google
+  Pixel, статус «В разработке», плашка «Скоро выйдет», серая неактивная кнопка
+  «В разработке (скачивание пока недоступно)». Описание, теги, скриншоты и
+  отзывы открываются, скачать пока нельзя.
+- **Экран приложения 1-в-1 как в Google Play**: шапка с кликабельным автором,
+  полоса статистики из трёх колонок, широкая овальная кнопка (`CircleShape`),
+  галерея скриншотов с полноэкранным просмотром, блок «Описание» со стрелкой и
+  `AssistChip`-тегами, блок «Оцените приложение» с пятью контурными звёздами и
+  spring-анимацией, список отзывов.
+- **Dev-режим по 7 тапам** на логотип: после четвёртого появляется подсказка
+  «Осталось 3 нажатия до Dev-режима...», после седьмого выдаётся бейдж Developer
+  и кнопка «Опубликовать приложение / игру» (тип, название, описание, категория,
+  `.apk`, до 8 скриншотов, размер, возрастной рейтинг).
+- **Публикации привязаны к аккаунту**: в профиле появилась вкладка
+  «Игры и приложения», чужие профили тоже показывают, что человек создал.
+- **Эксклюзивная обводка создателя** — переливающаяся сине-зелёная
+  (`Brush.sweepGradient` + анимация) и 2–3 парящих привидения. Только `!Ghastly`,
+  активируется секретным кодом `GHASTLYCREATOR26` в поле промокодов.
+- **Настройки → Интерфейс**: три темы Material You (Pixel Ocean, Pixel Lavender,
+  Pixel Matcha) применяются сразу; неактивная серая карточка
+  «iOS 26 Liquid Glass · В разработке».
+- **Настройки аватарки**: тумблер «Вертящаяся форма» (крутится только маска,
+  фото стоит неподвижно), цвет панельки и 4 эксклюзивных узорных фона.
+- **Система бейджей вместо титулов**: до 3 бейджей рядом с ником, клик открывает
+  описание. Создатель, Developer (`</>`), Tester (колба), BRO (единственный
+  скруглённый квадрат) и фирменный G с вращающейся печенькой.
 
 ## Экраны и возможности
 
-- **Магазин**: каталог из `apps`, поиск, фильтр «Приложения / Моды», рейтинг,
-  лайки, отзывы, скачивание и установка APK.
+- **Приложения / Игры**: официальная карточка создателя, публикации реальных
+  разработчиков (у кого заполнен `developer_id`), поиск, рейтинг, размер,
+  скачивания, установка APK.
+- **Карточка приложения**: статистика, скриншоты, описание с тегами, оценка
+  звёздами, отзывы, переход в профиль автора.
 - **Новости**: `news` + `category`; поиск, фильтр интересов, фото и видео.
-  Публикация доступна только `!Ghastly` (или в Dev-режиме по паролю).
-- **Лента**: `posts` всех пользователей, поиск, репост постов, свои посты
-  можно изменить/удалить.
-- **Профиль**: никнейм, описание, аватарка 512×512 JPEG, форма маски,
-  вкладки «Посты» и «Репосты», пружинное окно владельца.
-- **Dev-режим**: долгое нажатие на шапку «GhastlyStore» или 5 быстрых тапов,
-  пароль `Brbr2013201326`. В Dev-режиме доступна публикация приложений и новостей.
+  Публикация доступна `!Ghastly` (или в Dev-режиме).
+- **Лента**: `posts` всех пользователей, поиск, репост постов, свои посты можно
+  изменить и удалить.
+- **Профиль**: никнейм, описание, аватарка 512×512 JPEG, 5 фигур, вращение маски,
+  баннер-панелька, бейджи, вкладки «Посты», «Репосты», «Игры и приложения».
+- **Настройки профиля**: Интерфейс, Аватарка, Промокоды, Бейджи, Профиль.
 
 Сеть — `HttpURLConnection` + `org.json` на корутинах (`Dispatchers.IO`),
 без Retrofit, OkHttp и Supabase SDK. Клиент терпим к старой схеме: если SQL ниже
-ещё не выполнен, чтение откатывается на старые колонки, а создание постов
-показывает подсказку про миграцию.
+ещё не выполнен, чтение откатывается на старые колонки, а запись — на безопасный
+набор полей.
+
+## Секретные промокоды
+
+| Промокод | Что открывает |
+|---|---|
+| `GHASTLYCREATOR26` | Бейдж «Создатель» + эксклюзивная обводка с привидениями (только `!Ghastly`) |
+| `GHASTLYDEV26` | Бейдж Developer + Dev-режим |
+| `GHASTLYTESTER26` | Бейдж Tester (колба) |
+| `GHASTLYBRO26` | Бейдж BRO (скруглённый квадрат) |
+| `GHASTLYG26` | Бейдж G с вращающейся печенькой |
+| `GHASTLYAURORA26` | Фон панельки Aurora |
+| `GHASTLYGRID26` | Фон панельки Grid |
+| `GHASTLYWAVES26` | Фон панельки Waves |
+| `GHASTLYCONFETTI26` | Фон панельки Confetti |
+
+Резервный пароль Dev-режима: `Brbr2013201326` (долгое нажатие на аватарку).
 
 ## Сборка
 
@@ -69,61 +100,133 @@ DDL (создание таблиц/колонок) с этим ключом вы
 
 | Таблица | Колонки |
 |---|---|
-| `apps` | `id uuid`, `name`, `category`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `created_at` |
+| `apps` | `id uuid`, `name`, `category`, `kind`, `status`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `screenshots text[]`, `tags text[]`, `size_mb numeric`, `age_rating`, `downloads int`, `developer_id`, `developer_name`, `created_at` |
 | `reviews` | `id uuid`, `app_id uuid`, `author`, `rating smallint`, `comment`, `created_at` |
 | `news` | `id uuid`, `title`, `content`, `media_url`, `media_type`, `category`, `created_at` |
 | `posts` | `id uuid`, `user_id text`, `username`, `content`, `media_url`, `media_type`, `created_at` |
-| `profiles` | `id text` (device id), `username`, `bio`, `avatar_url`, `avatar_shape`, `updated_at` |
+| `profiles` | `id text` (device id), `username`, `bio`, `avatar_url`, `avatar_shape`, `spin_shape bool`, `ghost_frame bool`, `banner`, `banner_color bigint`, `badges text[]`, `selected_badges text[]`, `updated_at` |
 | `reposts` | `id uuid`, `user_id text`, `review_id uuid null`, `post_id uuid null`, `note`, `created_at` |
 
 `profiles.id` — постоянный идентификатор установки (`dev-<uuid>`).
+`reviews.app_id` — uuid, поэтому у официального Ghastly Tok фиксированный
+`a1a1a1a1-0000-4000-8000-000000000001`.
 
-## SQL-миграция (обязательно, SQL Editor → Run)
+## SQL-миграция 0.6.0 (обязательно, SQL Editor → Run)
 
 Выполните один раз. Скрипт идемпотентный: можно запускать повторно.
 
 ```sql
--- 1. Посты пользователей ---------------------------------------------------
-create table if not exists public.posts (
+-- 1. Таблица приложений и игр ---------------------------------------------
+create table if not exists public.apps (
     id uuid primary key default gen_random_uuid(),
-    user_id text not null,
-    username text not null default '',
-    content text not null default '',
-    media_url text not null default '',
-    media_type text not null default '',
+    name text not null,
+    category text not null default 'Приложения',
+    kind text not null default 'app',
+    status text not null default 'released',
+    version text not null default '1.0.0',
+    description text not null default '',
+    icon_url text not null default '',
+    apk_url text not null default '',
+    discord_url text not null default '',
+    likes integer not null default 0,
+    screenshots text[] not null default '{}',
+    tags text[] not null default '{}',
+    size_mb numeric not null default 0,
+    age_rating text not null default '12+',
+    downloads integer not null default 0,
+    developer_id text not null default '',
+    developer_name text not null default '',
     created_at timestamptz not null default now()
 );
 
-create index if not exists posts_created_idx
-    on public.posts (created_at desc);
-create index if not exists posts_user_idx
-    on public.posts (user_id, created_at desc);
+alter table public.apps add column if not exists kind text not null default 'app';
+alter table public.apps add column if not exists status text not null default 'released';
+alter table public.apps add column if not exists screenshots text[] not null default '{}';
+alter table public.apps add column if not exists tags text[] not null default '{}';
+alter table public.apps add column if not exists size_mb numeric not null default 0;
+alter table public.apps add column if not exists age_rating text not null default '12+';
+alter table public.apps add column if not exists downloads integer not null default 0;
+alter table public.apps add column if not exists developer_id text not null default '';
+alter table public.apps add column if not exists developer_name text not null default '';
+alter table public.apps add column if not exists created_at timestamptz not null default now();
 
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on public.posts to anon, authenticated;
+create index if not exists apps_kind_idx on public.apps (kind, created_at desc);
+create index if not exists apps_developer_idx on public.apps (developer_id);
 
-alter table public.posts enable row level security;
+-- 2. Убираем старые заглушки (Void Launcher и тестовые записи) ------------
+delete from public.apps
+where id <> 'a1a1a1a1-0000-4000-8000-000000000001'
+  and (
+      lower(name) like '%void%'
+      or lower(name) like '%тест%'
+      or lower(name) like '%test app%'
+      or lower(name) like '%placeholder%'
+      or coalesce(developer_id, '') = ''
+  );
 
-drop policy if exists "posts readable" on public.posts;
-drop policy if exists "posts insertable" on public.posts;
-drop policy if exists "posts updatable" on public.posts;
-drop policy if exists "posts deletable" on public.posts;
+-- 3. Официальная карточка Ghastly Tok (в разработке) -----------------------
+insert into public.apps (
+    id, name, category, kind, status, version, description,
+    icon_url, apk_url, discord_url, likes, screenshots, tags,
+    size_mb, age_rating, downloads, developer_id, developer_name
+) values (
+    'a1a1a1a1-0000-4000-8000-000000000001',
+    'Ghastly Tok',
+    'Моды',
+    'app',
+    'in_development',
+    '0.9.0-beta',
+    'Ghastly Tok — мод TikTok в стиле Google Pixel и Material You. Чистый минималистичный интерфейс, пастельные акценты, плавные spring-анимации и полная поддержка тёмной темы. Внутри: лента без лишнего шума, умные жесты, быстрый поиск, скачивание видео и аккуратные настройки приватности. Приложение ещё в разработке: скоро здесь появятся скриншоты и кнопка установки.',
+    '',
+    '',
+    '',
+    0,
+    '{}',
+    array['Material You', 'TikTok Mod', 'Google Pixel'],
+    48.6,
+    '12+',
+    0,
+    'owner',
+    '!Ghastly'
+)
+on conflict (id) do update set
+    name = excluded.name,
+    category = excluded.category,
+    kind = excluded.kind,
+    status = 'in_development',
+    version = excluded.version,
+    description = excluded.description,
+    tags = excluded.tags,
+    size_mb = excluded.size_mb,
+    age_rating = excluded.age_rating,
+    downloads = 0,
+    developer_id = excluded.developer_id,
+    developer_name = excluded.developer_name;
 
-create policy "posts readable" on public.posts for select using (true);
-create policy "posts insertable" on public.posts for insert with check (true);
-create policy "posts updatable" on public.posts for update using (true) with check (true);
-create policy "posts deletable" on public.posts for delete using (true);
+-- 4. Профили: бейджи, баннеры, вращение, обводка --------------------------
+alter table public.profiles
+    add column if not exists spin_shape boolean not null default true;
+alter table public.profiles
+    add column if not exists ghost_frame boolean not null default false;
+alter table public.profiles
+    add column if not exists banner text not null default 'plain';
+alter table public.profiles
+    add column if not exists banner_color bigint not null default 0;
+alter table public.profiles
+    add column if not exists badges text[] not null default '{}';
+alter table public.profiles
+    add column if not exists selected_badges text[] not null default '{}';
+alter table public.profiles
+    add column if not exists avatar_shape text not null default 'cookie';
+alter table public.profiles
+    add column if not exists updated_at timestamptz not null default now();
 
--- 2. Категория официальных новостей --------------------------------------
+-- 5. Категория официальных новостей ---------------------------------------
 alter table public.news
     add column if not exists category text not null
     default 'Обновления магазина';
 
--- 3. Форма аватарки --------------------------------------------------------
-alter table public.profiles
-    add column if not exists avatar_shape text not null default 'cookie';
-
--- 4. Репосты: посты и подписи ---------------------------------------------
+-- 6. Репосты: посты и подписи ---------------------------------------------
 alter table public.reposts
     add column if not exists post_id uuid;
 alter table public.reposts
@@ -131,7 +234,6 @@ alter table public.reposts
 alter table public.reposts
     alter column review_id drop not null;
 
--- Убираем возможные дубли перед уникальным индексом.
 delete from public.reposts a
 using public.reposts b
 where a.ctid > b.ctid
@@ -139,16 +241,62 @@ where a.ctid > b.ctid
   and coalesce(a.review_id::text, a.post_id::text)
       = coalesce(b.review_id::text, b.post_id::text);
 
--- Один пользователь — один репост конкретного объекта.
 create unique index if not exists reposts_unique_target
     on public.reposts (user_id, (coalesce(review_id, post_id)))
     where coalesce(review_id, post_id) is not null;
 
--- 5. Честные счётчики: убираем накрутку --------------------------------
-update public.apps set likes = 0;
+-- 7. Честные счётчики ------------------------------------------------------
+update public.apps set likes = 0 where id <> 'a1a1a1a1-0000-4000-8000-000000000001';
 
-grant select, insert, delete on public.reposts to anon, authenticated;
-grant select, insert, update on public.profiles to anon, authenticated;
+-- 8. Права и RLS ----------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.apps to anon, authenticated;
+grant select, insert, update, delete on public.reviews to anon, authenticated;
+grant select, insert, update, delete on public.posts to anon, authenticated;
+grant select, insert, update, delete on public.news to anon, authenticated;
+grant select, insert, update, delete on public.reposts to anon, authenticated;
+grant select, insert, update, delete on public.profiles to anon, authenticated;
+
+alter table public.apps enable row level security;
+alter table public.reviews enable row level security;
+alter table public.posts enable row level security;
+alter table public.reposts enable row level security;
+alter table public.profiles enable row level security;
+
+drop policy if exists "apps readable" on public.apps;
+drop policy if exists "apps insertable" on public.apps;
+drop policy if exists "apps updatable" on public.apps;
+create policy "apps readable" on public.apps for select using (true);
+create policy "apps insertable" on public.apps for insert with check (true);
+create policy "apps updatable" on public.apps for update using (true) with check (true);
+
+drop policy if exists "reviews readable" on public.reviews;
+drop policy if exists "reviews insertable" on public.reviews;
+drop policy if exists "reviews updatable" on public.reviews;
+drop policy if exists "reviews deletable" on public.reviews;
+create policy "reviews readable" on public.reviews for select using (true);
+create policy "reviews insertable" on public.reviews for insert with check (true);
+create policy "reviews updatable" on public.reviews for update using (true) with check (true);
+create policy "reviews deletable" on public.reviews for delete using (true);
+
+drop policy if exists "profiles readable" on public.profiles;
+drop policy if exists "profiles insertable" on public.profiles;
+drop policy if exists "profiles updatable" on public.profiles;
+create policy "profiles readable" on public.profiles for select using (true);
+create policy "profiles insertable" on public.profiles for insert with check (true);
+create policy "profiles updatable" on public.profiles for update using (true) with check (true);
+
+drop policy if exists "posts readable" on public.posts;
+drop policy if exists "posts insertable" on public.posts;
+drop policy if exists "posts updatable" on public.posts;
+drop policy if exists "posts deletable" on public.posts;
+create policy "posts readable" on public.posts for select using (true);
+create policy "posts insertable" on public.posts for insert with check (true);
+create policy "posts updatable" on public.posts for update using (true) with check (true);
+create policy "posts deletable" on public.posts for delete using (true);
+
+-- 9. Чистка тестового отзыва (если он был) --------------------------------
+delete from public.reviews where author = 'SelfTest';
 ```
 
 ## Storage
@@ -159,8 +307,9 @@ grant select, insert, update on public.profiles to anon, authenticated;
 Папки:
 
 ```
-apk/<время>-app.apk        — APK приложений
+apk/<время>-app.apk        — APK приложений и игр
 avatars/<время>-img.jpg    — аватарки 512×512 JPEG
+shots/<время>-shot.jpg     — скриншоты приложений
 news/<время>-photo.jpg     — фото новостей (до 1280 px)
 news/<время>-video.mp4     — видео новостей (как есть)
 posts/<время>-photo.jpg    — фото постов
@@ -173,21 +322,23 @@ posts/<время>-video.mp4    — видео постов
 
 ```
 app/src/main/java/com/ghastlystore/app/
-├── MainActivity.kt   — 4 вкладки, шапка, FAB, Dev-вход, загрузка APK
-├── State.kt          — состояние, посты, репосты, новости, сетевые операции
-├── StoreScreen.kt    — каталог, поиск, карточки, лайки
-├── NewsScreen.kt     — официальная лента, поиск, фильтр интересов
-├── FeedScreen.kt     — лента сообщества, PostCard, RepostTile, ReviewTile
-├── ProfileScreen.kt  — профиль, фигуры, вкладки «Посты»/«Репосты»
-├── Sheets.kt         — PIN, публикации, отзывы, посты, репост, владелец
-├── CookieAvatar.kt   — 5 фигур, clip и вращающаяся только маска
-├── CommonUi.kt       — звёзды, чипы, поля, springClick, VerifiedBadge
-├── Theme.kt          — Material You-палитра и градиенты
-├── Models.kt         — модели, категории, OWNER_USERNAME, даты
-├── MediaTools.kt     — сжатие картинок и имена файлов
-├── LocalPrefs.kt     — device id и кэш профиля
-├── SupabaseClient.kt — REST: apps, reviews, news, posts, profiles, reposts
-└── ApkInstaller.kt   — скачивание в cache/apk + FileProvider + установщик
+├── MainActivity.kt     — 5 вкладок, шапка с 7 тапами, FAB, загрузка APK
+├── State.kt            — состояние, тема, промокоды, бейджи, публикации
+├── StoreScreen.kt      — каталог Google Play-стиля, StoreRow, иконка
+├── AppDetailScreen.kt  — карточка приложения, статистика, скриншоты, отзывы
+├── NewsScreen.kt       — официальная лента, поиск, фильтр интересов
+├── FeedScreen.kt       — лента сообщества, PostCard, RepostTile, ReviewTile
+├── ProfileScreen.kt    — профиль, баннер, бейджи, все настройки
+├── Sheets.kt           — PIN, публикация, новости, посты, репост, автор
+├── Badges.kt           — 5 бейджей, окно описания, узорные баннеры
+├── CookieAvatar.kt     — 5 фигур, вращение маски, обводка с привидениями
+├── CommonUi.kt         — звёзды, чипы, поля, springClick, VerifiedBadge
+├── Theme.kt            — 3 темы Material You и градиенты
+├── Models.kt           — модели, бейджи, статусы, официальная карточка
+├── MediaTools.kt       — сжатие картинок и имена файлов
+├── LocalPrefs.kt       — device id, тема, бейджи, баннеры, кэш профиля
+├── SupabaseClient.kt   — REST: apps, reviews, news, posts, profiles, reposts
+└── ApkInstaller.kt     — скачивание в cache/apk + FileProvider + установщик
 ```
 
 ## Ограничения

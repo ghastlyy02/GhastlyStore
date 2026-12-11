@@ -8,20 +8,58 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class AppCategory(val label: String, val shortLabel: String) {
-    MODS("Моды", "MOD"),
-    APPS("Приложения", "APP")
+enum class AppTab(val label: String) {
+    APPS("Приложения"),
+    GAMES("Игры"),
+    FEED("Лента"),
+    NEWS("Новости"),
+    PROFILE("Профиль")
 }
 
-enum class AppTab(val label: String) {
-    STORE("Магазин"),
-    NEWS("Новости"),
-    FEED("Лента"),
-    PROFILE("Профиль")
+/** Тип публикации: обычное приложение или игра. */
+enum class StoreKind(val label: String, val id: String) {
+    APP("Приложение", "app"),
+    GAME("Игра", "game");
+
+    companion object {
+        fun from(raw: String): StoreKind =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: APP
+    }
+}
+
+/** Статус публикации в каталоге. */
+enum class AppStatus(val label: String, val id: String) {
+    RELEASED("Опубликовано", "released"),
+    IN_DEVELOPMENT("В разработке", "in_development");
+
+    companion object {
+        fun from(raw: String): AppStatus =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: RELEASED
+    }
+}
+
+/** Три темы Material You. */
+enum class UiTheme(val label: String, val id: String, val subtitle: String) {
+    OCEAN("Pixel Ocean", "ocean", "Сине-мятная прохлада"),
+    LAVENDER("Pixel Lavender", "lavender", "Пастельная сирень"),
+    MATCHA("Pixel Matcha", "matcha", "Оливково-персиковый уют");
+
+    companion object {
+        fun from(raw: String): UiTheme =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: OCEAN
+    }
 }
 
 /** Ник владельца проекта: только он пишет официальные новости. */
 const val OWNER_USERNAME = "!Ghastly"
+
+/** Эксклюзивный разработчик официальной карточки. */
+const val OFFICIAL_DEVELOPER_ID = "owner"
+
+/** Фиксированный UUID официальной карточки Ghastly Tok (для отзывов в Supabase). */
+const val OFFICIAL_APP_ID = "a1a1a1a1-0000-4000-8000-000000000001"
+
+const val OFFICIAL_APP_NAME = "Ghastly Tok"
 
 fun isOwnerName(name: String): Boolean =
     name.trim().equals(OWNER_USERNAME, ignoreCase = true)
@@ -50,6 +88,82 @@ object NewsCategories {
         "Анонсы",
         "Гайды"
     )
+}
+
+/** Бейджи профиля (до трёх рядом с ником). */
+enum class BadgeKind(
+    val label: String,
+    val short: String,
+    val description: String,
+    val promoCode: String
+) {
+    CREATOR(
+        "Создатель",
+        "CREATOR",
+        "Эксклюзивный бейдж создателя GhastlyStore. Доступен только !Ghastly по секретному коду.",
+        "GHASTLYCREATOR26"
+    ),
+    DEVELOPER(
+        "Developer",
+        "DEV",
+        "Круглый бейдж разработчика. Открывается за 7 нажатий на логотип GhastlyStore.",
+        "GHASTLYDEV26"
+    ),
+    TESTER(
+        "Tester",
+        "QA",
+        "Круглый бейдж тестировщика с колбой. Открывается промокодом.",
+        "GHASTLYTESTER26"
+    ),
+    BRO(
+        "Bro",
+        "BRO",
+        "Единственный скруглённый квадратный бейдж для друзей. Открывается промокодом.",
+        "GHASTLYBRO26"
+    ),
+    G(
+        "G",
+        "G",
+        "Фирменный бейдж G: за буквой бесконечно вращается фигура печеньки.",
+        "GHASTLYG26"
+    );
+
+    companion object {
+        fun from(raw: String): BadgeKind? =
+            values().firstOrNull { it.id().equals(raw.trim(), ignoreCase = true) }
+
+        fun fromList(raw: String): List<BadgeKind> =
+            raw.split(',', ';', ' ')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .mapNotNull { from(it) }
+                .distinct()
+
+        fun allCodes(): String = values().joinToString(", ") { "${it.promoCode} — ${it.label}" }
+    }
+
+    fun id(): String = name.lowercase(Locale.US)
+}
+
+/** Фон карточной панельки за аватаркой и ником. */
+enum class BannerStyle(
+    val label: String,
+    val id: String,
+    val promoCode: String,
+    val exclusive: Boolean
+) {
+    PLAIN("Чистый", "plain", "", false),
+    AURORA("Aurora", "aurora", "GHASTLYAURORA26", true),
+    GRID("Grid", "grid", "GHASTLYGRID26", true),
+    WAVES("Waves", "waves", "GHASTLYWAVES26", true),
+    CONFETTI("Confetti", "confetti", "GHASTLYCONFETTI26", true);
+
+    companion object {
+        fun from(raw: String): BannerStyle =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: PLAIN
+
+        fun exclusive(): List<BannerStyle> = values().filter { it.exclusive }
+    }
 }
 
 data class Review(
@@ -101,11 +215,22 @@ data class Profile(
     val username: String,
     val bio: String,
     val avatarUrl: String,
-    val shape: AvatarShapeKind = AvatarShapeKind.COOKIE
+    val shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
+    val spinShape: Boolean = true,
+    val ghostFrame: Boolean = false,
+    val banner: BannerStyle = BannerStyle.PLAIN,
+    val bannerColor: Long = 0L,
+    val badges: Set<BadgeKind> = emptySet(),
+    val selectedBadges: List<BadgeKind> = emptyList()
 ) {
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }
     val isOwner: Boolean get() = isOwnerName(username)
+    val visibleBadges: List<BadgeKind>
+        get() {
+            val picked = selectedBadges.filter { badges.contains(it) }.take(3)
+            return if (picked.isNotEmpty()) picked else badges.take(3)
+        }
 }
 
 enum class RepostKind(val id: String) {
@@ -129,17 +254,28 @@ data class RepostItem(
 
 fun repostKey(kind: RepostKind, targetId: String): String = "${kind.id}:$targetId"
 
+/** Карточка каталога: приложение или игра. */
 class StoreApp(
     val id: String,
     val name: String,
-    val category: AppCategory,
+    val kind: StoreKind,
     val version: String,
     val description: String,
     val iconUrl: String,
     val apkUrl: String,
     val discordUrl: String,
     initialLikes: Int = 0,
-    initialReviews: List<Review> = emptyList()
+    initialReviews: List<Review> = emptyList(),
+    val status: AppStatus = AppStatus.RELEASED,
+    val screenshots: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val sizeMb: Float = 0f,
+    val ageRating: String = "12+",
+    val downloads: Int = 0,
+    val developerId: String = "",
+    val developerName: String = "",
+    val official: Boolean = false,
+    val createdAt: String = ""
 ) {
     var likes by mutableStateOf(initialLikes)
     var liked by mutableStateOf(false)
@@ -147,7 +283,48 @@ class StoreApp(
 
     val averageRating: Float
         get() = if (reviews.isEmpty()) 0f else reviews.sumOf { it.stars }.toFloat() / reviews.size
+
+    val inDevelopment: Boolean get() = status == AppStatus.IN_DEVELOPMENT
+    val isGame: Boolean get() = kind == StoreKind.GAME
+    val displayDeveloper: String
+        get() = developerName.ifBlank { if (official) OWNER_USERNAME else "Независимый разработчик" }
+    val displaySize: String
+        get() = if (sizeMb > 0f) String.format(Locale.US, "%.1f МБ", sizeMb) else "— МБ"
+    val displayDownloads: String
+        get() = when {
+            inDevelopment -> "Скоро выйдет"
+            downloads <= 0 -> "Нет скачиваний"
+            downloads < 1000 -> "$downloads скачиваний"
+            else -> String.format(Locale.US, "%.1f тыс.", downloads / 1000f)
+        }
+    val ratingLabel: String
+        get() = if (reviews.isEmpty()) "—" else String.format(Locale.US, "%.1f", averageRating)
 }
+
+/** Официальная карточка создателя: Ghastly Tok в разработке. */
+fun officialGhastlyTok(): StoreApp = StoreApp(
+    id = OFFICIAL_APP_ID,
+    name = OFFICIAL_APP_NAME,
+    kind = StoreKind.APP,
+    version = "0.9.0-beta",
+    description = "Ghastly Tok — мод TikTok в стиле Google Pixel и Material You. " +
+        "Чистый минималистичный интерфейс, пастельные акценты, плавные spring-анимации " +
+        "и полная поддержка тёмной темы. Внутри: лента без лишнего шума, умные жесты, " +
+        "быстрый поиск, скачивание видео и аккуратные настройки приватности. " +
+        "Приложение ещё в разработке: скоро здесь появятся скриншоты и кнопка установки.",
+    iconUrl = "",
+    apkUrl = "",
+    discordUrl = "",
+    status = AppStatus.IN_DEVELOPMENT,
+    screenshots = emptyList(),
+    tags = listOf("Material You", "TikTok Mod", "Google Pixel"),
+    sizeMb = 48.6f,
+    ageRating = "12+",
+    downloads = 0,
+    developerId = OFFICIAL_DEVELOPER_ID,
+    developerName = OWNER_USERNAME,
+    official = true
+)
 
 fun formatRating(value: Float): String = String.format(Locale.US, "%.1f", value)
 

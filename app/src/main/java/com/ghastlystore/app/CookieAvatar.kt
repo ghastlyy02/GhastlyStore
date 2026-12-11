@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
@@ -60,7 +62,7 @@ fun avatarShapePath(
     when (kind) {
         AvatarShapeKind.CIRCLE -> {
             path.addOval(
-                androidx.compose.ui.geometry.Rect(
+                Rect(
                     left = cx - base,
                     top = cy - base,
                     right = cx + base,
@@ -148,9 +150,54 @@ private fun DrawScope.drawCover(painter: Painter) {
     }
 }
 
+/** Минималистичное привидение: круглая голова и волнистый низ. */
+private fun DrawScope.drawGhost(
+    center: Offset,
+    radius: Float,
+    body: Color,
+    eyes: Color
+) {
+    if (radius <= 0f) return
+    val path = Path()
+    val cx = center.x
+    val cy = center.y
+    val r = radius
+    path.moveTo(cx - r, cy + r * 0.2f)
+    path.arcTo(
+        rect = Rect(cx - r, cy - r * 1.05f, cx + r, cy + r * 0.95f),
+        startAngleDegrees = 180f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false
+    )
+    val bottom = cy + r * 0.95f
+    path.lineTo(cx + r, bottom)
+    val segment = (2f * r) / 3f
+    var x = cx + r
+    repeat(3) {
+        path.quadraticTo(x - segment * 0.25f, bottom - r * 0.34f, x - segment * 0.5f, bottom)
+        path.quadraticTo(x - segment * 0.75f, bottom - r * 0.34f, x - segment, bottom)
+        x -= segment
+    }
+    path.lineTo(cx - r, cy + r * 0.2f)
+    path.close()
+    drawPath(path, body)
+    drawCircle(
+        color = eyes,
+        radius = r * 0.14f,
+        center = Offset(cx - r * 0.34f, cy - r * 0.16f)
+    )
+    drawCircle(
+        color = eyes,
+        radius = r * 0.14f,
+        center = Offset(cx + r * 0.34f, cy - r * 0.16f)
+    )
+}
+
 /**
  * Аватарка-фигура: фото внутри обрезается по выбранной форме,
  * вращается только сама маска, сама картинка остаётся ровной.
+ * ghostFrame рисует эксклюзивную сине-зелёную переливающуюся обводку
+ * с парящими привидениями — только для создателя.
  */
 @Composable
 fun CookieAvatar(
@@ -159,6 +206,7 @@ fun CookieAvatar(
     size: Dp = 96.dp,
     shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
     spin: Boolean = true,
+    ghostFrame: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val rotation = if (spin) {
@@ -176,6 +224,29 @@ fun CookieAvatar(
         0f
     }
 
+    val ghostShell = if (ghostFrame) {
+        val transition = rememberInfiniteTransition(label = "ghostFrame")
+        val shimmer by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing)
+            ),
+            label = "ghostShimmer"
+        )
+        val floatPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7800, easing = LinearEasing)
+            ),
+            label = "ghostFloat"
+        )
+        Pair(shimmer, floatPhase)
+    } else {
+        Pair(0f, 0f)
+    }
+
     val painter = if (imageUrl.isNotBlank()) rememberAsyncImagePainter(imageUrl) else null
 
     val primary = MaterialTheme.colorScheme.primary
@@ -187,6 +258,47 @@ fun CookieAvatar(
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val path = avatarShapePath(this.size, shape, rotation)
+            if (ghostFrame) {
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val minSide = this.size.minDimension
+                val ringInset = minSide * 0.055f
+                val ringPath = avatarShapePath(this.size, shape, rotation, inset = ringInset)
+                val brush = Brush.sweepGradient(
+                    0.0f to GhostBlue,
+                    0.28f to GhostGreen,
+                    0.52f to Color(0xFF7F7BFF),
+                    0.76f to GhostGreen,
+                    1.0f to GhostBlue,
+                    center = center
+                )
+                rotate(ghostShell.first, pivot = center) {
+                    drawPath(
+                        path = ringPath,
+                        brush = brush,
+                        style = Stroke(width = minSide * 0.045f)
+                    )
+                }
+                // 3 парящих привидения по краям контура.
+                val ghostRadius = minSide * 0.085f
+                val orbit = minSide * 0.42f
+                for (index in 0 until 3) {
+                    val baseAngle = (index * (2 * PI / 3)).toFloat()
+                    val phase = baseAngle + ghostShell.second
+                    val bob = sin(ghostShell.second * 2f + index) * (minSide * 0.018f)
+                    val centerGhost = Offset(
+                        x = center.x + orbit * cos(phase),
+                        y = center.y + orbit * sin(phase) + bob
+                    )
+                    val alpha = 0.75f + 0.25f * sin(ghostShell.second + index).toFloat()
+                    val body = if (index % 2 == 0) GhostGreen else GhostBlue
+                    drawGhost(
+                        center = centerGhost,
+                        radius = ghostRadius,
+                        body = body.copy(alpha = alpha.coerceIn(0.6f, 1f)),
+                        eyes = Color(0xFF0B1220).copy(alpha = 0.75f)
+                    )
+                }
+            }
             // Ровно обрезаем фото по фигуре — никакой внешней обводки вокруг.
             clipPath(path) {
                 if (painter != null && painter.intrinsicSize.width > 0f) {

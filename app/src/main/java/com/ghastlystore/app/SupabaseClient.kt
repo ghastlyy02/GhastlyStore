@@ -17,6 +17,10 @@ import java.util.UUID
 /**
  * Минимальный клиент Supabase REST + Storage без тяжёлых SDK:
  * HttpURLConnection, org.json и корутины на Dispatchers.IO.
+ *
+ * Новые поля (игры, скриншоты, бейджи, баннеры) читаются и пишутся
+ * с цепочкой fallback-запросов: если SQL-миграция ещё не применена,
+ * приложение продолжает работать со старой схемой.
  */
 class SupabaseClient(baseUrl: String, anonKey: String) {
 
@@ -25,7 +29,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     val isConfigured: Boolean = base.startsWith("https://") && key.isNotBlank()
 
-    private val profileColumns = "id,username,bio,avatar_url,avatar_shape"
+    private val profileColumns =
+        "id,username,bio,avatar_url,avatar_shape,spin_shape,ghost_frame," +
+            "banner,banner_color,badges,selected_badges"
+    private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
     private val profileColumnsLegacy = "id,username,bio,avatar_url"
 
     // ------------------------------------------------------------------ apps
@@ -41,15 +48,45 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         result
     }
 
+    /** Публикации конкретного разработчика (вкладка «Игры и приложения»). */
+    suspend fun fetchAppsByDeveloper(developerId: String): List<StoreApp> =
+        withContext(Dispatchers.IO) {
+            if (developerId.isBlank()) return@withContext emptyList()
+            val (code, body) = request(
+                "/rest/v1/apps?developer_id=eq.${enc(developerId)}&select=*&order=created_at.desc",
+                "GET"
+            )
+            if (code !in 200..299) return@withContext emptyList()
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            val result = ArrayList<StoreApp>(array.length())
+            for (index in 0 until array.length()) {
+                result.add(array.getJSONObject(index).toStoreApp())
+            }
+            result
+        }
+
     suspend fun createApp(
         name: String,
+        kind: StoreKind,
         category: String,
         version: String,
         description: String,
         iconUrl: String,
         apkUrl: String,
-        discordUrl: String
+        discordUrl: String,
+        status: AppStatus = AppStatus.RELEASED,
+        screenshots: List<String> = emptyList(),
+        tags: List<String> = emptyList(),
+        sizeMb: Float = 0f,
+        ageRating: String = "12+",
+        developerId: String = "",
+        developerName: String = ""
     ): StoreApp = withContext(Dispatchers.IO) {
+        val screenshotsJson = JSONArray()
+        screenshots.forEach { screenshotsJson.put(it) }
+        val tagsJson = JSONArray()
+        tags.forEach { tagsJson.put(it) }
+
         val payload = JSONObject().apply {
             put("name", name)
             put("category", category)
@@ -59,12 +96,75 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("apk_url", apkUrl)
             put("discord_url", discordUrl)
             put("likes", 0)
+            put("kind", kind.id)
+            put("status", status.id)
+            put("screenshots", screenshotsJson)
+            put("tags", tagsJson)
+            put("size_mb", sizeMb.toDouble())
+            put("age_rating", ageRating)
+            put("downloads", 0)
+            put("developer_id", developerId)
+            put("developer_name", developerName)
         }
-        val (code, body) = request("/rest/v1/apps", "POST", payload.toString())
-        if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+
+        val optional = listOf(
+            "developer_name",
+            "developer_id",
+            "downloads",
+            "age_rating",
+            "size_mb",
+            "tags",
+            "screenshots",
+            "status",
+            "kind"
+        )
+
+        var response = request("/rest/v1/apps", "POST", payload.toString())
+        var removed = 0
+        while (response.first !in 200..299 && removed < optional.size) {
+            val column = optional[removed]
+            removed++
+            if (!payload.has(column)) continue
+            val canRetry = response.first == 400 ||
+                response.first == 404 ||
+                response.second.contains("PGRST204") ||
+                response.second.contains(column) ||
+                response.second.contains("column") ||
+                response.second.contains("schema cache")
+            if (!canRetry) break
+            payload.remove(column)
+            response = request("/rest/v1/apps", "POST", payload.toString())
+        }
+
+        if (response.first !in 200..299) {
+            throw IOException("Supabase ${response.first}: ${response.second.take(160)}")
+        }
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) throw IOException("Сервер не вернул приложение")
-        array.getJSONObject(0).toStoreApp()
+        val created = array.getJSONObject(0).toStoreApp()
+        if (created.developerId.isBlank()) {
+            // Старая схема: возвращаем карточку с локально привязанным разработчиком.
+            return@withContext StoreApp(
+                id = created.id,
+                name = created.name,
+                kind = kind,
+                version = created.version,
+                description = created.description,
+                iconUrl = created.iconUrl,
+                apkUrl = created.apkUrl,
+                discordUrl = created.discordUrl,
+                initialLikes = created.likes,
+                status = status,
+                screenshots = screenshots,
+                tags = tags,
+                sizeMb = sizeMb,
+                ageRating = ageRating,
+                downloads = 0,
+                developerId = developerId,
+                developerName = developerName
+            )
+        }
+        created
     }
 
     suspend fun updateLikes(appId: String, likes: Int): Boolean = withContext(Dispatchers.IO) {
@@ -72,6 +172,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload)
         code in 200..299
     }
+
+    suspend fun updateDownloads(appId: String, downloads: Int): Boolean =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().put("downloads", downloads.coerceAtLeast(0)).toString()
+            val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload)
+            code in 200..299
+        }
 
     // --------------------------------------------------------------- reviews
 
@@ -279,16 +386,16 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     // -------------------------------------------------------------- profiles
 
+    private fun profileQuery(filter: String): Pair<Int, String> {
+        val modern = request("/rest/v1/profiles?$filter&select=$profileColumns&limit=1", "GET")
+        if (modern.first in 200..299) return modern
+        val mid = request("/rest/v1/profiles?$filter&select=$profileColumnsMid&limit=1", "GET")
+        if (mid.first in 200..299) return mid
+        return request("/rest/v1/profiles?$filter&select=$profileColumnsLegacy&limit=1", "GET")
+    }
+
     suspend fun fetchProfile(id: String): Profile? = withContext(Dispatchers.IO) {
-        val modern = request(
-            "/rest/v1/profiles?id=eq.${enc(id)}&select=$profileColumns&limit=1",
-            "GET"
-        )
-        val response = if (modern.first in 200..299) {
-            modern
-        } else {
-            request("/rest/v1/profiles?id=eq.${enc(id)}&select=$profileColumnsLegacy&limit=1", "GET")
-        }
+        val response = profileQuery("id=eq.${enc(id)}")
         if (response.first !in 200..299) return@withContext null
         val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) null else array.getJSONObject(0).toProfile()
@@ -296,18 +403,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     suspend fun fetchProfileByUsername(username: String): Profile? = withContext(Dispatchers.IO) {
         if (username.isBlank()) return@withContext null
-        val modern = request(
-            "/rest/v1/profiles?username=eq.${enc(username)}&select=$profileColumns&limit=1",
-            "GET"
-        )
-        val response = if (modern.first in 200..299) {
-            modern
-        } else {
-            request(
-                "/rest/v1/profiles?username=eq.${enc(username)}&select=$profileColumnsLegacy&limit=1",
-                "GET"
-            )
-        }
+        val response = profileQuery("username=eq.${enc(username)}")
         if (response.first !in 200..299) return@withContext null
         val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) null else array.getJSONObject(0).toProfile()
@@ -322,13 +418,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumns",
                 "GET"
             )
-            val response = if (modern.first in 200..299) {
+            val fallback = if (modern.first in 200..299) {
                 modern
             } else {
                 request("/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
             }
-            if (response.first !in 200..299) return@withContext emptyMap()
-            val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
+            if (fallback.first !in 200..299) return@withContext emptyMap()
+            val array = if (fallback.second.isBlank()) JSONArray() else JSONArray(fallback.second)
             val result = HashMap<String, Profile>()
             for (index in 0 until array.length()) {
                 val profile = array.getJSONObject(index).toProfile()
@@ -346,13 +442,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumns",
                 "GET"
             )
-            val response = if (modern.first in 200..299) {
+            val fallback = if (modern.first in 200..299) {
                 modern
             } else {
                 request("/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
             }
-            if (response.first !in 200..299) return@withContext emptyMap()
-            val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
+            if (fallback.first !in 200..299) return@withContext emptyMap()
+            val array = if (fallback.second.isBlank()) JSONArray() else JSONArray(fallback.second)
             val result = HashMap<String, Profile>()
             for (index in 0 until array.length()) {
                 val profile = array.getJSONObject(index).toProfile()
@@ -362,35 +458,65 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
 
     suspend fun upsertProfile(profile: Profile): Profile = withContext(Dispatchers.IO) {
+        val badgesJson = JSONArray()
+        profile.badges.forEach { badgesJson.put(it.id()) }
+        val selectedJson = JSONArray()
+        profile.selectedBadges.take(3).forEach { selectedJson.put(it.id()) }
+
         val payload = JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
             put("avatar_shape", profile.shape.id)
+            put("spin_shape", profile.spinShape)
+            put("ghost_frame", profile.ghostFrame)
+            put("banner", profile.banner.id)
+            put("banner_color", profile.bannerColor)
+            put("badges", badgesJson)
+            put("selected_badges", selectedJson)
         }
-        val (code, body) = request(
+
+        val optional = listOf(
+            "selected_badges",
+            "badges",
+            "banner_color",
+            "banner",
+            "ghost_frame",
+            "spin_shape",
+            "avatar_shape"
+        )
+
+        var response = request(
             "/rest/v1/profiles",
             "POST",
             payload.toString(),
             prefer = "resolution=merge-duplicates,return=representation"
         )
-        if (code !in 200..299) {
-            // Старая схема без avatar_shape: сохраняем остальные поля.
-            if (body.contains("avatar_shape")) {
-                payload.remove("avatar_shape")
-                val (retryCode, retryBody) = request(
-                    "/rest/v1/profiles",
-                    "POST",
-                    payload.toString(),
-                    prefer = "resolution=merge-duplicates,return=representation"
-                )
-                if (retryCode !in 200..299) throw IOException("Supabase $retryCode: ${retryBody.take(160)}")
-                return@withContext profile
-            }
-            throw IOException("Supabase $code: ${body.take(160)}")
+        var removed = 0
+        while (response.first !in 200..299 && removed < optional.size) {
+            val column = optional[removed]
+            removed++
+            if (!payload.has(column)) continue
+            val canRetry = response.first == 400 ||
+                response.first == 404 ||
+                response.second.contains("PGRST204") ||
+                response.second.contains(column) ||
+                response.second.contains("column") ||
+                response.second.contains("schema cache")
+            if (!canRetry) break
+            payload.remove(column)
+            response = request(
+                "/rest/v1/profiles",
+                "POST",
+                payload.toString(),
+                prefer = "resolution=merge-duplicates,return=representation"
+            )
         }
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        if (response.first !in 200..299) {
+            throw IOException("Supabase ${response.first}: ${response.second.take(160)}")
+        }
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) profile else array.getJSONObject(0).toProfile()
     }
 
@@ -448,7 +574,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         if (array.length() == 0) return@withContext emptyList()
 
-        data class Row(val id: String, val kind: RepostKind, val target: String, val note: String, val created: String)
+        data class Row(
+            val id: String,
+            val kind: RepostKind,
+            val target: String,
+            val note: String,
+            val created: String
+        )
 
         val rows = ArrayList<Row>(array.length())
         for (index in 0 until array.length()) {
@@ -457,8 +589,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             val postId = if (hasNotes) obj.optString("post_id") else ""
             val note = if (hasNotes) obj.optString("note") else ""
             when {
-                reviewId.isNotBlank() -> rows.add(Row(obj.optString("id"), RepostKind.REVIEW, reviewId, note, obj.optString("created_at")))
-                postId.isNotBlank() -> rows.add(Row(obj.optString("id"), RepostKind.POST, postId, note, obj.optString("created_at")))
+                reviewId.isNotBlank() -> rows.add(
+                    Row(obj.optString("id"), RepostKind.REVIEW, reviewId, note, obj.optString("created_at"))
+                )
+                postId.isNotBlank() -> rows.add(
+                    Row(obj.optString("id"), RepostKind.POST, postId, note, obj.optString("created_at"))
+                )
             }
         }
         if (rows.isEmpty()) return@withContext emptyList()
@@ -617,7 +753,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     // --------------------------------------------------------------- storage
 
-    /** Загрузка готового файла (сжатая аватарка, JPEG новости). */
+    /** Загрузка готового файла (сжатая аватарка, JPEG новости, скриншот). */
     suspend fun uploadFile(
         file: File,
         folder: String,
@@ -634,7 +770,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         )
     }
 
-    /** Загрузка выбранного файла напрямую из content:// (видео, APK). */
+    /** Загрузка выбранного файла напрямую из content:// (видео, APK, фото). */
     suspend fun uploadUri(
         context: Context,
         uri: Uri,
@@ -769,6 +905,35 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
+    /** Массив Supabase, строка «{a,b}» или текст с новой строки -> список. */
+    private fun parseStringList(value: Any?): List<String> = when (value) {
+        null -> emptyList()
+        is JSONArray -> {
+            val result = ArrayList<String>(value.length())
+            for (index in 0 until value.length()) {
+                val item = value.optString(index).trim()
+                if (item.isNotEmpty()) result.add(item)
+            }
+            result
+        }
+        is String -> {
+            val raw = value.trim()
+            when {
+                raw.isEmpty() -> emptyList()
+                raw.startsWith("{") && raw.endsWith("}") -> raw
+                    .removePrefix("{")
+                    .removeSuffix("}")
+                    .split(',')
+                    .map { it.trim().trim('"') }
+                    .filter { it.isNotEmpty() }
+                else -> raw.split('\n', ',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            }
+        }
+        else -> emptyList()
+    }
+
     private fun JSONObject.toReview(appIdFallback: String = ""): Review {
         val rawId = optString("id")
         val createdAt = optString("created_at")
@@ -788,17 +953,23 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private fun JSONObject.toStoreApp(): StoreApp = StoreApp(
         id = optString("id").ifBlank { "local-${System.currentTimeMillis()}" },
         name = optString("name").ifBlank { "Без названия" },
-        category = if (optString("category").equals("MODS", ignoreCase = true)) {
-            AppCategory.MODS
-        } else {
-            AppCategory.APPS
-        },
+        kind = StoreKind.from(optString("kind")),
         version = optString("version").ifBlank { "1.0.0" },
         description = optString("description"),
         iconUrl = optString("icon_url"),
         apkUrl = optString("apk_url"),
         discordUrl = optString("discord_url"),
-        initialLikes = optInt("likes", 0)
+        initialLikes = optInt("likes", 0),
+        status = AppStatus.from(optString("status")),
+        screenshots = parseStringList(opt("screenshots")),
+        tags = parseStringList(opt("tags")),
+        sizeMb = optDouble("size_mb", 0.0).toFloat(),
+        ageRating = optString("age_rating").ifBlank { "12+" },
+        downloads = optInt("downloads", 0),
+        developerId = optString("developer_id"),
+        developerName = optString("developer_name"),
+        official = optString("id") == OFFICIAL_APP_ID,
+        createdAt = optString("created_at")
     )
 
     private fun JSONObject.toNews(): NewsItem {
@@ -834,6 +1005,14 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         username = optString("username"),
         bio = optString("bio"),
         avatarUrl = optString("avatar_url"),
-        shape = AvatarShapeKind.from(optString("avatar_shape"))
+        shape = AvatarShapeKind.from(optString("avatar_shape")),
+        spinShape = optBoolean("spin_shape", true),
+        ghostFrame = optBoolean("ghost_frame", false),
+        banner = BannerStyle.from(optString("banner")),
+        bannerColor = optLong("banner_color", 0L),
+        badges = BadgeKind.fromList(parseStringList(opt("badges")).joinToString(",")).toSet(),
+        selectedBadges = BadgeKind.fromList(
+            parseStringList(opt("selected_badges")).joinToString(",")
+        ).take(3)
     )
 }

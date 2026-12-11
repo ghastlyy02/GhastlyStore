@@ -1,18 +1,27 @@
 package com.ghastlystore.app
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 /**
  * Локальные настройки: постоянный id устройства и кэш профиля,
- * чтобы профиль открывался мгновенно и работал без сети.
+ * чтобы профиль, тема и бейджи открывались мгновенно и работали без сети.
  */
 object LocalPrefs {
 
     private const val FILE = "ghastlystore"
     private const val KEY_DEVICE = "device_id"
     private const val KEY_PROFILE = "profile_json"
+    private const val KEY_THEME = "ui_theme"
+    private const val KEY_DEV = "dev_unlocked"
+    private const val KEY_BADGES = "unlocked_badges"
+    private const val KEY_SELECTED_BADGES = "selected_badges"
+    private const val KEY_BANNERS = "unlocked_banners"
+    private const val KEY_BANNER_COLOR = "banner_color"
+    private const val KEY_SPIN = "spin_shape"
+    private const val KEY_GHOST = "ghost_frame"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -27,13 +36,105 @@ object LocalPrefs {
         return generated
     }
 
+    // ---------- Тема ----------
+
+    fun theme(context: Context): UiTheme =
+        UiTheme.from(prefs(context).getString(KEY_THEME, UiTheme.OCEAN.id) ?: UiTheme.OCEAN.id)
+
+    fun setTheme(context: Context, theme: UiTheme) {
+        prefs(context).edit().putString(KEY_THEME, theme.id).apply()
+    }
+
+    // ---------- Dev-режим ----------
+
+    fun devUnlocked(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DEV, false)
+
+    fun setDevUnlocked(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEV, value).apply()
+    }
+
+    // ---------- Бейджи ----------
+
+    fun unlockedBadges(context: Context): Set<BadgeKind> {
+        val raw = prefs(context).getString(KEY_BADGES, null) ?: return emptySet()
+        return BadgeKind.fromList(raw).toSet()
+    }
+
+    fun setUnlockedBadges(context: Context, badges: Set<BadgeKind>) {
+        val joined = badges.joinToString(",") { it.id() }
+        prefs(context).edit().putString(KEY_BADGES, joined).apply()
+    }
+
+    fun selectedBadges(context: Context): List<BadgeKind> {
+        val raw = prefs(context).getString(KEY_SELECTED_BADGES, null) ?: return emptyList()
+        return BadgeKind.fromList(raw).take(3)
+    }
+
+    fun setSelectedBadges(context: Context, badges: List<BadgeKind>) {
+        val joined = badges.distinct().take(3).joinToString(",") { it.id() }
+        prefs(context).edit().putString(KEY_SELECTED_BADGES, joined).apply()
+    }
+
+    // ---------- Фоны панельки ----------
+
+    fun unlockedBanners(context: Context): Set<BannerStyle> {
+        val raw = prefs(context).getString(KEY_BANNERS, null) ?: return emptySet()
+        val list = raw.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { BannerStyle.from(it) }
+            .filter { it.exclusive }
+        return list.toSet()
+    }
+
+    fun setUnlockedBanners(context: Context, banners: Set<BannerStyle>) {
+        val joined = banners.filter { it.exclusive }.joinToString(",") { it.id }
+        prefs(context).edit().putString(KEY_BANNERS, joined).apply()
+    }
+
+    fun bannerColor(context: Context): Long =
+        prefs(context).getLong(KEY_BANNER_COLOR, 0L)
+
+    fun setBannerColor(context: Context, color: Long) {
+        prefs(context).edit().putLong(KEY_BANNER_COLOR, color).apply()
+    }
+
+    // ---------- Аватарка ----------
+
+    fun spinShape(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SPIN, true)
+
+    fun setSpinShape(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SPIN, value).apply()
+    }
+
+    fun ghostFrame(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GHOST, false)
+
+    fun setGhostFrame(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GHOST, value).apply()
+    }
+
+    // ---------- Кэш профиля ----------
+
     fun saveProfile(context: Context, profile: Profile) {
+        val badges = JSONArray()
+        profile.badges.forEach { badges.put(it.id()) }
+        val selected = JSONArray()
+        profile.selectedBadges.forEach { selected.put(it.id()) }
         val json = JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
             put("avatar_shape", profile.shape.id)
+            put("spin_shape", profile.spinShape)
+            put("ghost_frame", profile.ghostFrame)
+            put("banner", profile.banner.id)
+            put("banner_color", profile.bannerColor)
+            put("badges", badges)
+            put("selected_badges", selected)
         }
         prefs(context).edit().putString(KEY_PROFILE, json.toString()).apply()
     }
@@ -42,12 +143,32 @@ object LocalPrefs {
         val raw = prefs(context).getString(KEY_PROFILE, null) ?: return null
         return try {
             val json = JSONObject(raw)
+            val badges = mutableSetOf<BadgeKind>()
+            val badgesArray = json.optJSONArray("badges")
+            if (badgesArray != null) {
+                for (index in 0 until badgesArray.length()) {
+                    BadgeKind.from(badgesArray.optString(index))?.let { badges.add(it) }
+                }
+            }
+            val selected = mutableListOf<BadgeKind>()
+            val selectedArray = json.optJSONArray("selected_badges")
+            if (selectedArray != null) {
+                for (index in 0 until selectedArray.length()) {
+                    BadgeKind.from(selectedArray.optString(index))?.let { selected.add(it) }
+                }
+            }
             Profile(
                 id = json.optString("id", deviceId),
                 username = json.optString("username"),
                 bio = json.optString("bio"),
                 avatarUrl = json.optString("avatar_url"),
-                shape = AvatarShapeKind.from(json.optString("avatar_shape"))
+                shape = AvatarShapeKind.from(json.optString("avatar_shape")),
+                spinShape = json.optBoolean("spin_shape", true),
+                ghostFrame = json.optBoolean("ghost_frame", false),
+                banner = BannerStyle.from(json.optString("banner")),
+                bannerColor = json.optLong("banner_color", 0L),
+                badges = badges,
+                selectedBadges = selected.take(3)
             )
         } catch (e: Exception) {
             null
