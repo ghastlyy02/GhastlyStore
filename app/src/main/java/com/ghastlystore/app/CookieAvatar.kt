@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -139,7 +140,9 @@ class AvatarShape(
 
 private fun DrawScope.drawCover(painter: Painter) {
     val intrinsic = painter.intrinsicSize
-    if (intrinsic.width <= 0f || intrinsic.height <= 0f) {
+    // У async-картинок (Coil) размер до загрузки — Size.Unspecified,
+    // и любое чтение .width/.height роняет приложение.
+    if (!intrinsic.isSpecified || intrinsic.width <= 0f || intrinsic.height <= 0f) {
         with(painter) { draw(this@drawCover.size) }
         return
     }
@@ -257,7 +260,11 @@ fun CookieAvatar(
         Pair(0f, 0f)
     }
 
-    val painter = if (imageUrl.isNotBlank()) rememberAsyncImagePainter(imageUrl) else null
+    // Картинку грузим всегда одной и той же веткой композиции: условный
+    // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
+    val painter = rememberAsyncImagePainter(model = imageUrl.ifBlank { null })
+    val hasPhoto = imageUrl.isNotBlank() && painter.intrinsicSize.isSpecified &&
+        painter.intrinsicSize.width > 0f
 
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -311,8 +318,14 @@ fun CookieAvatar(
             }
             // Ровно обрезаем фото по фигуре — никакой внешней обводки вокруг.
             clipPath(path) {
-                if (painter != null && painter.intrinsicSize.width > 0f) {
-                    drawCover(painter)
+                if (hasPhoto) {
+                    // Страховка: даже если провайдер картинки отдаст странный
+                    // размер, рисуем градиент вместо падения на весь экран.
+                    try {
+                        drawCover(painter)
+                    } catch (ignored: Throwable) {
+                        drawPath(path, fillBrush)
+                    }
                 } else {
                     drawPath(path, fillBrush)
                 }

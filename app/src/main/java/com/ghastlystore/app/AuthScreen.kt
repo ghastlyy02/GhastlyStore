@@ -611,15 +611,20 @@ private fun morphShapePath(size: Size, cycle: Float, rotation: Float): Path {
     val t = elasticStep(raw)
     val from = morphShapes[index]
     val to = morphShapes[next]
-    val lobes = from.lobes + (to.lobes - from.lobes) * t
-    val amplitude = from.amplitude + (to.amplitude - from.amplitude) * t
 
     val steps = 220
     val start = -PI / 2.0 + rotation
     for (i in 0..steps) {
         val angle = start + (i.toDouble() / steps) * PI * 2.0
-        val wave = cos(lobes.toDouble() * angle).toFloat()
-        val radius = base * (1f - amplitude + amplitude * wave)
+        // Радиус каждой формы периодичен (у неё целое число лепестков),
+        // поэтому шов контура всегда совпадает. Раньше число лепестков
+        // интерполировалось дробно — из-за этого на стыке оставался
+        // «отрезанный ножницами» кусок.
+        val fromWave = cos(from.lobes.toDouble() * angle).toFloat()
+        val toWave = cos(to.lobes.toDouble() * angle).toFloat()
+        val radiusFrom = base * (1f - from.amplitude + from.amplitude * fromWave)
+        val radiusTo = base * (1f - to.amplitude + to.amplitude * toWave)
+        val radius = radiusFrom + (radiusTo - radiusFrom) * t
         val x = cx + radius * cos(angle).toFloat()
         val y = cy + radius * sin(angle).toFloat()
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
