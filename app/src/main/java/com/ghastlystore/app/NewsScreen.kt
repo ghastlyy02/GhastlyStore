@@ -81,6 +81,16 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
                             size = 17.dp,
                             onClick = { state.showOwnerBadge = true }
                         )
+                        val ownerBadges = state.profileForName(OWNER_USERNAME)?.visibleBadges
+                            ?: emptyList()
+                        if (ownerBadges.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            BadgesRow(
+                                badges = ownerBadges,
+                                size = 17.dp,
+                                onBadgeClick = { state.openBadge(it) }
+                            )
+                        }
                     }
                     Text(
                         text = "Официальная лента · пишет только ${OWNER_USERNAME}",

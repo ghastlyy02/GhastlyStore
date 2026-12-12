@@ -2,7 +2,6 @@ package com.ghastlystore.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,17 +29,16 @@ import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -64,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 
 @Composable
 fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
@@ -176,7 +173,14 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         BadgesRow(
                             badges = badges,
                             size = 24.dp,
-                            onBadgeClick = { state.openedBadge = it }
+                            onBadgeClick = { state.openBadge(it) }
+                        )
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Бейджи не выбраны · включите до 3 в настройках профиля",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (state.ghostFrameEnabled) {
@@ -199,22 +203,43 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedButton(
                             onClick = {
-                                state.settingsSection = SettingsSection.PROFILE
-                                state.settingsOpen = true
+                                state.profileSettingsSection = SettingsSection.PROFILE
+                                state.profileSettingsOpen = true
                             },
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                         ) {
+                            Box {
+                                Icon(
+                                    Icons.Rounded.Settings,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (state.hasNewBadges) {
+                                    NewBadgeDot(modifier = Modifier.align(Alignment.TopEnd))
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("Профиль", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { state.openDialogs() },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
                             Icon(
-                                Icons.Rounded.Settings,
+                                Icons.Rounded.Forum,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Настройки", fontWeight = FontWeight.SemiBold)
+                            Text("Диалоги", fontWeight = FontWeight.SemiBold)
                         }
                         if (state.canPublishApps) {
                             Button(
@@ -376,13 +401,13 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         item {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "ID устройства: ${state.deviceId}",
+                text = "Аккаунт: ${profile?.id ?: state.userId}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = if (state.supabase.isConfigured) {
-                    "Профиль, посты, репосты и публикации синхронизируются с Supabase."
+                    "Профиль, посты, репосты, диалоги и публикации синхронизируются с Supabase."
                 } else {
                     "Supabase не настроен — данные хранятся на телефоне."
                 },
@@ -392,10 +417,31 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         }
     }
 
-    if (state.settingsOpen) {
+    if (state.profileSettingsOpen) {
         ProfileSettingsSheet(
             state = state,
             onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
+        )
+    }
+}
+
+/** Маленький восклицательный знак «есть новинки». */
+@Composable
+fun NewBadgeDot(modifier: Modifier = Modifier, small: Boolean = false) {
+    val size = if (small) 13.dp else 15.dp
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.error),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "!",
+            color = MaterialTheme.colorScheme.onError,
+            fontSize = if (small) 8.sp else 9.sp,
+            fontWeight = FontWeight.Black,
+            lineHeight = 9.sp
         )
     }
 }
@@ -469,11 +515,16 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
 
     var username by remember(profile.id, profile.username) { mutableStateOf(profile.username) }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
-    var promo by remember { mutableStateOf("") }
-    var promoResult by remember { mutableStateOf<String?>(null) }
+    var seen by remember { mutableStateOf(LocalPrefs.seenBadges(state.context)) }
+
+    LaunchedEffect(state.profileSettingsSection) {
+        if (state.profileSettingsSection == SettingsSection.BADGES) {
+            state.markBadgesSeen()
+        }
+    }
 
     ModalBottomSheet(
-        onDismissRequest = { state.settingsOpen = false },
+        onDismissRequest = { state.profileSettingsOpen = false },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -496,29 +547,25 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(SettingsSection.values().toList()) { section ->
+                    val selected = state.profileSettingsSection == section
                     FilterChip(
-                        selected = state.settingsSection == section,
-                        onClick = { state.settingsSection = section },
-                        label = { Text(section.label) }
+                        selected = selected,
+                        onClick = { state.profileSettingsSection = section },
+                        label = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(section.label)
+                                if (section == SettingsSection.BADGES && state.hasNewBadges) {
+                                    Spacer(Modifier.width(4.dp))
+                                    NewBadgeDot(small = true)
+                                }
+                            }
+                        }
                     )
                 }
             }
             Spacer(Modifier.height(16.dp))
 
-            when (state.settingsSection) {
-                SettingsSection.INTERFACE -> InterfaceSection(state)
-                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar)
-                SettingsSection.PROMO -> PromoSection(
-                    state = state,
-                    promo = promo,
-                    onPromoChange = { promo = it },
-                    result = promoResult,
-                    onApply = {
-                        promoResult = state.redeemPromo(promo)
-                        promo = ""
-                    }
-                )
-                SettingsSection.BADGES -> BadgesSection(state)
+            when (state.profileSettingsSection) {
                 SettingsSection.PROFILE -> ProfileFormSection(
                     state = state,
                     username = username,
@@ -526,124 +573,9 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                     bio = bio,
                     onBioChange = { bio = it }
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InterfaceSection(state: StoreState) {
-    Column {
-        Text(
-            text = "Material You (Google Pixel)",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Тема применяется сразу ко всему приложению",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        UiTheme.values().forEach { theme ->
-            ThemeCard(
-                theme = theme,
-                selected = state.theme == theme,
-                onClick = { state.selectTheme(theme) }
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        Spacer(Modifier.height(6.dp))
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = CardShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(
-                        text = "iOS 26 Liquid Glass",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "В разработке",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeCard(theme: UiTheme, selected: Boolean, onClick: () -> Unit) {
-    val colors = when (theme) {
-        UiTheme.OCEAN -> listOf(Color(0xFF006A60), Color(0xFF3D6473), Color(0xFF9FF2E4))
-        UiTheme.LAVENDER -> listOf(Color(0xFF6750A4), Color(0xFF7D5260), Color(0xFFEADDFF))
-        UiTheme.MATCHA -> listOf(Color(0xFF53622F), Color(0xFF7E5636), Color(0xFFD7E8AE))
-    }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .springClick(onClick),
-        shape = CardShape,
-        color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        tonalElevation = if (selected) 2.dp else 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(colors))
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = theme.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = theme.subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar)
+                SettingsSection.BADGES -> BadgesSection(state, seen)
+                SettingsSection.PANEL -> PanelSection(state)
             }
         }
     }
@@ -728,14 +660,31 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         OutlinedButton(
             onClick = onPickAvatar,
+            enabled = !state.avatarUploading,
             modifier = Modifier.fillMaxWidth(),
             shape = SmallShape,
             contentPadding = PaddingValues(vertical = 12.dp)
         ) {
-            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Загрузить фото аватарки")
+            if (state.avatarUploading) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Загружаем ${state.avatarProgress}%")
+            } else {
+                Icon(
+                    Icons.Rounded.CameraAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Загрузить фото аватарки")
+            }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Фото сжимается в квадрат 512×512 JPEG и загружается в Supabase Storage.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         if (state.ghostFrameEnabled) {
             Spacer(Modifier.height(12.dp))
@@ -754,94 +703,9 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
 }
 
 @Composable
-private fun PromoSection(
-    state: StoreState,
-    promo: String,
-    onPromoChange: (String) -> Unit,
-    result: String?,
-    onApply: () -> Unit
-) {
-    val unlockedBanners = LocalPrefs.unlockedBanners(state.context)
-    Column {
-        Text(
-            text = "Промокоды",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Секретные коды открывают бейджи, фоны и особые эффекты.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        FormField(
-            value = promo,
-            onValueChange = { if (it.length <= 32) onPromoChange(it.uppercase(Locale.US)) },
-            label = "Введите промокод"
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = onApply,
-            enabled = promo.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = SmallShape,
-            contentPadding = PaddingValues(vertical = 12.dp)
-        ) {
-            Text("Активировать", fontWeight = FontWeight.SemiBold)
-        }
-        if (result != null) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = result,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        Spacer(Modifier.height(18.dp))
-        SectionTitle("Открытые бейджи")
-        Spacer(Modifier.height(8.dp))
-        val unlocked = state.profile?.badges ?: emptySet()
-        if (unlocked.isEmpty()) {
-            Text(
-                text = "Пока ни одного. Введите промокод или нажмите 7 раз на логотип.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                unlocked.forEach { kind ->
-                    BadgeChip(kind = kind, size = 26.dp, onClick = { state.openedBadge = kind })
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        SectionTitle("Открытые фоны")
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BannerSwatch(style = BannerStyle.PLAIN, color = 0L, selected = false)
-            BannerStyle.exclusive().forEach { style ->
-                if (unlockedBanners.contains(style)) {
-                    BannerSwatch(style = style, color = 0L, selected = false)
-                }
-            }
-        }
-        if (unlockedBanners.isEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Эксклюзивные фоны открываются промокодами.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun BadgesSection(state: StoreState) {
+private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
     val profile = state.profile ?: return
+    val selectedCount = profile.selectedBadges.count { profile.badges.contains(it) }
     Column {
         Text(
             text = "Бейджи",
@@ -849,14 +713,28 @@ private fun BadgesSection(state: StoreState) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Рядом с ником показываются до 3 бейджей. Нажмите на бейдж, чтобы прочитать описание.",
+            text = "Выберите от 0 до 3 бейджей — они показываются рядом с ником везде: " +
+                "в профиле, постах, новостях, комментариях, отзывах и диалогах.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            shape = SmallShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+        ) {
+            Text(
+                text = "Занято слотов: $selectedCount из 3",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
         Spacer(Modifier.height(12.dp))
         BadgeKind.values().forEach { kind ->
             val unlocked = profile.badges.contains(kind)
             val selected = profile.selectedBadges.contains(kind)
+            val isNew = unlocked && !seen.contains(kind)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -875,24 +753,46 @@ private fun BadgesSection(state: StoreState) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.springClick {
-                            state.openedBadge = kind
-                        }
+                        modifier = Modifier.springClick { state.openBadge(kind) }
                     ) {
                         BadgeChip(kind = kind, size = 30.dp)
+                        if (isNew) {
+                            NewBadgeDot(
+                                small = true,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            )
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = kind.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = kind.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (isNew) {
+                                Spacer(Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ) {
+                                    Text(
+                                        text = "НОВЫЙ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = if (unlocked) {
-                                if (selected) "Показывается в профиле" else "Нажмите, чтобы показать"
+                                if (selected) "Показывается рядом с ником" else "Нажмите, чтобы надеть"
                             } else {
-                                "Закрыт · ${kind.promoCode}"
+                                "Закрыт"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -916,7 +816,8 @@ private fun BadgesSection(state: StoreState) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Dev-бейдж открывается 7 нажатиями на логотип GhastlyStore.",
+            text = "Нажмите на бейдж, чтобы рассмотреть его крупно. " +
+                "Dev-бейдж открывается 7 нажатиями на логотип GhastlyStore.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -924,38 +825,23 @@ private fun BadgesSection(state: StoreState) {
 }
 
 @Composable
-private fun ProfileFormSection(
-    state: StoreState,
-    username: String,
-    onUsernameChange: (String) -> Unit,
-    bio: String,
-    onBioChange: (String) -> Unit
-) {
+private fun PanelSection(state: StoreState) {
     val profile = state.profile ?: return
     Column {
         Text(
-            text = "Профиль",
+            text = "Панелька за аватаркой",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
-        Spacer(Modifier.height(10.dp))
-        FormField(
-            value = username,
-            onValueChange = { if (it.length <= 24) onUsernameChange(it) },
-            label = "Никнейм"
-        )
-        Spacer(Modifier.height(12.dp))
-        FormField(
-            value = bio,
-            onValueChange = { if (it.length <= 160) onBioChange(it) },
-            label = "Описание (до 160 символов)",
-            singleLine = false,
-            minLines = 3
+        Text(
+            text = "Цвет и узор карточки, на которой стоит ваш профиль.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "Фон панельки за аватаркой",
+            text = "Цвет",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -998,9 +884,9 @@ private fun ProfileFormSection(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
-            text = "Узор панельки",
+            text = "Узор",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -1050,6 +936,46 @@ private fun ProfileFormSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProfileFormSection(
+    state: StoreState,
+    username: String,
+    onUsernameChange: (String) -> Unit,
+    bio: String,
+    onBioChange: (String) -> Unit
+) {
+    val profile = state.profile ?: return
+    Column {
+        Text(
+            text = "Профиль",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(10.dp))
+        FormField(
+            value = username,
+            onValueChange = { if (it.length <= 24) onUsernameChange(it) },
+            label = "Никнейм"
+        )
+        Spacer(Modifier.height(12.dp))
+        FormField(
+            value = bio,
+            onValueChange = { if (it.length <= 160) onBioChange(it) },
+            label = "Описание (до 160 символов)",
+            singleLine = false,
+            minLines = 3
+        )
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Форму аватарки, вращение, бейджи и панельку настраивайте " +
+                "на соседних вкладках.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         Spacer(Modifier.height(18.dp))
         Button(

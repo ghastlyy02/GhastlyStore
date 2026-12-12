@@ -456,7 +456,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         )
                     } else {
                         app.reviews.take(20).forEach { review ->
-                            ReviewRow(review = review)
+                            ReviewRow(state = state, review = review)
                         }
                     }
                 }
@@ -540,7 +540,8 @@ private fun RatingStar(index: Int, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ReviewRow(review: Review) {
+private fun ReviewRow(state: StoreState, review: Review) {
+    val author = state.profileForName(review.author)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -571,6 +572,19 @@ private fun ReviewRow(review: Review) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                if (isOwnerName(review.author)) {
+                    Spacer(Modifier.width(3.dp))
+                    VerifiedBadge(size = 13.dp, onClick = { state.showOwnerBadge = true })
+                }
+                val badges = author?.visibleBadges ?: emptyList()
+                if (badges.isNotEmpty()) {
+                    Spacer(Modifier.width(4.dp))
+                    BadgesRow(
+                        badges = badges,
+                        size = 13.dp,
+                        onBadgeClick = { state.openBadge(it) }
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = review.date,

@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Заявка на публикацию приложения или игры из Dev-режима. */
 data class PublishRequest(
@@ -65,16 +67,15 @@ data class RepostTarget(
     val appName: String = ""
 )
 
-/** Раздел настроек профиля. */
+/** Разделы настроек профиля (только внешний вид аккаунта). */
 enum class SettingsSection(val label: String) {
     PROFILE("Профиль"),
-    INTERFACE("Интерфейс"),
     AVATAR("Аватарка"),
-    PROMO("Промокоды"),
-    BADGES("Бейджи")
+    BADGES("Бейджи"),
+    PANEL("Панелька")
 }
 
-/** Всё состояние приложения: данные, вкладки, диалоги и сетевые операции. */
+/** Всё состояние приложения: аккаунт, данные, вкладки, диалоги и сеть. */
 class StoreState(
     val context: Context,
     val supabase: SupabaseClient,
@@ -95,6 +96,14 @@ class StoreState(
 
     // Тема
     var theme by mutableStateOf(LocalPrefs.theme(context))
+
+    // Аккаунт и сессия
+    var sessionId by mutableStateOf<String?>(LocalPrefs.sessionId(context))
+    var authMode by mutableStateOf(AuthMode.LOGIN)
+    var authError by mutableStateOf<String?>(null)
+    var authLoading by mutableStateOf(false)
+    var authPrefillUser by mutableStateOf("")
+    val loggedIn: Boolean get() = sessionId != null
 
     // Магазин
     var search by mutableStateOf("")
@@ -123,10 +132,26 @@ class StoreState(
     var myReposts by mutableStateOf<List<RepostItem>>(emptyList())
     var myApps by mutableStateOf<List<StoreApp>>(emptyList())
     var repostKeys by mutableStateOf<Set<String>>(emptySet())
-    var openedBadge by mutableStateOf<BadgeKind?>(null)
-    var settingsOpen by mutableStateOf(false)
-    var settingsSection by mutableStateOf(SettingsSection.PROFILE)
-    var promoInput by mutableStateOf("")
+
+    // Бейджи: увеличенный просмотр и индикатор новинок
+    var zoomedBadge by mutableStateOf<BadgeKind?>(null)
+    var hasNewBadges by mutableStateOf(false)
+    var profileSettingsOpen by mutableStateOf(false)
+    var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
+    var appSettingsOpen by mutableStateOf(false)
+
+    // Верхние уведомления о наградах
+    var rewardToast by mutableStateOf<RewardToast?>(null)
+
+    // Личные сообщения
+    var dialogTarget by mutableStateOf<Profile?>(null)
+    var messages by mutableStateOf<List<DirectMessage>>(emptyList())
+    var messagesLoading by mutableStateOf(false)
+    var messagesSending by mutableStateOf(false)
+    var messageError by mutableStateOf<String?>(null)
+    var dialogs by mutableStateOf<List<DialogSummary>>(emptyList())
+    var dialogsLoading by mutableStateOf(false)
+    var showDialogs by mutableStateOf(false)
 
     // Диалоги и листы
     var showPin by mutableStateOf(false)
@@ -152,6 +177,10 @@ class StoreState(
 
     var lastError by mutableStateOf<String?>(null)
 
+    /** Id текущего аккаунта: под ним пишутся посты, отзывы, репосты и чаты. */
+    val userId: String
+        get() = profile?.id?.takeIf { it.isNotBlank() } ?: sessionId ?: deviceId
+
     val isOwner: Boolean get() = profile?.isOwner == true
     val canPostNews: Boolean get() = devMode || isOwner
     val canPublishApps: Boolean get() = devMode
@@ -164,15 +193,156 @@ class StoreState(
         scope.launch { snackbar.showSnackbar(message) }
     }
 
-    fun bootstrap() {
-        profile = LocalPrefs.loadProfile(context, deviceId)
-            ?: Profile(deviceId, "", "", "", AvatarShapeKind.COOKIE)
-        profile?.let { profilesById[it.id] = it }
+    // ------------------------------------------------------------- аккаунт
+
+    /** Проверка ника и пароля перед регистрацией и входом. */
+    fun validateCredentials(username: String, password: String): String? = when {
+        username.length < 3 -> "Никнейм должен быть от 3 символов"
+        username.length > 24 -> "Никнейм длиннее 24 символов"
+        username.any { it.isWhitespace() } -> "В никнейме не должно быть пробелов"
+        password.length < 6 -> "Пароль должен быть от 6 символов"
+        password.length > 64 -> "Пароль слишком длинный"
+        else -> null
+    }
+
+    fun login(usernameRaw: String, password: String) {
+        if (authLoading) return
+        val username = usernameRaw.trim()
+        val problem = validateCredentials(username, password)
+        if (problem != null) {
+            authError = problem
+            return
+        }
+        if (!supabase.isConfigured) {
+            authError = "Supabase не настроен: вход недоступен"
+            return
+        }
+        authLoading = true
+        authError = null
+        scope.launch {
+            try {
+                val found = supabase.findAccount(username, passwordHash(username, password))
+                if (found == null) {
+                    authError = "Неверный ник или пароль"
+                } else {
+                    completeAuth(found)
+                }
+            } catch (e: Exception) {
+                authError = e.message ?: "Не удалось войти"
+            } finally {
+                authLoading = false
+            }
+        }
+    }
+
+    fun register(usernameRaw: String, password: String) {
+        if (authLoading) return
+        val username = usernameRaw.trim()
+        val problem = validateCredentials(username, password)
+        if (problem != null) {
+            authError = problem
+            return
+        }
+        if (!supabase.isConfigured) {
+            authError = "Supabase не настроен: регистрация недоступна"
+            return
+        }
+        authLoading = true
+        authError = null
+        scope.launch {
+            try {
+                if (supabase.usernameTaken(username)) {
+                    authError = "Этот никнейм уже занят. Придумайте другой."
+                    return@launch
+                }
+                val draft = Profile(
+                    id = deviceId,
+                    username = username,
+                    bio = "",
+                    avatarUrl = "",
+                    shape = AvatarShapeKind.COOKIE
+                )
+                val created = supabase.createAccount(
+                    profile = draft,
+                    passwordHash = passwordHash(username, password)
+                )
+                profilesById[created.id] = created
+                authMode = AuthMode.LOGIN
+                authPrefillUser = created.username.ifBlank { username }
+                authError = null
+                showReward(
+                    title = "Регистрация успешна!",
+                    message = "Теперь залогиньтесь, пожалуйста"
+                )
+            } catch (e: Exception) {
+                authError = e.message ?: "Не удалось зарегистрироваться"
+            } finally {
+                authLoading = false
+            }
+        }
+    }
+
+    /** Вход выполнен: кэшируем сессию и подгружаем данные аккаунта. */
+    fun completeAuth(account: Profile) {
+        sessionId = account.id
+        LocalPrefs.setSessionId(context, account.id)
+        profile = account
+        profilesById[account.id] = account
+        LocalPrefs.saveProfile(context, account)
+        devMode = LocalPrefs.devUnlocked(context)
+        refreshBadgeNotice()
+        authError = null
+        authPrefillUser = account.username
+        tab = AppTab.APPS
         if (!supabase.isConfigured) return
         scope.launch { loadMyProfile() }
         refreshCatalog()
         refreshNews()
         refreshFeed()
+        refreshDialogs()
+    }
+
+    fun logout() {
+        LocalPrefs.clearSession(context)
+        sessionId = null
+        profile = null
+        myPosts = emptyList()
+        myReposts = emptyList()
+        myApps = emptyList()
+        repostKeys = emptySet()
+        dialogs = emptyList()
+        dialogTarget = null
+        messages = emptyList()
+        apps.clear()
+        news.clear()
+        feed.clear()
+        detailApp = null
+        showDialogs = false
+        appSettingsOpen = false
+        profileSettingsOpen = false
+        authMode = AuthMode.LOGIN
+        authError = null
+        authPrefillUser = ""
+        hasNewBadges = false
+        zoomedBadge = null
+        tab = AppTab.APPS
+        toast("Вы вышли из аккаунта")
+    }
+
+    fun bootstrap() {
+        if (sessionId == null) {
+            refreshBadgeNotice()
+            return
+        }
+        profile = LocalPrefs.loadProfile(context, sessionId ?: deviceId)
+        profile?.let { profilesById[it.id] = it }
+        refreshBadgeNotice()
+        if (!supabase.isConfigured) return
+        scope.launch { loadMyProfile() }
+        refreshCatalog()
+        refreshNews()
+        refreshFeed()
+        refreshDialogs()
     }
 
     // ------------------------------------------------------------- загрузка
@@ -258,11 +428,25 @@ class StoreState(
                 val remote = supabase.fetchNews()
                 news.clear()
                 news.addAll(remote)
+                if (remote.isNotEmpty()) refreshOwnerProfile()
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить новости")
             } finally {
                 newsLoading = false
             }
+        }
+    }
+
+    private suspend fun refreshOwnerProfile() {
+        if (profilesById.values.any { it.username == OWNER_USERNAME }) return
+        try {
+            val owner = supabase.fetchProfileByUsername(OWNER_USERNAME)
+            if (owner != null) {
+                profilesById[owner.id] = owner
+                authorProfiles[owner.username] = owner
+            }
+        } catch (e: Exception) {
+            // некритично
         }
     }
 
@@ -275,12 +459,19 @@ class StoreState(
         scope.launch {
             try {
                 val remote = supabase.fetchPosts()
+                // Защита от дублей: одинаковые id в LazyColumn ломают ключи
+                // и приложение падает при прокрутке.
+                val unique = ArrayList<Post>(remote.size)
+                val seenIds = HashSet<String>(remote.size)
+                remote.forEach { post ->
+                    if (seenIds.add(post.id)) unique.add(post)
+                }
                 feed.clear()
-                feed.addAll(remote)
-                val ids = remote.map { it.userId }.filter { it.isNotBlank() }.distinct()
+                feed.addAll(unique)
+                val ids = unique.map { it.userId }.filter { it.isNotBlank() }.distinct()
                 if (ids.isNotEmpty()) {
                     val profiles = supabase.fetchProfilesByIds(ids)
-                    profiles.forEach { (id, profile) -> profilesById[id] = profile }
+                    profiles.forEach { (id, loaded) -> profilesById[id] = loaded }
                 }
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить ленту")
@@ -302,17 +493,19 @@ class StoreState(
     }
 
     suspend fun loadMyProfile() {
+        if (sessionId == null) return
         try {
-            val remote = supabase.fetchProfile(deviceId)
+            val remote = supabase.fetchProfile(userId)
             if (remote != null) {
                 val merged = mergeLocalExtras(remote)
                 profile = merged
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
+                refreshBadgeNotice()
             }
-            repostKeys = supabase.fetchRepostKeys(deviceId)
-            myReposts = supabase.fetchReposts(deviceId)
-            myPosts = supabase.fetchPostsByUser(deviceId)
+            repostKeys = supabase.fetchRepostKeys(userId)
+            myReposts = supabase.fetchReposts(userId)
+            myPosts = supabase.fetchPostsByUser(userId)
             refreshMyApps()
         } catch (e: Exception) {
             // работаем с локальным кэшем
@@ -343,7 +536,7 @@ class StoreState(
         if (!supabase.isConfigured) return
         scope.launch {
             try {
-                myApps = supabase.fetchAppsByDeveloper(deviceId)
+                myApps = supabase.fetchAppsByDeveloper(userId)
             } catch (e: Exception) {
                 // оставляем прошлый список
             }
@@ -353,16 +546,23 @@ class StoreState(
     // -------------------------------------------------------------- профиль
 
     fun saveProfile(username: String, bio: String, shape: AvatarShapeKind) {
-        val current = profile ?: Profile(deviceId, "", "", "", AvatarShapeKind.COOKIE)
+        val current = profile ?: return
         val wasOwner = current.isOwner
         val nowOwner = isOwnerName(username)
         var badges = current.badges
-        if (nowOwner) badges = badges + BadgeKind.CREATOR
+        if (nowOwner && !badges.contains(BadgeKind.CREATOR)) {
+            badges = badges + BadgeKind.CREATOR
+            showReward(
+                title = "Поздравляем!",
+                message = "Вы получили бейдж «${BadgeKind.CREATOR.label}»",
+                badge = BadgeKind.CREATOR
+            )
+        }
         if (wasOwner && !nowOwner) {
             badges = badges - BadgeKind.CREATOR
         }
         val updated = current.copy(
-            id = deviceId,
+            id = userId,
             username = username.trim(),
             bio = bio.trim(),
             shape = shape,
@@ -378,6 +578,7 @@ class StoreState(
         profile = updated
         LocalPrefs.saveProfile(context, updated)
         profilesById[updated.id] = updated
+        refreshBadgeNotice()
         if (!supabase.isConfigured) {
             successMessage?.let { toast(it) }
             return
@@ -406,7 +607,12 @@ class StoreState(
         }
     }
 
+    /**
+     * Загрузка аватарки: сжатие и сеть выполняются на Dispatchers.IO,
+     * поэтому интерфейс не зависает, а прогресс гарантированно закрывается.
+     */
     fun uploadAvatar(uri: Uri) {
+        if (avatarUploading) return
         if (!supabase.isConfigured) {
             toast("Для облачных аватарок нужен Supabase")
             return
@@ -415,13 +621,16 @@ class StoreState(
         avatarProgress = 0
         scope.launch {
             try {
-                val file = MediaTools.compressImage(context, uri, 512, 88)
+                val file = withContext(Dispatchers.IO) {
+                    MediaTools.prepareAvatar(context, uri, 512, 80)
+                }
                 val url = supabase.uploadFile(file, "avatars", "image/jpeg") { avatarProgress = it }
-                val current = profile ?: Profile(deviceId, "", "", "", AvatarShapeKind.COOKIE)
+                val current = profile ?: return@launch
                 val updated = current.copy(avatarUrl = url)
-                persistProfile(updated, "Аватарка сжата до 512×512 и загружена")
+                persistProfile(updated)
+                toast("Аватарка обновлена")
             } catch (e: Exception) {
-                toast(e.message ?: "Не удалось загрузить аватарку")
+                toast("Не удалось загрузить аватарку: ${e.message ?: "неизвестная ошибка"}")
             } finally {
                 avatarUploading = false
                 avatarProgress = 0
@@ -456,6 +665,7 @@ class StoreState(
         persistProfile(current.copy(bannerColor = color))
     }
 
+    /** Ручной выбор бейджей: 0–3 слота, можно снять все. */
     fun toggleBadgeSelection(kind: BadgeKind) {
         val current = profile ?: return
         if (!current.badges.contains(kind)) {
@@ -472,7 +682,39 @@ class StoreState(
             }
             selected.add(kind)
         }
-        persistProfile(current.copy(selectedBadges = selected))
+        persistProfile(current.copy(selectedBadges = selected.distinct().take(3)))
+    }
+
+    // -------------------------------------------------------- индикатор бейджей
+
+    fun refreshBadgeNotice() {
+        val badges = profile?.badges ?: emptySet()
+        val seen = LocalPrefs.seenBadges(context)
+        hasNewBadges = badges.any { !seen.contains(it) }
+    }
+
+    fun markBadgesSeen() {
+        val badges = profile?.badges ?: emptySet()
+        LocalPrefs.markAllBadgesSeen(context, badges)
+        hasNewBadges = false
+    }
+
+    fun openBadge(kind: BadgeKind) {
+        zoomedBadge = kind
+    }
+
+    fun closeBadge() {
+        zoomedBadge = null
+    }
+
+    // ------------------------------------------------------------ уведомления
+
+    fun showReward(title: String, message: String, badge: BadgeKind? = null) {
+        rewardToast = RewardToast(title = title, message = message, badge = badge)
+    }
+
+    fun dismissReward() {
+        rewardToast = null
     }
 
     // ------------------------------------------------------------ Dev-режим
@@ -504,16 +746,18 @@ class StoreState(
         if (devMode) return
         devMode = true
         LocalPrefs.setDevUnlocked(context, true)
-        val current = profile ?: Profile(deviceId, "", "", "", AvatarShapeKind.COOKIE)
-        val badges = current.badges + BadgeKind.DEVELOPER
-        val selected = if (current.selectedBadges.size < 3) {
-            (current.selectedBadges + BadgeKind.DEVELOPER).distinct()
-        } else {
-            current.selectedBadges
+        val current = profile
+        if (current != null) {
+            val badges = current.badges + BadgeKind.DEVELOPER
+            persistProfile(current.copy(badges = badges))
         }
-        persistProfile(current.copy(badges = badges, selectedBadges = selected))
         LocalPrefs.setUnlockedBadges(context, LocalPrefs.unlockedBadges(context) + BadgeKind.DEVELOPER)
-        toast("Dev-режим разблокирован: бейдж Developer ваш")
+        refreshBadgeNotice()
+        showReward(
+            title = "Dev-режим включён",
+            message = "Вы получили бейдж «${BadgeKind.DEVELOPER.label}»",
+            badge = BadgeKind.DEVELOPER
+        )
     }
 
     // -------------------------------------------------------------- промокоды
@@ -522,18 +766,17 @@ class StoreState(
     fun redeemPromo(raw: String): String {
         val code = raw.trim().uppercase().replace(" ", "")
         if (code.isBlank()) return "Введите промокод"
-        val current = profile ?: Profile(deviceId, "", "", "", AvatarShapeKind.COOKIE)
+        val current = profile ?: return "Сначала войдите в аккаунт"
 
         val badge = BadgeKind.values().firstOrNull { it.promoCode.equals(code, ignoreCase = true) }
         if (badge != null) {
             if (badge == BadgeKind.CREATOR) {
                 if (!current.isOwner) {
-                    return "Код создателя привязан к аккаунту !Ghastly"
+                    return "Код создателя привязан к аккаунту $OWNER_USERNAME"
                 }
                 val updated = current.copy(
                     ghostFrame = true,
-                    badges = current.badges + BadgeKind.CREATOR,
-                    selectedBadges = (current.selectedBadges + BadgeKind.CREATOR).distinct().take(3)
+                    badges = current.badges + BadgeKind.CREATOR
                 )
                 LocalPrefs.setUnlockedBadges(
                     context,
@@ -541,6 +784,12 @@ class StoreState(
                 )
                 LocalPrefs.setGhostFrame(context, true)
                 persistProfile(updated)
+                refreshBadgeNotice()
+                showReward(
+                    title = "Поздравляем!",
+                    message = "Вы получили бейдж «${BadgeKind.CREATOR.label}» и обводку с привидениями",
+                    badge = BadgeKind.CREATOR
+                )
                 return "Код создателя принят: обводка с привидениями включена"
             }
             if (badge == BadgeKind.DEVELOPER) {
@@ -549,16 +798,12 @@ class StoreState(
             }
             val unlocked = LocalPrefs.unlockedBadges(context) + badge
             LocalPrefs.setUnlockedBadges(context, unlocked)
-            val selected = if (current.selectedBadges.size < 3) {
-                (current.selectedBadges + badge).distinct()
-            } else {
-                current.selectedBadges
-            }
-            persistProfile(
-                current.copy(
-                    badges = current.badges + badge,
-                    selectedBadges = selected
-                )
+            persistProfile(current.copy(badges = current.badges + badge))
+            refreshBadgeNotice()
+            showReward(
+                title = "Поздравляем!",
+                message = "Вы получили бейдж «${badge.label}»",
+                badge = badge
             )
             return "Бейдж «${badge.label}» разблокирован"
         }
@@ -569,6 +814,10 @@ class StoreState(
         if (banner != null) {
             LocalPrefs.setUnlockedBanners(context, LocalPrefs.unlockedBanners(context) + banner)
             persistProfile(current.copy(banner = banner))
+            showReward(
+                title = "Поздравляем!",
+                message = "Вы получили фон панельки «${banner.label}»"
+            )
             return "Фон «${banner.label}» разблокирован и включён"
         }
 
@@ -590,10 +839,16 @@ class StoreState(
         val optimistic = app.likes
         if (!supabase.isConfigured) return
         scope.launch {
-            if (!supabase.updateLikes(app.id, optimistic)) {
+            try {
+                if (!supabase.updateLikes(app.id, optimistic)) {
+                    app.liked = wasLiked
+                    app.likes = previous
+                    toast("Не удалось сохранить лайк")
+                }
+            } catch (e: Exception) {
                 app.liked = wasLiked
                 app.likes = previous
-                toast("Не удалось сохранить лайк")
+                toast("Не удалось сохранить лайк: ${e.message ?: "нет сети"}")
             }
         }
     }
@@ -605,7 +860,17 @@ class StoreState(
             toast("Поставьте оценку от 1 до 5 звёзд")
             return
         }
-        val author = profile?.username?.takeIf { it.isNotBlank() } ?: "Гость"
+        val me = profile
+        val author = me?.username?.takeIf { it.isNotBlank() }
+        if (author == null) {
+            toast("Войдите в аккаунт, чтобы оценить приложение")
+            return
+        }
+        // Один пользователь — одна оценка на приложение.
+        if (app.reviews.any { it.author.equals(author, ignoreCase = true) }) {
+            toast("Вы уже оценили это приложение")
+            return
+        }
         val review = Review(
             id = "local-${System.currentTimeMillis()}",
             appId = app.id,
@@ -641,7 +906,7 @@ class StoreState(
         }
         val me = profile ?: return
         if (!supabase.isConfigured) {
-            val local = request.toLocalApp(deviceId, me.username.ifBlank { "Разработчик" })
+            val local = request.toLocalApp(userId, me.username.ifBlank { "Разработчик" })
             apps.add(0, local)
             myApps = listOf(local) + myApps
             tab = if (request.kind == StoreKind.GAME) AppTab.GAMES else AppTab.APPS
@@ -670,7 +935,9 @@ class StoreState(
                 request.screenshotUrls.forEach { uploadedScreenshots.add(it) }
                 request.screenshots.forEachIndexed { index, uri ->
                     try {
-                        val file = MediaTools.compressScreenshot(context, uri)
+                        val file = withContext(Dispatchers.IO) {
+                            MediaTools.compressScreenshot(context, uri)
+                        }
                         val url = supabase.uploadFile(
                             file,
                             "shots",
@@ -699,7 +966,7 @@ class StoreState(
                     ),
                     sizeMb = request.sizeMb,
                     ageRating = request.ageRating,
-                    developerId = deviceId,
+                    developerId = userId,
                     developerName = me.username.ifBlank { "Разработчик" }
                 )
                 apps.add(0, created)
@@ -749,7 +1016,9 @@ class StoreState(
                         onProgress = { publishNewsProgress = it }
                     )
                     else -> {
-                        val file = MediaTools.compressImage(context, uri, 1280, 86)
+                        val file = withContext(Dispatchers.IO) {
+                            MediaTools.preparePhoto(context, uri, 1080, 82)
+                        }
                         supabase.uploadFile(file, "news", "image/jpeg") { publishNewsProgress = it }
                     }
                 }
@@ -816,13 +1085,15 @@ class StoreState(
                             onProgress = { postProgress = it }
                         )
                     } else {
-                        val file = MediaTools.compressImage(context, uri, 1280, 86)
+                        val file = withContext(Dispatchers.IO) {
+                            MediaTools.preparePhoto(context, uri, 512, 80)
+                        }
                         supabase.uploadFile(file, "posts", "image/jpeg") { postProgress = it }
                     }
                 }
                 val saved = if (editing == null) {
                     supabase.createPost(
-                        userId = deviceId,
+                        userId = userId,
                         username = me.username,
                         content = content.trim(),
                         mediaUrl = mediaUrl,
@@ -835,6 +1106,7 @@ class StoreState(
                     myPosts = listOf(saved) + myPosts.filter { it.id != saved.id }
                     feed.removeAll { it.id == saved.id }
                     feed.add(0, saved)
+                    profilesById[userId] = me
                 }
                 postComposerOpen = false
                 editingPost = null
@@ -851,13 +1123,17 @@ class StoreState(
     fun deletePost(post: Post) {
         if (!supabase.isConfigured) return
         scope.launch {
-            if (supabase.deletePost(post.id)) {
-                myPosts = myPosts.filter { it.id != post.id }
-                feed.removeAll { it.id == post.id }
-                repostKeys = repostKeys - repostKey(RepostKind.POST, post.id)
-                toast("Пост удалён")
-            } else {
-                toast("Не удалось удалить пост")
+            try {
+                if (supabase.deletePost(post.id)) {
+                    myPosts = myPosts.filter { it.id != post.id }
+                    feed.removeAll { it.id == post.id }
+                    repostKeys = repostKeys - repostKey(RepostKind.POST, post.id)
+                    toast("Пост удалён")
+                } else {
+                    toast("Не удалось удалить пост")
+                }
+            } catch (e: Exception) {
+                toast("Не удалось удалить пост: ${e.message ?: "нет сети"}")
             }
         }
     }
@@ -867,7 +1143,18 @@ class StoreState(
     fun profileForPost(post: Post): Profile? =
         profilesById[post.userId]
             ?: authorProfiles[post.username]
-            ?: profile?.takeIf { post.userId == deviceId }
+            ?: profile?.takeIf { post.userId == userId }
+
+    /** Профиль по нику: свой, из кэша постов или из кэша отзывов. */
+    fun profileForName(name: String): Profile? {
+        val clean = name.trim()
+        if (clean.isBlank()) return null
+        val own = profile
+        if (own != null && own.username.equals(clean, ignoreCase = true)) return own
+        profilesById.values.firstOrNull { it.username.equals(clean, ignoreCase = true) }
+            ?.let { return it }
+        return authorProfiles.values.firstOrNull { it.username.equals(clean, ignoreCase = true) }
+    }
 
     // -------------------------------------------------------------- репосты
 
@@ -895,7 +1182,7 @@ class StoreState(
         repostKeys = repostKeys + key
         scope.launch {
             val ok = try {
-                supabase.addRepost(deviceId, target.kind, target.targetId)
+                supabase.addRepost(userId, target.kind, target.targetId)
             } catch (e: Exception) {
                 false
             }
@@ -905,7 +1192,7 @@ class StoreState(
                 return@launch
             }
             myReposts = try {
-                supabase.fetchReposts(deviceId)
+                supabase.fetchReposts(userId)
             } catch (e: Exception) {
                 myReposts
             }
@@ -916,36 +1203,207 @@ class StoreState(
     fun removeRepost(target: RepostTarget) {
         val key = repostKey(target.kind, target.targetId)
         scope.launch {
-            if (supabase.removeRepost(deviceId, target.kind, target.targetId)) {
-                repostKeys = repostKeys - key
-                myReposts = myReposts.filterNot { it.key == key }
-                repostTarget = null
-                toast("Репост удалён")
-            } else {
-                toast("Не удалось удалить репост")
+            try {
+                if (supabase.removeRepost(userId, target.kind, target.targetId)) {
+                    repostKeys = repostKeys - key
+                    myReposts = myReposts.filterNot { it.key == key }
+                    repostTarget = null
+                    toast("Репост удалён")
+                } else {
+                    toast("Не удалось удалить репост")
+                }
+            } catch (e: Exception) {
+                toast("Не удалось удалить репост: ${e.message ?: "нет сети"}")
             }
         }
     }
 
     fun saveRepostNote(target: RepostTarget, note: String) {
         scope.launch {
-            if (supabase.setRepostNote(deviceId, target.kind, target.targetId, note.trim())) {
-                myReposts = myReposts.map {
-                    if (it.key == repostKey(target.kind, target.targetId)) {
-                        it.copy(note = note.trim())
-                    } else {
-                        it
+            try {
+                if (supabase.setRepostNote(userId, target.kind, target.targetId, note.trim())) {
+                    myReposts = myReposts.map {
+                        if (it.key == repostKey(target.kind, target.targetId)) {
+                            it.copy(note = note.trim())
+                        } else {
+                            it
+                        }
                     }
+                    repostTarget = null
+                    toast(if (note.isBlank()) "Подпись убрана" else "Подпись сохранена")
+                } else {
+                    toast("Не удалось сохранить подпись")
                 }
-                repostTarget = null
-                toast(if (note.isBlank()) "Подпись убрана" else "Подпись сохранена")
-            } else {
-                toast("Не удалось сохранить подпись")
+            } catch (e: Exception) {
+                toast("Не удалось сохранить подпись: ${e.message ?: "нет сети"}")
             }
         }
     }
 
     fun authorProfile(name: String): Profile? = authorProfiles[name]
+
+    // ------------------------------------------------------- личные сообщения
+
+    fun openChatByName(name: String) {
+        if (name.isBlank()) return
+        if (name.trim().equals(profile?.username, ignoreCase = true)) {
+            toast("Это ваш профиль")
+            return
+        }
+        val cached = profileForName(name)
+        if (cached != null && cached.id.isNotBlank()) {
+            openChat(cached)
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Чаты работают через Supabase")
+            return
+        }
+        scope.launch {
+            try {
+                val remote = supabase.fetchProfileByUsername(name.trim())
+                if (remote == null) {
+                    toast("Профиль «${name.trim()}» не найден")
+                } else {
+                    profilesById[remote.id] = remote
+                    openChat(remote)
+                }
+            } catch (e: Exception) {
+                toast("Не удалось открыть чат: ${e.message}")
+            }
+        }
+    }
+
+    fun openChat(peer: Profile) {
+        if (peer.id == userId) {
+            toast("Это ваш профиль")
+            return
+        }
+        dialogTarget = peer
+        profilesById[peer.id] = peer
+        messages = emptyList()
+        messageError = null
+        showDialogs = false
+        refreshMessages()
+    }
+
+    fun closeChat() {
+        dialogTarget = null
+        messages = emptyList()
+        messageError = null
+    }
+
+    fun refreshMessages() {
+        if (!supabase.isConfigured) return
+        messagesLoading = true
+        scope.launch {
+            try {
+                loadMessages()
+                messageError = null
+            } catch (e: Exception) {
+                messageError = e.message ?: "Не удалось загрузить сообщения"
+            } finally {
+                messagesLoading = false
+            }
+        }
+    }
+
+    /** Тихое обновление для автоопроса в открытом диалоге. */
+    suspend fun loadMessages() {
+        val peer = dialogTarget ?: return
+        if (!supabase.isConfigured) return
+        messages = supabase.fetchMessages(userId, peer.id)
+    }
+
+    fun sendMessage(text: String) {
+        val peer = dialogTarget ?: return
+        val me = profile ?: return
+        val body = text.trim()
+        if (body.isBlank() || messagesSending) return
+        messagesSending = true
+        val local = DirectMessage(
+            id = "local-${System.currentTimeMillis()}",
+            senderId = me.id,
+            senderName = me.username,
+            recipientId = peer.id,
+            recipientName = peer.username,
+            body = body,
+            createdAt = "",
+            date = "только что"
+        )
+        messages = messages + local
+        if (!supabase.isConfigured) {
+            messagesSending = false
+            return
+        }
+        scope.launch {
+            try {
+                val saved = supabase.sendMessage(me, peer, body)
+                messages = messages.map { if (it.id == local.id) saved else it }
+                refreshDialogs()
+            } catch (e: Exception) {
+                messages = messages.filterNot { it.id == local.id }
+                toast("Сообщение не отправлено: ${e.message}")
+            } finally {
+                messagesSending = false
+            }
+        }
+    }
+
+    fun openDialogs() {
+        showDialogs = true
+        refreshDialogs()
+    }
+
+    fun closeDialogs() {
+        showDialogs = false
+    }
+
+    fun refreshDialogs() {
+        if (!supabase.isConfigured) return
+        dialogsLoading = true
+        scope.launch {
+            try {
+                loadDialogs()
+            } catch (e: Exception) {
+                // таблица может быть ещё не создана
+            } finally {
+                dialogsLoading = false
+            }
+        }
+    }
+
+    private suspend fun loadDialogs() {
+        val me = userId
+        val all = supabase.fetchAllMyMessages(me)
+        val byPeer = LinkedHashMap<String, DirectMessage>()
+        all.forEach { message ->
+            val peerId = if (message.senderId == me) message.recipientId else message.senderId
+            if (peerId.isBlank() || peerId == me) return@forEach
+            if (!byPeer.containsKey(peerId)) byPeer[peerId] = message
+        }
+        val missing = byPeer.keys.filter { profilesById[it] == null }
+        if (missing.isNotEmpty()) {
+            val remote = supabase.fetchProfilesByIds(missing)
+            remote.forEach { (id, loaded) -> profilesById[id] = loaded }
+        }
+        dialogs = byPeer.map { (peerId, message) ->
+            val peer = profilesById[peerId]
+            val peerName = peer?.username?.takeIf { it.isNotBlank() }
+                ?: if (message.senderId == peerId) message.senderName else message.recipientName
+            DialogSummary(
+                peerId = peerId,
+                peerName = peerName.ifBlank { "Пользователь" },
+                lastText = message.body,
+                lastDate = message.date,
+                lastCreatedAt = message.createdAt,
+                outbound = message.senderId == me
+            )
+        }
+    }
+
+    fun dialogProfile(dialog: DialogSummary): Profile? =
+        profileById(dialog.peerId) ?: profileForName(dialog.peerName)
 
     // ------------------------------------------------------------ каталог
 

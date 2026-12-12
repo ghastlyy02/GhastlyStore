@@ -4,7 +4,32 @@
 стиль Google Pixel): каталог как в Google Play, официальная карточка Ghastly Tok,
 Dev-режим, бейджи, три темы и лента сообщества. Все данные — в Supabase.
 
-## Что нового в 0.6.0
+## Что нового в 0.7.0
+
+- **Экран приветствия и аккаунты**: анимированный фон Material You, иконка
+  морфится между кругом, квадратом, печенькой и клевером, подпись
+  «by !ghastly». Кнопки «Логин» и «Регистрация»: уникальный ник + пароль,
+  профиль хранится в `profiles`, сессия — локально. После регистрации сверху
+  выезжает тост «Регистрация успешна! Теперь залогиньтесь, пожалуйста».
+- **Личные сообщения**: кнопка «Написать» в чужом профиле, экран диалога в
+  стиле Pixel с автообновлением каждые 4 секунды, ник и бейджи собеседника
+  сверху, список своих диалогов в профиле. Таблица `direct_messages`.
+- **Бейджи везде**: профиль, посты, репосты, новости, комментарии-отзывы,
+  шапка диалога. Нажатие на любой бейдж размывает фон (`Modifier.blur(16.dp)`)
+  и пружинно увеличивает его в центр с названием, описанием и кнопкой ✕.
+- **Ручной выбор 0–3 бейджей**: новый бейдж не надевается сам, на вкладке
+  «Бейджи» появляется восклицательный знак «!», который гаснет после просмотра.
+- **Top Toast о наградах**: «Поздравляем! Вы получили …» для бейджей, фонов
+  панельки и секретных кодов.
+- **Настройки разделены**: в профиле — только профиль (аватарка, форма,
+  вращение, бейджи, панелька); темы, промокоды, выход и тизер iOS 26 — в
+  квадратной кнопке `RoundedCornerShape(14.dp)` правее логотипа.
+- **Исправлены баги**: аватарка больше не «висит вечно» (чтение через
+  `ContentResolver.openInputStream`, JPEG 512×512, `Dispatchers.IO`, try-catch),
+  публикация постов сверяет поля с колонками `posts` и показывает понятный
+  текст ошибки.
+
+## Что было в 0.6.0
 
 - **Каталог как в Google Play**: пять вкладок — «Приложения», «Игры», «Лента»,
   «Новости», «Профиль». Строки с иконкой 56 dp (`RoundedCornerShape(14.dp)`),
@@ -111,7 +136,7 @@ DDL (создание таблиц/колонок) с этим ключом вы
 `reviews.app_id` — uuid, поэтому у официального Ghastly Tok фиксированный
 `a1a1a1a1-0000-4000-8000-000000000001`.
 
-## SQL-миграция 0.6.0 (обязательно, SQL Editor → Run)
+## SQL-миграция 0.7.0 (обязательно, SQL Editor → Run)
 
 Выполните один раз. Скрипт идемпотентный: можно запускать повторно.
 
@@ -297,12 +322,102 @@ create policy "posts deletable" on public.posts for delete using (true);
 
 -- 9. Чистка тестового отзыва (если он был) --------------------------------
 delete from public.reviews where author = 'SelfTest';
+
+-- 10. Аккаунты 0.7.0: пароль (SHA-256) и уникальный ник ---------------------
+alter table public.profiles
+    add column if not exists password_hash text not null default '';
+alter table public.profiles
+    alter column password_hash set default '';
+
+-- Если в таблице уже есть дубли ников, оставляем самый свежий аккаунт.
+delete from public.profiles a
+using public.profiles b
+where a.ctid < b.ctid
+  and lower(a.username) = lower(b.username);
+
+create unique index if not exists profiles_username_key
+    on public.profiles (lower(username));
+
+-- 11. Личные сообщения (direct_messages) -----------------------------------
+create table if not exists public.direct_messages (
+    id uuid primary key default gen_random_uuid(),
+    sender_id text not null,
+    sender_name text not null default '',
+    recipient_id text not null,
+    recipient_name text not null default '',
+    body text not null default '',
+    created_at timestamptz not null default now()
+);
+
+create index if not exists direct_messages_sender_idx
+    on public.direct_messages (sender_id, created_at desc);
+create index if not exists direct_messages_recipient_idx
+    on public.direct_messages (recipient_id, created_at desc);
+
+grant select, insert, update, delete on public.direct_messages
+    to anon, authenticated;
+alter table public.direct_messages enable row level security;
+
+drop policy if exists "messages readable" on public.direct_messages;
+drop policy if exists "messages insertable" on public.direct_messages;
+drop policy if exists "messages deletable" on public.direct_messages;
+create policy "messages readable" on public.direct_messages
+    for select using (true);
+create policy "messages insertable" on public.direct_messages
+    for insert with check (true);
+create policy "messages deletable" on public.direct_messages
+    for delete using (true);
+
+-- Автообновление диалогов (в панели это Realtime → direct_messages).
+do $$
+begin
+    alter publication supabase_realtime add table public.direct_messages;
+exception
+    when duplicate_object then null;
+    when undefined_object then null;
+end $$;
+
+-- 12. Storage: bucket apks и политики на файлы -----------------------------
+insert into storage.buckets (id, name, public)
+values ('apks', 'apks', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "apks read" on storage.objects;
+drop policy if exists "apks insert" on storage.objects;
+drop policy if exists "apks update" on storage.objects;
+drop policy if exists "apks delete" on storage.objects;
+create policy "apks read" on storage.objects
+    for select using (bucket_id = 'apks');
+create policy "apks insert" on storage.objects
+    for insert with check (bucket_id = 'apks');
+create policy "apks update" on storage.objects
+    for update using (bucket_id = 'apks') with check (bucket_id = 'apks');
+create policy "apks delete" on storage.objects
+    for delete using (bucket_id = 'apks');
+
+-- 13. Финальные права ------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.direct_messages to anon, authenticated;
 ```
 
 ## Storage
 
-Публичный bucket **`apks`** должен существовать:
-`Storage → New bucket → имя apks → Public → Save`.
+Публичный bucket **`apks`** создаётся SQL-скриптом выше (или вручную:
+`Storage → New bucket → имя apks → Public → Save`). Политики `storage.objects`
+на чтение/запись/удаление для `bucket_id = 'apks'` тоже создаёт скрипт —
+именно из-за их отсутствия раньше появлялись ошибки «Bucket not found» и
+запрет загрузки аватарок и скриншотов.
+
+Если создаёте вручную: `Storage → Policies → apks → New policy → For full
+customization` и разрешите `SELECT`, `INSERT`, `UPDATE`, `DELETE` для роли
+`anon` (условие `bucket_id = 'apks'`).
+
+## Realtime
+
+Для мгновенных сообщений включите `Database → Replication → supabase_realtime
+→ direct_messages` (в SQL это делает `alter publication supabase_realtime add
+table public.direct_messages`). Приложение дополнительно опрашивает диалог
+каждые 4 секунды, поэтому чат работает даже без Realtime.
 
 Папки:
 
@@ -322,22 +437,26 @@ posts/<время>-video.mp4    — видео постов
 
 ```
 app/src/main/java/com/ghastlystore/app/
-├── MainActivity.kt     — 5 вкладок, шапка с 7 тапами, FAB, загрузка APK
-├── State.kt            — состояние, тема, промокоды, бейджи, публикации
+├── MainActivity.kt     — вход/приветствие, 5 вкладок, шапка, FAB, загрузка APK
+├── AuthScreen.kt       — анимированный splash, морф-иконка, логин и регистрация
+├── ChatScreen.kt       — личный диалог, пузыри сообщений, список диалогов
+├── SettingsSheet.kt    — настройки приложения: темы, промокоды, выход
+├── State.kt            — состояние, аккаунт, тема, бейджи, чаты, публикации
 ├── StoreScreen.kt      — каталог Google Play-стиля, StoreRow, иконка
 ├── AppDetailScreen.kt  — карточка приложения, статистика, скриншоты, отзывы
 ├── NewsScreen.kt       — официальная лента, поиск, фильтр интересов
 ├── FeedScreen.kt       — лента сообщества, PostCard, RepostTile, ReviewTile
-├── ProfileScreen.kt    — профиль, баннер, бейджи, все настройки
+├── ProfileScreen.kt    — профиль, баннер, бейджи, настройки профиля
 ├── Sheets.kt           — PIN, публикация, новости, посты, репост, автор
-├── Badges.kt           — 5 бейджей, окно описания, узорные баннеры
+├── Badges.kt           — 5 бейджей, крупный просмотр, узорные баннеры
 ├── CookieAvatar.kt     — 5 фигур, вращение маски, обводка с привидениями
 ├── CommonUi.kt         — звёзды, чипы, поля, springClick, VerifiedBadge
 ├── Theme.kt            — 3 темы Material You и градиенты
 ├── Models.kt           — модели, бейджи, статусы, официальная карточка
-├── MediaTools.kt       — сжатие картинок и имена файлов
-├── LocalPrefs.kt       — device id, тема, бейджи, баннеры, кэш профиля
-├── SupabaseClient.kt   — REST: apps, reviews, news, posts, profiles, reposts
+├── MediaTools.kt       — сжатие картинок, prepareAvatar 512×512
+├── Auth.kt             — SHA-256 хеш пароля аккаунта
+├── LocalPrefs.kt       — device id, сессия, тема, бейджи, баннеры, кэш профиля
+├── SupabaseClient.kt   — REST: apps, reviews, news, posts, profiles, чаты
 └── ApkInstaller.kt     — скачивание в cache/apk + FileProvider + установщик
 ```
 

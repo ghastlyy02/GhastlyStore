@@ -22,6 +22,8 @@ object LocalPrefs {
     private const val KEY_BANNER_COLOR = "banner_color"
     private const val KEY_SPIN = "spin_shape"
     private const val KEY_GHOST = "ghost_frame"
+    private const val KEY_SESSION = "session_user_id"
+    private const val KEY_SEEN_BADGES = "seen_badges"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -116,8 +118,48 @@ object LocalPrefs {
         prefs(context).edit().putBoolean(KEY_GHOST, value).apply()
     }
 
-    // ---------- Кэш профиля ----------
+    // ---------- Аккаунт ----------
 
+    /** Id аккаунта, под которым выполнен вход, или null. */
+    fun sessionId(context: Context): String? =
+        prefs(context).getString(KEY_SESSION, null)?.takeIf { it.isNotBlank() }
+
+    fun setSessionId(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_SESSION, id).apply()
+    }
+
+    /** Выход: сессия и кэш профиля стираются, настройки телефона остаются. */
+    fun clearSession(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_SESSION)
+            .remove(KEY_PROFILE)
+            .remove(KEY_SEEN_BADGES)
+            .apply()
+    }
+
+    // ---------- Просмотренные бейджи ----------
+
+    fun seenBadges(context: Context): Set<BadgeKind> {
+        val raw = prefs(context).getString(KEY_SEEN_BADGES, null) ?: return emptySet()
+        return BadgeKind.fromList(raw).toSet()
+    }
+
+    fun markBadgeSeen(context: Context, kind: BadgeKind) {
+        val seen = seenBadges(context) + kind
+        prefs(context).edit()
+            .putString(KEY_SEEN_BADGES, seen.joinToString(",") { it.id() })
+            .apply()
+    }
+
+    fun markAllBadgesSeen(context: Context, badges: Set<BadgeKind>) {
+        if (badges.isEmpty()) return
+        val seen = seenBadges(context) + badges
+        prefs(context).edit()
+            .putString(KEY_SEEN_BADGES, seen.joinToString(",") { it.id() })
+            .apply()
+    }
+
+    // ---------- Кэш профиля ----------
     fun saveProfile(context: Context, profile: Profile) {
         val badges = JSONArray()
         profile.badges.forEach { badges.put(it.id()) }

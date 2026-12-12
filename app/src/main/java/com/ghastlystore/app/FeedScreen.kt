@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Article
@@ -143,7 +143,10 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
             }
         }
 
-        items(visible, key = { it.id }) { post ->
+        itemsIndexed(
+            items = visible,
+            key = { index, post -> "${post.id}_$index" }
+        ) { _, post ->
             PostCard(state = state, post = post)
         }
     }
@@ -157,7 +160,7 @@ fun PostCard(
     showAuthor: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val mine = post.userId == state.deviceId
+    val mine = post.userId == state.userId
     val author = state.profileForPost(post)
     var menuOpen by remember(post.id) { mutableStateOf(false) }
     var confirmDelete by remember(post.id) { mutableStateOf(false) }
@@ -194,6 +197,15 @@ fun PostCard(
                             VerifiedBadge(
                                 size = 16.dp,
                                 onClick = { state.showOwnerBadge = true }
+                            )
+                        }
+                        val authorBadges = author?.visibleBadges ?: emptyList()
+                        if (authorBadges.isNotEmpty()) {
+                            Spacer(Modifier.width(5.dp))
+                            BadgesRow(
+                                badges = authorBadges,
+                                size = 16.dp,
+                                onBadgeClick = { state.openBadge(it) }
                             )
                         }
                     }
@@ -383,6 +395,7 @@ fun RepostTile(
     onClick: (() -> Unit)? = null
 ) {
     val clickModifier = if (onClick != null) Modifier.springClick(onClick) else Modifier
+    val reposter = state.profileForName(reposterName)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -413,6 +426,15 @@ fun RepostTile(
                     if (isOwnerName(reposterName)) {
                         Spacer(Modifier.width(2.dp))
                         VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
+                    }
+                    val reposterBadges = reposter?.visibleBadges ?: emptyList()
+                    if (reposterBadges.isNotEmpty()) {
+                        Spacer(Modifier.width(4.dp))
+                        BadgesRow(
+                            badges = reposterBadges,
+                            size = 14.dp,
+                            onBadgeClick = { state.openBadge(it) }
+                        )
                     }
                 }
                 Text(
@@ -509,7 +531,7 @@ fun ReviewTile(
     onRepost: (() -> Unit)? = null,
     reposted: Boolean = false
 ) {
-    val author = state.authorProfile(review.author)
+    val author = state.profileForName(review.author)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -539,6 +561,15 @@ fun ReviewTile(
                     if (isOwnerName(review.author)) {
                         Spacer(Modifier.width(2.dp))
                         VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
+                    }
+                    val reviewBadges = author?.visibleBadges ?: emptyList()
+                    if (reviewBadges.isNotEmpty()) {
+                        Spacer(Modifier.width(4.dp))
+                        BadgesRow(
+                            badges = reviewBadges,
+                            size = 14.dp,
+                            onBadgeClick = { state.openBadge(it) }
+                        )
                     }
                 }
                 Stars(rating = review.stars.toFloat(), starSize = 12.dp)

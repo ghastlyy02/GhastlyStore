@@ -227,11 +227,44 @@ data class Profile(
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }
     val isOwner: Boolean get() = isOwnerName(username)
     val visibleBadges: List<BadgeKind>
-        get() {
-            val picked = selectedBadges.filter { badges.contains(it) }.take(3)
-            return if (picked.isNotEmpty()) picked else badges.take(3)
-        }
+        get() = selectedBadges.filter { badges.contains(it) }.distinct().take(3)
 }
+
+/** Режим экрана входа. */
+enum class AuthMode(val label: String) {
+    LOGIN("Вход"),
+    REGISTER("Регистрация")
+}
+
+/** Личное сообщение (таблица direct_messages). */
+data class DirectMessage(
+    val id: String,
+    val senderId: String,
+    val senderName: String,
+    val recipientId: String,
+    val recipientName: String,
+    val body: String,
+    val createdAt: String,
+    val date: String
+)
+
+/** Сводка диалога для списка чатов. */
+data class DialogSummary(
+    val peerId: String,
+    val peerName: String,
+    val lastText: String,
+    val lastDate: String,
+    val lastCreatedAt: String,
+    val outbound: Boolean
+)
+
+/** Верхнее уведомление о награде. */
+data class RewardToast(
+    val title: String,
+    val message: String,
+    val badge: BadgeKind? = null,
+    val stamp: Long = System.currentTimeMillis()
+)
 
 enum class RepostKind(val id: String) {
     REVIEW("review"),

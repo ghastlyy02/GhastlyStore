@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,7 +16,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +26,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,10 +40,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +63,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,7 +101,7 @@ fun GhastlyStoreApp() {
 
     LaunchedEffect(Unit) { state.bootstrap() }
 
-    // Тема выбирается в настройках и применяется сразу ко всему приложению.
+    // Тема выбирается в настройках приложения и применяется сразу ко всему приложению.
     GhastlyTheme(theme = state.theme) {
         AppRoot(state = state, snackbar = snackbar)
     }
@@ -100,6 +109,25 @@ fun GhastlyStoreApp() {
 
 @Composable
 private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
+    // Пока сессии нет — экран приветствия со входом и регистрацией.
+    if (!state.loggedIn) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AuthScreen(state)
+            state.rewardToast?.let { toast ->
+                TopRewardToast(toast = toast, onDismiss = { state.dismissReward() })
+            }
+            state.zoomedBadge?.let { kind ->
+                BadgeZoomOverlay(kind = kind, onDismiss = { state.closeBadge() })
+            }
+        }
+        return
+    }
+
+    MainApp(state = state, snackbar = snackbar)
+}
+
+@Composable
+private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
 
     var pendingInstall by remember { mutableStateOf<File?>(null) }
@@ -153,41 +181,73 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
         }
     }
 
+    val overlayOpen = state.dialogTarget != null || state.showDialogs
+    val blurModifier = if (state.zoomedBadge != null) {
+        Modifier.blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+    } else {
+        Modifier
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar) },
-            topBar = { AppHeader(state) },
-            bottomBar = { if (state.detailApp == null) AppBottomBar(state) },
-            floatingActionButton = { AppFab(state) }
-        ) { innerPadding ->
-            AnimatedContent(
-                targetState = state.tab,
-                transitionSpec = {
-                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    (
-                        fadeIn(animationSpec = tween(220)) +
-                            slideInHorizontally(animationSpec = tween(280)) { it / 9 * direction }
-                        ) togetherWith (
-                        fadeOut(animationSpec = tween(140)) +
-                            slideOutHorizontally(animationSpec = tween(200)) { -it / 14 * direction }
-                        )
+        // Всё содержимое приложения: при крупном просмотре бейджа размывается.
+        Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = { AppHeader(state) },
+                bottomBar = {
+                    if (state.detailApp == null && !overlayOpen) AppBottomBar(state)
                 },
-                label = "tabContent"
-            ) { tab ->
-                when (tab) {
-                    AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
-                    AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
-                    AppTab.NEWS -> NewsScreen(state, innerPadding)
-                    AppTab.FEED -> FeedScreen(state, innerPadding)
-                    AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                floatingActionButton = {
+                    if (state.detailApp == null && !overlayOpen) AppFab(state)
                 }
+            ) { innerPadding ->
+                AnimatedContent(
+                    targetState = state.tab,
+                    transitionSpec = {
+                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        (
+                            fadeIn(animationSpec = tween(220)) +
+                                slideInHorizontally(animationSpec = tween(280)) { it / 9 * direction }
+                            ) togetherWith (
+                            fadeOut(animationSpec = tween(140)) +
+                                slideOutHorizontally(animationSpec = tween(200)) { -it / 14 * direction }
+                            )
+                    },
+                    label = "tabContent"
+                ) { tab ->
+                    when (tab) {
+                        AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
+                        AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
+                        AppTab.NEWS -> NewsScreen(state, innerPadding)
+                        AppTab.FEED -> FeedScreen(state, innerPadding)
+                        AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                    }
+                }
+            }
+
+            // Полноэкранная карточка приложения как в Google Play.
+            state.detailApp?.let { app ->
+                AppDetailScreen(state = state, app = app)
+            }
+
+            // Личные диалоги поверх вкладок.
+            if (state.dialogTarget != null) {
+                ChatScreen(state = state)
+            }
+            if (state.showDialogs) {
+                DialogsScreen(state = state)
             }
         }
 
-        // Полноэкранная карточка приложения как в Google Play.
-        state.detailApp?.let { app ->
-            AppDetailScreen(state = state, app = app)
+        // Верхнее уведомление о награде — не размывается и всегда сверху.
+        state.rewardToast?.let { toast ->
+            TopRewardToast(toast = toast, onDismiss = { state.dismissReward() })
+        }
+
+        // Крупный бейдж с размытием фона.
+        state.zoomedBadge?.let { kind ->
+            BadgeZoomOverlay(kind = kind, onDismiss = { state.closeBadge() })
         }
     }
 
@@ -221,12 +281,92 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
         OwnerBadgeDialog(onDismiss = { state.showOwnerBadge = false })
     }
 
-    state.openedBadge?.let { kind ->
-        BadgeDialog(kind = kind, onDismiss = { state.openedBadge = null })
+    if (state.appSettingsOpen) {
+        AppSettingsSheet(state)
     }
 
     state.authorTarget?.let { name ->
         AuthorProfileSheet(state, name)
+    }
+}
+
+/**
+ * Карточка-уведомление о награде: плавно выезжает сверху,
+ * держится пару секунд и уезжает обратно.
+ */
+@Composable
+private fun TopRewardToast(toast: RewardToast, onDismiss: () -> Unit) {
+    var visible by remember(toast.stamp) { mutableStateOf(false) }
+    LaunchedEffect(toast.stamp) {
+        visible = true
+        delay(3200)
+        visible = false
+        delay(320)
+        onDismiss()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(animationSpec = tween(320)) { -it } + fadeIn(tween(220)),
+            exit = slideOutVertically(animationSpec = tween(280)) { -it } + fadeOut(tween(200))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (toast.badge != null) {
+                        BadgeChip(kind = toast.badge, size = 38.dp)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(softGradient()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEvents,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = toast.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = toast.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -276,7 +416,7 @@ private fun AppHeader(state: StoreState) {
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CookieAvatar(
@@ -329,6 +469,45 @@ private fun AppHeader(state: StoreState) {
                 fontWeight = if (hint != null) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        // Квадратная кнопка настроек приложения правее логотипа.
+        Box {
+            SquareIconButton(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Настройки приложения",
+                onClick = { state.appSettingsOpen = true }
+            )
+            if (state.hasNewBadges) {
+                NewBadgeDot(
+                    small = true,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SquareIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .size(44.dp)
+            .springClick(onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(22.dp)
             )
         }
     }

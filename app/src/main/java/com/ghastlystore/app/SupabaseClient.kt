@@ -32,6 +32,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val profileColumns =
         "id,username,bio,avatar_url,avatar_shape,spin_shape,ghost_frame," +
             "banner,banner_color,badges,selected_badges"
+    private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
     private val profileColumnsLegacy = "id,username,bio,avatar_url"
 
@@ -337,11 +338,28 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("media_url", mediaUrl)
             put("media_type", mediaType)
         }
-        val (code, body) = request("/rest/v1/posts", "POST", payload.toString())
-        if (code !in 200..299) {
-            throw IOException(postsErrorMessage(code, body))
+        // Если в таблице нет какой-то необязательной колонки — убираем её и пробуем снова.
+        val optional = listOf("media_type", "media_url", "username", "content")
+        var response = request("/rest/v1/posts", "POST", payload.toString())
+        var removed = 0
+        while (response.first !in 200..299 && removed < optional.size) {
+            val column = optional[removed]
+            removed++
+            if (!payload.has(column)) continue
+            val canRetry = response.first == 400 ||
+                response.first == 404 ||
+                response.second.contains("PGRST204") ||
+                response.second.contains(column) ||
+                response.second.contains("column") ||
+                response.second.contains("schema cache")
+            if (!canRetry) break
+            payload.remove(column)
+            response = request("/rest/v1/posts", "POST", payload.toString())
         }
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        if (response.first !in 200..299) {
+            throw IOException(postsErrorMessage(response.first, response.second))
+        }
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) throw IOException("Сервер не вернул пост")
         array.getJSONObject(0).toPost()
     }
@@ -377,12 +395,85 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         return result
     }
 
-    private fun postsErrorMessage(code: Int, body: String): String =
-        if (code == 404 || body.contains("PGRST205")) {
+    private fun postsErrorMessage(code: Int, body: String): String = when {
+        code == 404 || body.contains("PGRST205") ->
             "Таблица posts не создана. Выполните SQL из README в Supabase SQL Editor."
-        } else {
-            "Supabase $code: ${body.take(160)}"
+        body.contains("user_id") && body.contains("uuid") ->
+            "Колонка posts.user_id должна быть text, а не uuid. Выполните SQL из README."
+        body.contains("null value") ->
+            "В таблице posts есть обязательное поле без значения. Выполните SQL из README."
+        else -> "Не удалось опубликовать пост ($code): ${body.take(180)}"
+    }
+
+    // ------------------------------------------------------- личные сообщения
+
+    /** Переписка с одним собеседником в обе стороны. */
+    suspend fun fetchMessages(meId: String, peerId: String): List<DirectMessage> =
+        withContext(Dispatchers.IO) {
+            val or = "(and(sender_id.eq.$meId,recipient_id.eq.$peerId)," +
+                "and(sender_id.eq.$peerId,recipient_id.eq.$meId))"
+            val (code, body) = request(
+                "/rest/v1/direct_messages?or=${enc(or)}&select=*&order=created_at.asc&limit=400",
+                "GET"
+            )
+            if (code !in 200..299) throw IOException(messagesErrorMessage(code, body))
+            parseMessages(body)
         }
+
+    /** Все сообщения пользователя — для списка диалогов. */
+    suspend fun fetchAllMyMessages(meId: String): List<DirectMessage> =
+        withContext(Dispatchers.IO) {
+            val or = "(sender_id.eq.$meId,recipient_id.eq.$meId)"
+            val (code, body) = request(
+                "/rest/v1/direct_messages?or=${enc(or)}&select=*&order=created_at.desc&limit=400",
+                "GET"
+            )
+            if (code !in 200..299) throw IOException(messagesErrorMessage(code, body))
+            parseMessages(body)
+        }
+
+    suspend fun sendMessage(me: Profile, peer: Profile, text: String): DirectMessage =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply {
+                put("sender_id", me.id)
+                put("sender_name", me.username)
+                put("recipient_id", peer.id)
+                put("recipient_name", peer.username)
+                put("body", text)
+            }
+            val (code, body) = request("/rest/v1/direct_messages", "POST", payload.toString())
+            if (code !in 200..299) throw IOException(messagesErrorMessage(code, body))
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            if (array.length() == 0) {
+                DirectMessage(
+                    id = "local-${System.currentTimeMillis()}",
+                    senderId = me.id,
+                    senderName = me.username,
+                    recipientId = peer.id,
+                    recipientName = peer.username,
+                    body = text,
+                    createdAt = "",
+                    date = todayLabel()
+                )
+            } else {
+                array.getJSONObject(0).toDirectMessage()
+            }
+        }
+
+    private fun parseMessages(body: String): List<DirectMessage> {
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = ArrayList<DirectMessage>(array.length())
+        for (index in 0 until array.length()) {
+            result.add(array.getJSONObject(index).toDirectMessage())
+        }
+        return result
+    }
+
+    private fun messagesErrorMessage(code: Int, body: String): String = when {
+        code == 404 || body.contains("PGRST205") ->
+            "Таблица direct_messages не создана. Выполните SQL из README."
+        else -> "Сообщения ($code): ${body.take(180)}"
+    }
 
     // -------------------------------------------------------------- profiles
 
@@ -407,6 +498,66 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         if (response.first !in 200..299) return@withContext null
         val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) null else array.getJSONObject(0).toProfile()
+    }
+
+    // ---------------------------------------------------------------- аккаунт
+
+    /** Проверка занятости ника при регистрации. */
+    suspend fun usernameTaken(username: String): Boolean = withContext(Dispatchers.IO) {
+        if (username.isBlank()) return@withContext false
+        val (code, body) = request(
+            "/rest/v1/profiles?username=eq.${enc(username)}&select=id&limit=1",
+            "GET"
+        )
+        if (code !in 200..299) {
+            throw IOException(accountErrorMessage(code, body))
+        }
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        array.length() > 0
+    }
+
+    /** Вход: ник + хеш пароля. null — неверные данные. */
+    suspend fun findAccount(username: String, passwordHash: String): Profile? =
+        withContext(Dispatchers.IO) {
+            if (username.isBlank() || passwordHash.isBlank()) return@withContext null
+            val (code, body) = request(
+                "/rest/v1/profiles?username=eq.${enc(username)}" +
+                    "&password_hash=eq.${enc(passwordHash)}" +
+                    "&select=$profileColumnsAuth&limit=1",
+                "GET"
+            )
+            if (code !in 200..299) throw IOException(accountErrorMessage(code, body))
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            if (array.length() == 0) null else array.getJSONObject(0).toProfile()
+        }
+
+    /** Регистрация: создаёт профиль с хешем пароля. */
+    suspend fun createAccount(profile: Profile, passwordHash: String): Profile =
+        withContext(Dispatchers.IO) {
+            val payload = profilePayload(profile).apply {
+                put("password_hash", passwordHash)
+            }
+            val (code, body) = request(
+                "/rest/v1/profiles",
+                "POST",
+                payload.toString(),
+                prefer = "resolution=merge-duplicates,return=representation"
+            )
+            if (code !in 200..299) {
+                throw IOException(accountErrorMessage(code, body))
+            }
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            if (array.length() == 0) profile else array.getJSONObject(0).toProfile()
+        }
+
+    private fun accountErrorMessage(code: Int, body: String): String = when {
+        body.contains("password_hash") ->
+            "В Supabase нет колонки password_hash. Выполните SQL из README в SQL Editor."
+        body.contains("profiles") && (code == 404 || body.contains("PGRST205")) ->
+            "Таблица profiles не создана. Выполните SQL из README в Supabase SQL Editor."
+        code == 409 || body.contains("duplicate key") ->
+            "Этот никнейм уже занят. Придумайте другой."
+        else -> "Supabase $code: ${body.take(180)}"
     }
 
     suspend fun fetchProfilesByUsernames(names: List<String>): Map<String, Profile> =
@@ -457,13 +608,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             result
         }
 
-    suspend fun upsertProfile(profile: Profile): Profile = withContext(Dispatchers.IO) {
+    /** Общий набор полей профиля для вставки и обновления. */
+    private fun profilePayload(profile: Profile): JSONObject {
         val badgesJson = JSONArray()
         profile.badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
         profile.selectedBadges.take(3).forEach { selectedJson.put(it.id()) }
-
-        val payload = JSONObject().apply {
+        return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
             put("bio", profile.bio)
@@ -476,16 +627,23 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("badges", badgesJson)
             put("selected_badges", selectedJson)
         }
+    }
 
-        val optional = listOf(
-            "selected_badges",
-            "badges",
-            "banner_color",
-            "banner",
-            "ghost_frame",
-            "spin_shape",
-            "avatar_shape"
-        )
+    suspend fun upsertProfile(profile: Profile, passwordHash: String? = null): Profile =
+        withContext(Dispatchers.IO) {
+            val payload = profilePayload(profile)
+            if (passwordHash != null) payload.put("password_hash", passwordHash)
+
+            val optional = listOf(
+                "password_hash",
+                "selected_badges",
+                "badges",
+                "banner_color",
+                "banner",
+                "ghost_frame",
+                "spin_shape",
+                "avatar_shape"
+            )
 
         var response = request(
             "/rest/v1/profiles",
@@ -997,6 +1155,20 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             mediaType = optString("media_type"),
             date = prettyDateTime(createdAt),
             createdAt = createdAt
+        )
+    }
+
+    private fun JSONObject.toDirectMessage(): DirectMessage {
+        val createdAt = optString("created_at")
+        return DirectMessage(
+            id = optString("id").ifBlank { "local-${createdAt.hashCode()}" },
+            senderId = optString("sender_id"),
+            senderName = optString("sender_name").ifBlank { "Пользователь" },
+            recipientId = optString("recipient_id"),
+            recipientName = optString("recipient_name"),
+            body = optString("body"),
+            createdAt = createdAt,
+            date = prettyDateTime(createdAt)
         )
     }
 

@@ -28,10 +28,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
@@ -920,7 +922,9 @@ fun RepostSheet(state: StoreState) {
                             Text(
                                 text = "— ${review.author}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         post != null -> {
@@ -932,7 +936,9 @@ fun RepostSheet(state: StoreState) {
                             Text(
                                 text = "— ${post.username}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1160,7 +1166,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                             BadgesRow(
                                 badges = badges,
                                 size = 21.dp,
-                                onBadgeClick = { state.openedBadge = it }
+                                onBadgeClick = { state.openBadge(it) }
                             )
                         }
                         Text(
@@ -1170,6 +1176,25 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+                val isMe = (profile?.id ?: "") == state.userId ||
+                    (profile?.username ?: username).equals(state.profile?.username, ignoreCase = true)
+                if (!isMe) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { state.openChatByName(profile?.username ?: username) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(vertical = 11.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Chat,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Написать", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
