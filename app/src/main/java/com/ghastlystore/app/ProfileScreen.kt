@@ -71,7 +71,15 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val pickAvatar = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) state.uploadAvatar(uri)
+        if (uri == null) {
+            state.toast("Фото не выбрано")
+        } else {
+            try {
+                state.uploadAvatar(uri)
+            } catch (t: Throwable) {
+                state.toast("Не удалось открыть фото: ${t.message ?: "неизвестная ошибка"}")
+            }
+        }
     }
 
     LaunchedEffect(state.profileTab) {

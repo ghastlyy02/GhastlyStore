@@ -27,6 +27,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Экран ошибки: отдельный процесс, чтобы пережить падение основного -->
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:label="CrashLog"
+            android:process=":crash"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Отдаёт скачанный APK системному установщику через content:// -->
         <provider
             android:name="androidx.core.content.FileProvider"

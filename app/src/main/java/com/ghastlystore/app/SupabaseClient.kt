@@ -387,10 +387,19 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     }
 
     private fun parsePosts(body: String): List<Post> {
-        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val array = try {
+            if (body.isBlank()) JSONArray() else JSONArray(body)
+        } catch (t: Throwable) {
+            throw IOException("Некорректный ответ Supabase: ${t.javaClass.simpleName}")
+        }
         val result = ArrayList<Post>(array.length())
         for (index in 0 until array.length()) {
-            result.add(array.getJSONObject(index).toPost())
+            try {
+                val item = array.optJSONObject(index) ?: continue
+                result.add(item.toPost())
+            } catch (ignored: Throwable) {
+                // одна битая запись не должна ронять всю ленту
+            }
         }
         return result
     }

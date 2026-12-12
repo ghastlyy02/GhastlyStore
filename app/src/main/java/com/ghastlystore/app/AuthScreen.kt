@@ -1,10 +1,13 @@
 package com.ghastlystore.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,9 +59,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -310,11 +313,13 @@ private fun AuthForm(
     onBack: () -> Unit
 ) {
     val isRegister = state.authMode == AuthMode.REGISTER
+    val fieldColors = authFieldColors()
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = Color(0xFF17161D).copy(alpha = 0.96f),
+        contentColor = Color.White,
         tonalElevation = 4.dp,
         shadowElevation = 10.dp
     ) {
@@ -328,14 +333,12 @@ private fun AuthForm(
                     onClick = onBack,
                     modifier = Modifier
                         .size(38.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            CircleShape
-                        )
+                        .background(Color.White.copy(alpha = 0.12f), CircleShape)
                 ) {
                     Icon(
                         Icons.Rounded.ArrowBack,
                         contentDescription = "Назад",
+                        tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -343,7 +346,8 @@ private fun AuthForm(
                 Text(
                     text = if (isRegister) "Новый аккаунт" else "Вход в аккаунт",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -354,7 +358,8 @@ private fun AuthForm(
                     if (it.length <= 24 && it.none { ch -> ch.isWhitespace() }) onUsernameChange(it)
                 },
                 label = "Никнейм",
-                enabled = !state.authLoading
+                enabled = !state.authLoading,
+                colors = fieldColors
             )
             Spacer(Modifier.height(12.dp))
 
@@ -366,6 +371,7 @@ private fun AuthForm(
                 singleLine = true,
                 enabled = !state.authLoading,
                 shape = SmallShape,
+                colors = fieldColors,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = if (passwordVisible) {
                     VisualTransformation.None
@@ -404,7 +410,7 @@ private fun AuthForm(
                     text = "Ник — от 3 до 24 символов без пробелов, пароль — от 6 символов. " +
                         "Никнейм должен быть уникальным.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color.White.copy(alpha = 0.72f)
                 )
             }
 
@@ -472,98 +478,157 @@ private fun AuthForm(
                     } else {
                         "Нет аккаунта? Зарегистрироваться"
                     },
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.9f)
                 )
             }
         }
     }
 }
 
+/** Поля на тёмной карточке входа: белый текст и светлые подписи. */
+@Composable
+private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    disabledTextColor = Color.White.copy(alpha = 0.55f),
+    cursorColor = Color.White,
+    focusedBorderColor = Color.White.copy(alpha = 0.85f),
+    unfocusedBorderColor = Color.White.copy(alpha = 0.30f),
+    disabledBorderColor = Color.White.copy(alpha = 0.15f),
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+    disabledLabelColor = Color.White.copy(alpha = 0.4f),
+    focusedLeadingIconColor = Color.White,
+    unfocusedLeadingIconColor = Color.White.copy(alpha = 0.6f),
+    focusedTrailingIconColor = Color.White,
+    unfocusedTrailingIconColor = Color.White.copy(alpha = 0.7f)
+)
+
 /**
- * Анимированная иконка: круг → квадрат → печенька → клевер.
- * Формы плавно сменяют друг друга и медленно вращаются.
+ * Живая иконка в стиле Google Pixel: одна геометрическая фигура, контур
+ * которой упруго перетекает из круга в сквиркл, затем в 12-лучевую печеньку
+ * и 4-лепестковый клевер. Никакого наложения двух фигур — радиус контура
+ * считается в полярных координатах через cos-гармонику и плавно
+ * интерполируется между формами, а на каждой смене срабатывает пружинка.
  */
 @Composable
 private fun MorphingAppIcon() {
     val transition = rememberInfiniteTransition(label = "iconMorph")
-    val phase by transition.animateFloat(
+    val cycle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 4f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing)
+            animation = tween(durationMillis = 11000, easing = LinearEasing)
         ),
-        label = "iconPhase"
+        label = "iconCycle"
     )
     val spin by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24000, easing = LinearEasing)
+            animation = tween(durationMillis = 26000, easing = LinearEasing)
         ),
         label = "iconSpin"
     )
+
+    // Упругий «толчок» на каждой смене формы.
+    val pulse = remember { Animatable(1f) }
+    val step = cycle.toInt()
+    LaunchedEffect(step) {
+        pulse.snapTo(0.93f)
+        pulse.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        )
+    }
+
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val secondary = MaterialTheme.colorScheme.secondary
 
-    Canvas(modifier = Modifier.size(190.dp)) {
+    Canvas(
+        modifier = Modifier
+            .size(190.dp)
+            .scale(pulse.value)
+    ) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val glow = Brush.radialGradient(
-            colors = listOf(primary.copy(alpha = 0.28f), Color.Transparent),
+            colors = listOf(primary.copy(alpha = 0.26f), Color.Transparent),
             center = center,
             radius = size.minDimension * 0.7f
         )
-        drawCircle(
-            brush = glow,
-            radius = size.minDimension * 0.7f,
-            center = center
-        )
+        drawCircle(brush = glow, radius = size.minDimension * 0.7f, center = center)
 
-        for (index in 0 until 4) {
-            val distance = abs(phase - index)
-            val wrapped = minOf(distance, 4f - distance)
-            val alpha = (1f - wrapped).coerceIn(0f, 1f)
-            if (alpha <= 0.01f) continue
-            val path = morphPath(index, size, spin * PI.toFloat() / 180f)
-            val brush = Brush.linearGradient(
-                colors = listOf(
-                    primary.copy(alpha = 0.95f * alpha),
-                    secondary.copy(alpha = 0.9f * alpha),
-                    tertiary.copy(alpha = 0.85f * alpha)
-                ),
+        val path = morphShapePath(size, cycle, spin * PI.toFloat() / 180f)
+        drawPath(
+            path = path,
+            brush = Brush.linearGradient(
+                colors = listOf(primary, secondary, tertiary),
                 start = Offset(0f, 0f),
                 end = Offset(size.width, size.height)
             )
-            drawPath(path, brush)
-            drawPath(
-                path = path,
-                color = Color.White.copy(alpha = 0.30f * alpha),
-                style = Stroke(width = 2.4.dp.toPx())
-            )
-        }
+        )
+        drawPath(
+            path = path,
+            color = Color.White.copy(alpha = 0.30f),
+            style = Stroke(width = 2.4.dp.toPx())
+        )
     }
 }
 
-private fun morphPath(index: Int, size: Size, rotation: Float): Path {
-    return when (index) {
-        0 -> avatarShapePath(size, AvatarShapeKind.CIRCLE)
-        1 -> {
-            val inset = size.minDimension * 0.08f
-            val radius = size.minDimension * 0.22f
-            Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        inset,
-                        inset,
-                        size.width - inset,
-                        size.height - inset,
-                        radius,
-                        radius
-                    )
-                )
-            }
-        }
-        2 -> avatarShapePath(size, AvatarShapeKind.COOKIE, rotation)
-        else -> avatarShapePath(size, AvatarShapeKind.CLOVER, rotation)
+/** Параметры одной формы: число лепестков и глубина гармоники. */
+private data class PetalShape(val lobes: Float, val amplitude: Float)
+
+private val morphShapes = listOf(
+    PetalShape(4f, 0.0f),      // круг
+    PetalShape(4f, 0.10f),     // сквиркл
+    PetalShape(12f, 0.085f),   // 12-лучевая печенька
+    PetalShape(4f, 0.15f)      // 4-лепестковый клевер
+)
+
+/**
+ * Один непрерывный контур: радиус точки = base * (1 - amp + amp * cos(lobes * θ)).
+ * При переходе между формами интерполируются и число лепестков, и амплитуда,
+ * поэтому фигура именно перетекает, а не подменяется другой.
+ */
+private fun morphShapePath(size: Size, cycle: Float, rotation: Float): Path {
+    val path = Path()
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val base = size.minDimension / 2f
+    if (base <= 0f) return path
+
+    val wrapped = ((cycle % 4f) + 4f) % 4f
+    val index = wrapped.toInt().coerceIn(0, 3)
+    val next = (index + 1) % 4
+    val raw = wrapped - index
+    val t = elasticStep(raw)
+    val from = morphShapes[index]
+    val to = morphShapes[next]
+    val lobes = from.lobes + (to.lobes - from.lobes) * t
+    val amplitude = from.amplitude + (to.amplitude - from.amplitude) * t
+
+    val steps = 220
+    val start = -PI / 2.0 + rotation
+    for (i in 0..steps) {
+        val angle = start + (i.toDouble() / steps) * PI * 2.0
+        val wave = cos(lobes.toDouble() * angle).toFloat()
+        val radius = base * (1f - amplitude + amplitude * wave)
+        val x = cx + radius * cos(angle).toFloat()
+        val y = cy + radius * sin(angle).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
+    path.close()
+    return path
+}
+
+/** Пружинная кривая: форма чуть выбегает вперёд и мягко возвращается. */
+private fun elasticStep(t: Float): Float {
+    val clamped = t.coerceIn(0f, 1f)
+    val wobble = sin(clamped * PI.toFloat() * 2.2f) * 0.16f * (1f - clamped)
+    return (clamped + wobble).coerceIn(0f, 1.06f)
 }

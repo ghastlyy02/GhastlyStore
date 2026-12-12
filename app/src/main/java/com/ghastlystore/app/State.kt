@@ -617,10 +617,17 @@ class StoreState(
             toast("Для облачных аватарок нужен Supabase")
             return
         }
+        if (!MediaTools.isValidUri(uri)) {
+            toast("Фото не выбрано — попробуйте ещё раз")
+            return
+        }
         avatarUploading = true
         avatarProgress = 0
         scope.launch {
             try {
+                // Галереи не обязаны отдавать постоянный доступ: SecurityException
+                // здесь — норма, поэтому просто игнорируем результат.
+                MediaTools.persistPermission(context, uri)
                 val file = withContext(Dispatchers.IO) {
                     MediaTools.prepareAvatar(context, uri, 512, 80)
                 }
@@ -629,8 +636,8 @@ class StoreState(
                 val updated = current.copy(avatarUrl = url)
                 persistProfile(updated)
                 toast("Аватарка обновлена")
-            } catch (e: Exception) {
-                toast("Не удалось загрузить аватарку: ${e.message ?: "неизвестная ошибка"}")
+            } catch (t: Throwable) {
+                toast("Не удалось загрузить аватарку: ${t.message ?: t.javaClass.simpleName}")
             } finally {
                 avatarUploading = false
                 avatarProgress = 0

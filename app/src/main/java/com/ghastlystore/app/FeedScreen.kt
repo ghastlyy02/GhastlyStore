@@ -145,7 +145,7 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
 
         itemsIndexed(
             items = visible,
-            key = { index, post -> "${post.id}_$index" }
+            key = { index, post -> "feed_${post.id}_$index" }
         ) { _, post ->
             PostCard(state = state, post = post)
         }

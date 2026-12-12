@@ -30,8 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -198,7 +200,8 @@ fun FormField(
     minLines: Int = 1,
     isError: Boolean = false,
     enabled: Boolean = true,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    colors: TextFieldColors? = null
 ) {
     OutlinedTextField(
         value = value,
@@ -210,6 +213,7 @@ fun FormField(
         isError = isError,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        colors = colors ?: OutlinedTextFieldDefaults.colors(),
         shape = SmallShape
     )
 }

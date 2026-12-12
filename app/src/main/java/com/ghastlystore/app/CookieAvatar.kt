@@ -1,9 +1,12 @@
 package com.ghastlystore.app
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -209,20 +212,27 @@ fun CookieAvatar(
     ghostFrame: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val rotation = if (spin) {
-        val transition = rememberInfiniteTransition(label = "avatarMaskSpin")
-        val value by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing)
-            ),
-            label = "avatarMaskAngle"
-        )
-        value
-    } else {
-        0f
-    }
+    // Анимация создаётся всегда: раньше rememberInfiniteTransition вызывался
+    // условно, и при включении тумблера вращение не запускалось.
+    val maskTransition = rememberInfiniteTransition(label = "avatarMaskSpin")
+    val maskAngle by maskTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing)
+        ),
+        label = "avatarMaskAngle"
+    )
+    // Мягко включаем и выключаем вращение вместе с тумблером «Вертящаяся форма».
+    val spinFactor by animateFloatAsState(
+        targetValue = if (spin) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "avatarSpinFactor"
+    )
+    val rotation = maskAngle * spinFactor
 
     val ghostShell = if (ghostFrame) {
         val transition = rememberInfiniteTransition(label = "ghostFrame")

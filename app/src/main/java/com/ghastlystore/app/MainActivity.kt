@@ -81,6 +81,8 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Глобальный перехватчик вылетов: любой краш покажет экран CrashLog.
+        CrashLog.install(applicationContext)
         enableEdgeToEdge()
         setContent {
             GhastlyStoreApp()

@@ -4,6 +4,28 @@
 стиль Google Pixel): каталог как в Google Play, официальная карточка Ghastly Tok,
 Dev-режим, бейджи, три темы и лента сообщества. Все данные — в Supabase.
 
+## Патч 0.7.1
+
+- **Встроенный CrashLog**: глобальный `Thread.setDefaultUncaughtExceptionHandler`
+  сохраняет полный стектрейс в `files/last_crash.txt` и открывает отдельный
+  экран (процесс `:crash`) с логом, кнопками «Скопировать лог» и
+  «Перезапустить приложение».
+- **Аватарка из галереи**: выбор URI, `openInputStream`, `decodeStream` и
+  `Bitmap.compress` обёрнуты в строгий try-catch на `Dispatchers.IO`;
+  проверяются `uri`, поток и `Bitmap`, используется `inSampleSize` (защита от
+  `OutOfMemoryError`), а `takePersistableUriPermission` вызывается только с
+  перехватом `SecurityException`.
+- **Лента**: ключи `key = { index, post -> "feed_${post.id}_$index" }`, без
+  вложенных `verticalScroll`, безопасная обработка пустых полей и дублей.
+- **Экран входа**: заголовки, поля и подписи на тёмной карточке — белые
+  (`Color.White`), читаемость больше не зависит от темы.
+- **Морфинг иконки**: одна фигура (круг → сквиркл → 12-лучевая печенька →
+  клевер) перетекает через полярную cos-гармонику с пружинным «толчком»,
+  без наложения двух иконок через Crossfade.
+- **Тумблер «Вертящаяся форма»**: `rememberInfiniteTransition` создаётся
+  всегда и привязан к `spinShape` (плавное включение через spring), состояние
+  сохраняется в профиле и локальных настройках.
+
 ## Что нового в 0.7.0
 
 - **Экран приветствия и аккаунты**: анимированный фон Material You, иконка
@@ -457,6 +479,7 @@ app/src/main/java/com/ghastlystore/app/
 ├── Auth.kt             — SHA-256 хеш пароля аккаунта
 ├── LocalPrefs.kt       — device id, сессия, тема, бейджи, баннеры, кэш профиля
 ├── SupabaseClient.kt   — REST: apps, reviews, news, posts, profiles, чаты
+├── CrashLog.kt         — глобальный перехватчик вылетов и экран CrashLog
 └── ApkInstaller.kt     — скачивание в cache/apk + FileProvider + установщик
 ```
 

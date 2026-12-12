@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -8,7 +9,15 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.IOException
 
-/** Сжатие картинок перед загрузкой в облако и разбор имён файлов. */
+/**
+ * Сжатие картинок перед загрузкой в облако и разбор имён файлов.
+ *
+ * Все операции чтения выбранного фото максимально защищены: проверяются
+ * uri, поток и сам Bitmap, обязательно используется inSampleSize (защита от
+ * OutOfMemoryError), а любой сбой провайдера превращается в понятный IOException,
+ * который ловит вызывающий код. Из-за SecurityException выбор фото из обычной
+ * галереи больше не роняет приложение.
+ */
 object MediaTools {
 
     fun displayName(context: Context, uri: Uri): String? {
@@ -32,12 +41,40 @@ object MediaTools {
         }
     }
 
-    fun mimeOf(context: Context, uri: Uri, fallback: String): String =
+    fun mimeOf(context: Context, uri: Uri, fallback: String): String = try {
         context.contentResolver.getType(uri) ?: fallback
+    } catch (e: Exception) {
+        fallback
+    }
 
     /**
-     * Сжимает картинку: аватарки — квадрат 512×512 (как просили),
-     * картинки новостей — квадрат до 1280 пикселей.
+     * Галереи не обязаны давать постоянный доступ к файлу: SecurityException —
+     * нормальная ситуация, а не повод падать. Поэтому просто возвращаем false.
+     */
+    fun persistPermission(context: Context, uri: Uri): Boolean {
+        return try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            true
+        } catch (ignored: SecurityException) {
+            false
+        } catch (ignored: Throwable) {
+            false
+        }
+    }
+
+    /** Проверяет, что uri вообще пригоден для чтения. */
+    fun isValidUri(uri: Uri?): Boolean = try {
+        uri != null && uri.toString().isNotBlank()
+    } catch (ignored: Throwable) {
+        false
+    }
+
+    /**
+     * Аватарка: квадрат maxSize×maxSize. Безопасно для больших фото:
+     * сначала читаются только размеры, потом декодирование с inSampleSize.
      */
     fun compressImage(
         context: Context,
@@ -45,42 +82,39 @@ object MediaTools {
         maxSize: Int = 512,
         quality: Int = 88
     ): File {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-
-        var sample = 1
-        if (width > 0 && height > 0) {
-            while (width / (sample * 2) >= maxSize && height / (sample * 2) >= maxSize) {
-                sample *= 2
+        val target = maxSize.coerceIn(64, 2048)
+        val decoded = decodeBitmap(context, uri, target)
+        val square = try {
+            val side = minOf(decoded.width, decoded.height).coerceAtLeast(1)
+            if (side == decoded.width && side == decoded.height && side == target) {
+                decoded
+            } else {
+                val left = (decoded.width - side) / 2
+                val top = (decoded.height - side) / 2
+                val cropped = if (side == decoded.width && side == decoded.height) {
+                    decoded
+                } else {
+                    Bitmap.createBitmap(decoded, left, top, side, side)
+                }
+                if (cropped !== decoded) decoded.recycle()
+                if (cropped.width == target) {
+                    cropped
+                } else {
+                    Bitmap.createScaledBitmap(cropped, target, target, true).also {
+                        if (it !== cropped) cropped.recycle()
+                    }
+                }
             }
+        } catch (t: Throwable) {
+            if (!decoded.isRecycled) decoded.recycle()
+            throw IOException("Не удалось обработать фото: ${t.javaClass.simpleName}")
         }
-
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        } ?: throw IOException("Не удалось прочитать изображение")
-
-        val side = minOf(decoded.width, decoded.height).coerceAtLeast(1)
-        val left = (decoded.width - side) / 2
-        val top = (decoded.height - side) / 2
-        val cropped = Bitmap.createBitmap(decoded, left, top, side, side)
-        val scaled = Bitmap.createScaledBitmap(cropped, maxSize, maxSize, true)
-
-        val file = File(context.cacheDir, "img-${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        }
-        return file
+        return writeJpeg(context, square, quality, "img")
     }
 
     /**
-     * Аватарка: читаем выбранное фото через ContentResolver, обрезаем в квадрат
-     * и сжимаем в JPEG до 512 px. Если провайдер отдал поток с ошибкой —
-     * копируем файл во временный и декодируем уже с диска, чтобы загрузка
-     * никогда не «зависала» навсегда.
+     * Аватарка со страховкой: если провайдер отдал поток с ошибкой, файл
+     * копируется во временный и декодируется уже с диска.
      */
     fun prepareAvatar(
         context: Context,
@@ -90,50 +124,34 @@ object MediaTools {
     ): File {
         return try {
             compressImage(context, uri, maxSize, quality)
-        } catch (first: Exception) {
+        } catch (first: Throwable) {
             val temp = File(context.cacheDir, "avatar-src-${System.currentTimeMillis()}")
             try {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Не удалось открыть выбранное фото")
-                input.use { source ->
-                    temp.outputStream().use { target -> source.copyTo(target) }
+                copyToTemp(context, uri, temp)
+                val bitmap = decodeFileSafely(temp, maxSize)
+                val side = minOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+                val left = (bitmap.width - side) / 2
+                val top = (bitmap.height - side) / 2
+                val cropped = if (side == bitmap.width && side == bitmap.height) {
+                    bitmap
+                } else {
+                    Bitmap.createBitmap(bitmap, left, top, side, side)
                 }
-                val scaled = decodeScaledFile(temp, maxSize)
-                val file = File(context.cacheDir, "img-${System.currentTimeMillis()}.jpg")
-                file.outputStream().use { out ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                }
-                file
+                val square = Bitmap.createScaledBitmap(cropped, maxSize, maxSize, true)
+                writeJpeg(context, square, quality, "img")
+            } catch (second: Throwable) {
+                throw IOException(
+                    "Не удалось открыть фото: ${second.message ?: second.javaClass.simpleName}"
+                )
             } finally {
                 temp.delete()
             }
         }
     }
 
-    private fun decodeScaledFile(file: File, maxSize: Int): Bitmap {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sample = 1
-        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-            while (bounds.outWidth / (sample * 2) >= maxSize &&
-                bounds.outHeight / (sample * 2) >= maxSize
-            ) {
-                sample *= 2
-            }
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, options)
-            ?: throw IOException("Файл не похож на изображение")
-        val side = minOf(decoded.width, decoded.height).coerceAtLeast(1)
-        val left = (decoded.width - side) / 2
-        val top = (decoded.height - side) / 2
-        val cropped = Bitmap.createBitmap(decoded, left, top, side, side)
-        return Bitmap.createScaledBitmap(cropped, maxSize, maxSize, true)
-    }
-
     /**
-     * Скриншот приложения: пропорции не ломаем, просто уменьшаем
-     * длинную сторону до maxSide и сжимаем в JPEG.
+     * Скриншот приложения: пропорции не ломаем, уменьшаем длинную сторону
+     * до maxSide и сжимаем в JPEG.
      */
     fun compressScreenshot(
         context: Context,
@@ -141,47 +159,22 @@ object MediaTools {
         maxSide: Int = 1440,
         quality: Int = 84
     ): File {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-
-        var sample = 1
-        if (width > 0 && height > 0) {
-            val longSide = maxOf(width, height)
-            while (longSide / (sample * 2) >= maxSide) {
-                sample *= 2
-            }
-        }
-
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        } ?: throw IOException("Не удалось прочитать скриншот")
-
+        val decoded = decodeBitmap(context, uri, maxSide)
         val longSide = maxOf(decoded.width, decoded.height).coerceAtLeast(1)
         val factor = if (longSide > maxSide) maxSide.toFloat() / longSide else 1f
-        val targetWidth = (decoded.width * factor).toInt().coerceAtLeast(1)
-        val targetHeight = (decoded.height * factor).toInt().coerceAtLeast(1)
         val scaled = if (factor < 1f) {
-            Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+            val width = (decoded.width * factor).toInt().coerceAtLeast(1)
+            val height = (decoded.height * factor).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, width, height, true)
         } else {
             decoded
         }
-
-        val file = File(context.cacheDir, "shot-${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { out ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        }
-        return file
+        return writeJpeg(context, scaled, quality, "shot")
     }
 
     /**
      * Фото для поста: не режем в квадрат, сжимаем через Bitmap.compress
-     * в JPEG (512 px по длинной стороне, 80%). Чтение из ContentResolver
-     * обёрнуто в try-catch с запасным путём через временный файл, поэтому
-     * «вечной» загрузки и обрыва соединения не бывает.
+     * в JPEG (512 px по длинной стороне, 80%).
      */
     fun preparePhoto(
         context: Context,
@@ -190,27 +183,34 @@ object MediaTools {
         quality: Int = 80
     ): File {
         val bitmap = try {
-            readBitmap(context, uri, maxSide)
-        } catch (first: Exception) {
+            decodeBitmap(context, uri, maxSide)
+        } catch (first: Throwable) {
             val temp = File(context.cacheDir, "photo-src-${System.currentTimeMillis()}")
             try {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Не удалось открыть выбранное фото")
-                input.use { source ->
-                    temp.outputStream().use { target -> source.copyTo(target) }
-                }
-                decodeScaledPhoto(temp, maxSide)
+                copyToTemp(context, uri, temp)
+                decodeFileSafely(temp, maxSide)
+            } catch (second: Throwable) {
+                throw IOException(
+                    "Не удалось открыть фото: ${second.message ?: second.javaClass.simpleName}"
+                )
             } finally {
                 temp.delete()
             }
         }
-        if (bitmap.width <= 0 || bitmap.height <= 0) {
-            throw IOException("Фото повреждено или пустое")
-        }
-        val file = File(context.cacheDir, "photo-${System.currentTimeMillis()}.jpg")
+        return writeJpeg(context, bitmap, quality, "photo")
+    }
+
+    // ------------------------------------------------------------- внутреннее
+
+    private fun writeJpeg(context: Context, bitmap: Bitmap, quality: Int, prefix: String): File {
+        val safeQuality = quality.coerceIn(40, 100)
+        val file = File(context.cacheDir, "$prefix-${System.currentTimeMillis()}.jpg")
         try {
+            if (bitmap.width <= 0 || bitmap.height <= 0) {
+                throw IOException("Фото повреждено или пустое")
+            }
             file.outputStream().use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, safeQuality, out)) {
                     throw IOException("Не удалось сжать фото в JPEG")
                 }
             }
@@ -220,50 +220,107 @@ object MediaTools {
         return file
     }
 
-    private fun readBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IOException("Провайдер не отдал размеры изображения")
+    private fun copyToTemp(context: Context, uri: Uri, temp: File) {
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (t: Throwable) {
+            null
+        } ?: throw IOException("Провайдер не отдал файл: выберите фото ещё раз")
+        input.use { source ->
+            temp.outputStream().use { target -> source.copyTo(target) }
         }
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
-        }
-        val decoded = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        } ?: throw IOException("Не удалось прочитать изображение")
-        return scaleFit(decoded, maxSide)
     }
 
-    private fun decodeScaledPhoto(file: File, maxSide: Int): Bitmap {
+    /**
+     * Декодирует выбранное изображение с защитой от OOM и от кривых провайдеров.
+     */
+    private fun decodeBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap {
+        if (!isValidUri(uri)) throw IOException("Фото не выбрано")
+        val resolver = context.contentResolver
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        } catch (t: Throwable) {
+            // провайдер мог закрыть поток — попробуем через временный файл
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IOException("Не удалось прочитать размеры фото")
+        }
+
+        var sample = sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+        var attempt = 0
+        while (attempt < 4) {
+            try {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val input = resolver.openInputStream(uri)
+                    ?: throw IOException("Провайдер не отдал файл")
+                val decoded = input.use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: throw IOException("Файл не похож на изображение")
+                if (decoded.width <= 0 || decoded.height <= 0) {
+                    decoded.recycle()
+                    throw IOException("Фото повреждено")
+                }
+                return scaleDown(decoded, maxSide)
+            } catch (oom: OutOfMemoryError) {
+                sample *= 2
+                attempt++
+            } catch (io: IOException) {
+                throw io
+            } catch (t: Throwable) {
+                throw IOException("Не удалось открыть фото: ${t.javaClass.simpleName}")
+            }
+        }
+        throw IOException("Фото слишком большое для обработки")
+    }
+
+    private fun decodeFileSafely(file: File, maxSide: Int): Bitmap {
+        if (!file.exists() || file.length() <= 0L) {
+            throw IOException("Пустой файл изображения")
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+        var sample = sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+        var attempt = 0
+        while (attempt < 4) {
+            try {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val decoded = BitmapFactory.decodeFile(file.absolutePath, options)
+                    ?: throw IOException("Файл не похож на изображение")
+                return scaleDown(decoded, maxSide)
+            } catch (oom: OutOfMemoryError) {
+                sample *= 2
+                attempt++
+            }
         }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, options)
-            ?: throw IOException("Файл не похож на изображение")
-        return scaleFit(decoded, maxSide)
+        throw IOException("Фото слишком большое для обработки")
     }
 
     private fun sampleSize(width: Int, height: Int, maxSide: Int): Int {
+        if (width <= 0 || height <= 0) return 1
+        val longSide = maxOf(width, height)
         var sample = 1
-        if (width > 0 && height > 0) {
-            val longSide = maxOf(width, height)
-            while (longSide / (sample * 2) >= maxSide) {
-                sample *= 2
-            }
+        while (longSide / (sample * 2) >= maxSide) {
+            sample *= 2
         }
         return sample
     }
 
-    private fun scaleFit(bitmap: Bitmap, maxSide: Int): Bitmap {
+    /** Уменьшает картинку, чтобы длинная сторона была не больше maxSide. */
+    private fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {
         val longSide = maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
         if (longSide <= maxSide) return bitmap
         val factor = maxSide.toFloat() / longSide
         val width = (bitmap.width * factor).toInt().coerceAtLeast(1)
         val height = (bitmap.height * factor).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
     }
 }
