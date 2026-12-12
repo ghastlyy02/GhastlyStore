@@ -4,6 +4,22 @@
 стиль Google Pixel): каталог как в Google Play, официальная карточка Ghastly Tok,
 Dev-режим, бейджи, три темы и лента сообщества. Все данные — в Supabase.
 
+## Патч 0.7.3
+
+- **«Software caused connection abort» при загрузке аватарки**: на сервер
+  уходил почти сырой файл из галереи. Теперь `ImageUtils.compressToJpeg`
+  читает фото с `inSampleSize`, поворачивает по EXIF, уменьшает длинную
+  сторону (512 — аватарка, 1280 — посты, новости, скриншоты) и отдаёт JPEG
+  на 40–100 КБ. Память освобождается, потоки закрываются.
+- **Загрузка из памяти**: `uploadImageBytes` отправляет `ByteArray` в
+  `apks` (`avatars/${userId}_$ts.jpg`, `upsert = true`, `image/jpeg`),
+  делает 2 попытки с паузой 500 мс — вторая идёт на свежем сокете.
+- **Сеть**: `connectTimeout = 30 c`, `readTimeout = 60 c`, заголовок
+  `Connection: close` (не берём «мёртвый» keep-alive сокет после галереи),
+  понятный текст ошибки вместо `SocketException`.
+- **Мгновенное обновление**: после загрузки `avatar_url` пишется в
+  `profiles` и сразу в локальный стейт — аватарка видна без перезапуска.
+
 ## Патч 0.7.2
 
 - **Краш при входе в аккаунт** (`IllegalStateException: Size is unspecified`):
@@ -488,6 +504,7 @@ app/src/main/java/com/ghastlystore/app/
 ├── Theme.kt            — 3 темы Material You и градиенты
 ├── Models.kt           — модели, бейджи, статусы, официальная карточка
 ├── MediaTools.kt       — сжатие картинок, prepareAvatar 512×512
+├── ImageUtils.kt       — JPEG из галереи: EXIF-поворот, 512/1280, ByteArray
 ├── Auth.kt             — SHA-256 хеш пароля аккаунта
 ├── LocalPrefs.kt       — device id, сессия, тема, бейджи, баннеры, кэш профиля
 ├── SupabaseClient.kt   — REST: apps, reviews, news, posts, profiles, чаты

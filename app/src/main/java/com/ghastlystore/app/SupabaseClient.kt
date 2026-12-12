@@ -3,9 +3,11 @@ package com.ghastlystore.app
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -927,14 +929,16 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         mime: String,
         onProgress: (Int) -> Unit
     ): String = withContext(Dispatchers.IO) {
-        upload(
-            folder = folder,
-            fileName = file.name,
-            mime = mime,
-            size = file.length(),
-            onProgress = onProgress,
-            open = { file.inputStream() }
-        )
+        withRetry {
+            uploadOnce(
+                objectPath = buildObjectPath(folder, file.name),
+                mime = mime,
+                size = file.length(),
+                upsert = true,
+                onProgress = onProgress,
+                open = { file.inputStream() }
+            )
+        }
     }
 
     /** Загрузка выбранного файла напрямую из content:// (видео, APK, фото). */
@@ -952,46 +956,123 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         } catch (e: Exception) {
             -1L
         }
-        upload(
-            folder = folder,
-            fileName = fileName,
-            mime = mime,
-            size = size,
-            onProgress = onProgress,
-            open = { resolver.openInputStream(uri) ?: throw IOException("Не удалось прочитать файл") }
-        )
+        withRetry {
+            uploadOnce(
+                objectPath = buildObjectPath(folder, fileName),
+                mime = mime,
+                size = size,
+                upsert = true,
+                onProgress = onProgress,
+                open = {
+                    resolver.openInputStream(uri)
+                        ?: throw IOException("Не удалось прочитать файл")
+                }
+            )
+        }
     }
 
-    private fun upload(
-        folder: String,
-        fileName: String,
-        mime: String,
-        size: Long,
-        onProgress: (Int) -> Unit,
-        open: () -> InputStream
-    ): String {
-        if (!isConfigured) throw IOException("Supabase не настроен")
+    /**
+     * Загрузка сжатого изображения из памяти (40–100 КБ вместо мегабайт).
+     *
+     * Первый запрос сразу после возврата из системной галереи часто падает
+     * с «Software caused connection abort» — поэтому две попытки с паузой
+     * 500 мс: вторая идёт уже на свежем сокете и обычно проходит.
+     */
+    suspend fun uploadImageBytes(
+        objectPath: String,
+        bytes: ByteArray,
+        mime: String = "image/jpeg",
+        upsert: Boolean = true,
+        attempts: Int = 2,
+        onProgress: (Int) -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) throw IOException("Пустой файл")
+        withRetry(attempts) {
+            uploadOnce(
+                objectPath = objectPath,
+                mime = mime,
+                size = bytes.size.toLong(),
+                upsert = upsert,
+                onProgress = onProgress,
+                open = { ByteArrayInputStream(bytes) }
+            )
+        }
+    }
 
+    /** Папка + уникальное имя файла, как раньше: folder/время-имя.ext */
+    private fun buildObjectPath(folder: String, fileName: String): String {
         val safeName = fileName
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
             .trim('_')
             .ifBlank { "file.bin" }
         val objectName = "${System.currentTimeMillis()}-$safeName"
-        val objectPath = if (folder.isBlank()) objectName else "$folder/$objectName"
+        return if (folder.isBlank()) objectName else "$folder/$objectName"
+    }
+
+    /** Повтор запроса: соединение после галереи часто уже «мёртвое». */
+    private suspend fun withRetry(attempts: Int = 2, block: () -> String): String {
+        val tries = attempts.coerceIn(1, 4)
+        var last: Throwable? = null
+        for (attempt in 0 until tries) {
+            try {
+                return block()
+            } catch (t: Throwable) {
+                last = t
+                if (attempt < tries - 1) delay(500)
+            }
+        }
+        throw IOException(storageErrorMessage(last), last)
+    }
+
+    /** Понятный текст вместо «Software caused connection abort». */
+    private fun storageErrorMessage(error: Throwable?): String {
+        val message = error?.message.orEmpty()
+        return when {
+            message.contains("Bucket apks", ignoreCase = true) -> message
+            message.contains("abort", ignoreCase = true) ||
+                message.contains("reset", ignoreCase = true) ||
+                message.contains("broken pipe", ignoreCase = true) ||
+                message.contains("EPIPE", ignoreCase = true) ||
+                message.contains("closed", ignoreCase = true) ->
+                "соединение оборвалось. Проверьте интернет и попробуйте ещё раз"
+            error is java.net.SocketTimeoutException ||
+                message.contains("timed out", ignoreCase = true) ->
+                "сервер не ответил вовремя. Проверьте интернет и повторите"
+            error is java.net.UnknownHostException ||
+                message.contains("Unable to resolve host", ignoreCase = true) ->
+                "нет доступа к интернету"
+            message.isNotBlank() -> message
+            else -> "неизвестная ошибка сети"
+        }
+    }
+
+    private fun uploadOnce(
+        objectPath: String,
+        mime: String,
+        size: Long,
+        upsert: Boolean,
+        onProgress: (Int) -> Unit,
+        open: () -> InputStream
+    ): String {
+        if (!isConfigured) throw IOException("Supabase не настроен")
+
         val encoded = objectPath.split("/").joinToString("/") { Uri.encode(it) }
 
         val connection = URL("$base/storage/v1/object/apks/$encoded")
             .openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 180_000
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 60_000
             connection.doOutput = true
             connection.setRequestProperty("apikey", key)
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("Content-Type", mime)
-            connection.setRequestProperty("x-upsert", "true")
+            connection.setRequestProperty("x-upsert", if (upsert) "true" else "false")
             connection.setRequestProperty("cache-control", "3600")
+            // Не берём сокет из keep-alive пула: после долгой паузы (галерея,
+            // камера) он часто уже закрыт сервером — отсюда connection abort.
+            connection.setRequestProperty("Connection", "close")
 
             if (size > 0) {
                 connection.setFixedLengthStreamingMode(size)
@@ -1048,8 +1129,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 25_000
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 60_000
             connection.setRequestProperty("apikey", key)
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("Accept", "application/json")

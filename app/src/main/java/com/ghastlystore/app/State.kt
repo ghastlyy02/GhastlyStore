@@ -621,6 +621,11 @@ class StoreState(
             toast("Фото не выбрано — попробуйте ещё раз")
             return
         }
+        val me = profile
+        if (me == null || me.id.isBlank()) {
+            toast("Сначала войдите в аккаунт")
+            return
+        }
         avatarUploading = true
         avatarProgress = 0
         scope.launch {
@@ -628,12 +633,26 @@ class StoreState(
                 // Галереи не обязаны отдавать постоянный доступ: SecurityException
                 // здесь — норма, поэтому просто игнорируем результат.
                 MediaTools.persistPermission(context, uri)
-                val file = withContext(Dispatchers.IO) {
-                    MediaTools.prepareAvatar(context, uri, 512, 80)
+                // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
+                val bytes = withContext(Dispatchers.IO) {
+                    ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 82)
                 }
-                val url = supabase.uploadFile(file, "avatars", "image/jpeg") { avatarProgress = it }
-                val current = profile ?: return@launch
-                val updated = current.copy(avatarUrl = url)
+                val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
+                val url = withContext(Dispatchers.IO) {
+                    supabase.uploadImageBytes(
+                        objectPath = objectPath,
+                        bytes = bytes,
+                        mime = "image/jpeg",
+                        upsert = true,
+                        attempts = 2,
+                        onProgress = { avatarProgress = it }
+                    )
+                }
+                // Сразу показываем новую аватарку в UI, не дожидаясь перезапуска.
+                val updated = me.copy(avatarUrl = url)
+                profile = updated
+                profilesById[updated.id] = updated
+                LocalPrefs.saveProfile(context, updated)
                 persistProfile(updated)
                 toast("Аватарка обновлена")
             } catch (t: Throwable) {
@@ -942,17 +961,20 @@ class StoreState(
                 request.screenshotUrls.forEach { uploadedScreenshots.add(it) }
                 request.screenshots.forEachIndexed { index, uri ->
                     try {
-                        val file = withContext(Dispatchers.IO) {
-                            MediaTools.compressScreenshot(context, uri)
+                        val bytes = withContext(Dispatchers.IO) {
+                            ImageUtils.compressToJpeg(context, uri, maxSize = 1280, quality = 82)
                         }
-                        val url = supabase.uploadFile(
-                            file,
-                            "shots",
-                            "image/jpeg"
-                        ) { publishAppProgress = it }
+                        val url = withContext(Dispatchers.IO) {
+                            supabase.uploadImageBytes(
+                                objectPath = "shots/${userId}_${System.currentTimeMillis()}_$index.jpg",
+                                bytes = bytes,
+                                mime = "image/jpeg",
+                                onProgress = { publishAppProgress = it }
+                            )
+                        }
                         uploadedScreenshots.add(url)
-                    } catch (e: Exception) {
-                        toast("Скриншот ${index + 1} не загружен")
+                    } catch (e: Throwable) {
+                        toast("Скриншот ${index + 1} не загружен: ${e.message ?: "нет сети"}")
                     }
                 }
 
@@ -1023,10 +1045,17 @@ class StoreState(
                         onProgress = { publishNewsProgress = it }
                     )
                     else -> {
-                        val file = withContext(Dispatchers.IO) {
-                            MediaTools.preparePhoto(context, uri, 1080, 82)
+                        val bytes = withContext(Dispatchers.IO) {
+                            ImageUtils.compressToJpeg(context, uri, maxSize = 1280, quality = 82)
                         }
-                        supabase.uploadFile(file, "news", "image/jpeg") { publishNewsProgress = it }
+                        withContext(Dispatchers.IO) {
+                            supabase.uploadImageBytes(
+                                objectPath = "news/${userId}_${System.currentTimeMillis()}.jpg",
+                                bytes = bytes,
+                                mime = "image/jpeg",
+                                onProgress = { publishNewsProgress = it }
+                            )
+                        }
                     }
                 }
                 val item = supabase.createNews(
@@ -1092,10 +1121,17 @@ class StoreState(
                             onProgress = { postProgress = it }
                         )
                     } else {
-                        val file = withContext(Dispatchers.IO) {
-                            MediaTools.preparePhoto(context, uri, 512, 80)
+                        val bytes = withContext(Dispatchers.IO) {
+                            ImageUtils.compressToJpeg(context, uri, maxSize = 1280, quality = 82)
                         }
-                        supabase.uploadFile(file, "posts", "image/jpeg") { postProgress = it }
+                        withContext(Dispatchers.IO) {
+                            supabase.uploadImageBytes(
+                                objectPath = "posts/${userId}_${System.currentTimeMillis()}.jpg",
+                                bytes = bytes,
+                                mime = "image/jpeg",
+                                onProgress = { postProgress = it }
+                            )
+                        }
                     }
                 }
                 val saved = if (editing == null) {
