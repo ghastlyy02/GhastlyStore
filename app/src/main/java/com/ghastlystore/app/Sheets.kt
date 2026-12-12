@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -1097,6 +1098,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
     var loading by remember(username) { mutableStateOf(state.supabase.isConfigured) }
 
     LaunchedEffect(username) {
+        state.refreshFriends()
         if (!state.supabase.isConfigured) {
             loading = false
             return@LaunchedEffect
@@ -1131,8 +1133,8 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CookieAvatar(
-                        imageUrl = profile?.avatarUrl ?: "",
+                    UserAvatar(
+                        avatarUrl = profile?.avatarUrl ?: "",
                         name = profile?.displayName ?: username,
                         size = 84.dp,
                         shape = profile?.shape ?: AvatarShapeKind.COOKIE,
@@ -1182,19 +1184,122 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                     (profile?.username ?: username).equals(state.profile?.username, ignoreCase = true)
                 if (!isMe) {
                     Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { state.openChatByName(profile?.username ?: username) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(vertical = 11.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Написать", fontWeight = FontWeight.SemiBold)
+                    val peerProfile = profile
+                    val peerId = peerProfile?.id.orEmpty()
+                    val friend = state.isFriend(peerId)
+                    val busy = peerId.isNotBlank() && state.friendBusyId == peerId
+                    val write = {
+                        state.openChatByName(peerProfile?.username ?: username)
+                    }
+                    if (busy) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                        }
+                    } else if (peerProfile != null && friend) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = write,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Chat,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Написать",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { state.removeFriend(peerProfile) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Удалить",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else if (peerProfile != null) {
+                        Button(
+                            onClick = { state.addFriend(peerProfile) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "Добавить в друзья",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = write,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Chat,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Написать", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

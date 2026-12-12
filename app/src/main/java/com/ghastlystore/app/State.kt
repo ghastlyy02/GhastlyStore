@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Заявка на публикацию приложения или игры из Dev-режима. */
 data class PublishRequest(
@@ -149,9 +150,14 @@ class StoreState(
     var messagesLoading by mutableStateOf(false)
     var messagesSending by mutableStateOf(false)
     var messageError by mutableStateOf<String?>(null)
+    var messageUploading by mutableStateOf(false)
+    var messageUploadProgress by mutableIntStateOf(0)
     var dialogs by mutableStateOf<List<DialogSummary>>(emptyList())
     var dialogsLoading by mutableStateOf(false)
-    var showDialogs by mutableStateOf(false)
+
+    // Друзья: id пользователей, с которыми есть связь (таблица friendships)
+    var friendIds by mutableStateOf<Set<String>>(emptySet())
+    var friendBusyId by mutableStateOf<String?>(null)
 
     // Диалоги и листы
     var showPin by mutableStateOf(false)
@@ -300,6 +306,7 @@ class StoreState(
         refreshNews()
         refreshFeed()
         refreshDialogs()
+        refreshFriends()
     }
 
     fun logout() {
@@ -317,7 +324,6 @@ class StoreState(
         news.clear()
         feed.clear()
         detailApp = null
-        showDialogs = false
         appSettingsOpen = false
         profileSettingsOpen = false
         authMode = AuthMode.LOGIN
@@ -343,6 +349,7 @@ class StoreState(
         refreshNews()
         refreshFeed()
         refreshDialogs()
+        refreshFriends()
     }
 
     // ------------------------------------------------------------- загрузка
@@ -633,31 +640,44 @@ class StoreState(
                 // Галереи не обязаны отдавать постоянный доступ: SecurityException
                 // здесь — норма, поэтому просто игнорируем результат.
                 MediaTools.persistPermission(context, uri)
-                // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
-                val bytes = withContext(Dispatchers.IO) {
-                    ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 82)
-                }
-                val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
-                val url = withContext(Dispatchers.IO) {
-                    supabase.uploadImageBytes(
-                        objectPath = objectPath,
-                        bytes = bytes,
-                        mime = "image/jpeg",
-                        upsert = true,
-                        attempts = 2,
-                        onProgress = { avatarProgress = it }
+                val updated = withTimeout(25_000L) {
+                    // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
+                    val bytes = withContext(Dispatchers.IO) {
+                        ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 82)
+                    }
+                    val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
+                    val uploaded = withContext(Dispatchers.IO) {
+                        supabase.uploadImageBytes(
+                            objectPath = objectPath,
+                            bytes = bytes,
+                            mime = "image/jpeg",
+                            upsert = true,
+                            attempts = 2,
+                            onProgress = { avatarProgress = it }
+                        )
+                    }
+                    // ?t= сбрасывает кэш картинки: аватарка меняется сразу.
+                    val fresh = me.copy(
+                        avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
                     )
+                    withContext(Dispatchers.IO) {
+                        supabase.upsertProfile(fresh)
+                    }
+                    fresh
                 }
-                // Сразу показываем новую аватарку в UI, не дожидаясь перезапуска.
-                val updated = me.copy(avatarUrl = url)
                 profile = updated
                 profilesById[updated.id] = updated
                 LocalPrefs.saveProfile(context, updated)
-                persistProfile(updated)
                 toast("Аватарка обновлена")
             } catch (t: Throwable) {
-                toast("Не удалось загрузить аватарку: ${t.message ?: t.javaClass.simpleName}")
+                val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
+                    is kotlinx.coroutines.TimeoutCancellationException ->
+                        "превышено время ожидания (25 с). Проверьте интернет"
+                    else -> t.javaClass.simpleName
+                }
+                toast("Не удалось загрузить аватарку: $reason")
             } finally {
+                // Индикатор «Сжимаем и загружаем 100%» гаснет при любом исходе.
                 avatarUploading = false
                 avatarProgress = 0
             }
@@ -1326,7 +1346,6 @@ class StoreState(
         profilesById[peer.id] = peer
         messages = emptyList()
         messageError = null
-        showDialogs = false
         refreshMessages()
     }
 
@@ -1393,13 +1412,48 @@ class StoreState(
         }
     }
 
-    fun openDialogs() {
-        showDialogs = true
-        refreshDialogs()
+    /** Фото в текущий диалог: сжатие 1280 px, 2 попытки загрузки. */
+    fun sendImage(uri: Uri) {
+        val peer = dialogTarget ?: return
+        val me = profile ?: return
+        if (messageUploading) return
+        if (!supabase.isConfigured) {
+            toast("Чаты работают через Supabase")
+            return
+        }
+        messageUploading = true
+        messageUploadProgress = 0
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    ImageUtils.compressToJpeg(context, uri, maxSize = 1280, quality = 82)
+                }
+                val objectPath = "chat/${me.id}_${System.currentTimeMillis()}.jpg"
+                val url = withContext(Dispatchers.IO) {
+                    supabase.uploadImageBytes(
+                        objectPath = objectPath,
+                        bytes = bytes,
+                        mime = "image/jpeg",
+                        onProgress = { messageUploadProgress = it }
+                    )
+                }
+                val saved = supabase.sendMessage(me, peer, text = "", mediaUrl = url)
+                messages = messages + saved
+                refreshDialogs()
+            } catch (e: Exception) {
+                toast("Фото не отправлено: ${e.message ?: "нет сети"}")
+            } finally {
+                messageUploading = false
+                messageUploadProgress = 0
+            }
+        }
     }
 
-    fun closeDialogs() {
-        showDialogs = false
+    fun openDialogs() {
+        authorTarget = null
+        detailApp = null
+        tab = AppTab.CHATS
+        refreshDialogs()
     }
 
     fun refreshDialogs() {
@@ -1447,6 +1501,72 @@ class StoreState(
 
     fun dialogProfile(dialog: DialogSummary): Profile? =
         profileById(dialog.peerId) ?: profileForName(dialog.peerName)
+
+    // --------------------------------------------------------------- друзья
+
+    fun refreshFriends() {
+        if (!supabase.isConfigured || userId.isBlank()) return
+        scope.launch {
+            try {
+                friendIds = supabase.fetchFriendIds(userId)
+            } catch (e: Exception) {
+                // таблица friendships может быть ещё не создана — молча живём дальше
+            }
+        }
+    }
+
+    fun isFriend(id: String): Boolean = id.isNotBlank() && friendIds.contains(id)
+
+    fun addFriend(peer: Profile) {
+        if (peer.id.isBlank() || peer.id == userId) return
+        if (friendBusyId != null) return
+        friendBusyId = peer.id
+        scope.launch {
+            try {
+                supabase.addFriend(userId, peer.id)
+                friendIds = friendIds + peer.id
+                toast("${peer.displayName} теперь в друзьях")
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось добавить в друзья")
+            } finally {
+                friendBusyId = null
+            }
+        }
+    }
+
+    fun removeFriend(peer: Profile) {
+        if (peer.id.isBlank() || friendBusyId != null) return
+        friendBusyId = peer.id
+        scope.launch {
+            try {
+                supabase.removeFriend(userId, peer.id)
+                friendIds = friendIds - peer.id
+                toast("${peer.displayName} удалён(а) из друзей")
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось удалить из друзей")
+            } finally {
+                friendBusyId = null
+            }
+        }
+    }
+
+    /** Клик по нику или аватарке: чужой профиль — шторка, свой — вкладка профиля. */
+    fun openUserProfile(name: String, id: String = "") {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val mineId = id.isNotBlank() && id == userId
+        val mineName = clean.equals(profile?.username?.trim(), ignoreCase = true)
+        if (mineId || mineName) {
+            authorTarget = null
+            detailApp = null
+            tab = AppTab.PROFILE
+            return
+        }
+        if (id.isNotBlank()) {
+            profilesById[id]?.let { authorProfiles[it.username] = it }
+        }
+        authorTarget = clean
+    }
 
     // ------------------------------------------------------------ каталог
 

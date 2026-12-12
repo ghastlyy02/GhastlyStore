@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
@@ -183,7 +184,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         }
     }
 
-    val overlayOpen = state.dialogTarget != null || state.showDialogs
+    val overlayOpen = state.dialogTarget != null
     val blurModifier = if (state.zoomedBadge != null) {
         Modifier.blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
     } else {
@@ -223,6 +224,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                         AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
                         AppTab.NEWS -> NewsScreen(state, innerPadding)
                         AppTab.FEED -> FeedScreen(state, innerPadding)
+                        AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
                         AppTab.PROFILE -> ProfileScreen(state, innerPadding)
                     }
                 }
@@ -236,9 +238,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             // Личные диалоги поверх вкладок.
             if (state.dialogTarget != null) {
                 ChatScreen(state = state)
-            }
-            if (state.showDialogs) {
-                DialogsScreen(state = state)
             }
         }
 
@@ -408,7 +407,7 @@ private fun AppFab(state: StoreState) {
                 )
             }
         }
-        AppTab.FEED -> Unit
+        AppTab.FEED, AppTab.CHATS -> Unit
     }
 }
 
@@ -421,8 +420,8 @@ private fun AppHeader(state: StoreState) {
             .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CookieAvatar(
-            imageUrl = state.profile?.avatarUrl ?: "",
+        UserAvatar(
+            avatarUrl = state.profile?.avatarUrl ?: "",
             name = state.profile?.displayName ?: "G",
             size = 42.dp,
             shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
@@ -556,6 +555,7 @@ private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
     AppTab.APPS -> Icons.Rounded.Apps
     AppTab.GAMES -> Icons.Rounded.Extension
     AppTab.FEED -> Icons.Rounded.Forum
+    AppTab.CHATS -> Icons.Rounded.Chat
     AppTab.NEWS -> Icons.Rounded.Newspaper
     AppTab.PROFILE -> Icons.Rounded.Person
 }
@@ -615,7 +615,7 @@ private fun BottomTab(
         )
         Spacer(Modifier.size(2.dp))
         Text(
-            text = tab.label,
+            text = tab.shortLabel,
             color = foreground,
             style = MaterialTheme.typography.labelSmall,
             fontSize = 9.sp,

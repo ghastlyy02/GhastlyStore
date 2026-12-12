@@ -108,14 +108,15 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(contentAlignment = Alignment.BottomEnd) {
-                        CookieAvatar(
-                            imageUrl = profile?.avatarUrl ?: "",
+                        UserAvatar(
+                            avatarUrl = profile?.avatarUrl ?: "",
                             name = profile?.displayName ?: "?",
                             size = 128.dp,
                             shape = shape,
                             spin = profile?.spinShape ?: true,
                             ghostFrame = state.ghostFrameEnabled,
-                            modifier = Modifier.springClick {
+                            modifier = Modifier,
+                            onClick = {
                                 if (!state.avatarUploading) pickAvatar.launch("image/*")
                             }
                         )
@@ -235,19 +236,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             }
                             Spacer(Modifier.width(6.dp))
                             Text("Профиль", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { state.openDialogs() },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Forum,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Диалоги", fontWeight = FontWeight.SemiBold)
                         }
                         if (state.canPublishApps) {
                             Button(

@@ -223,8 +223,8 @@ private fun AccountCard(state: StoreState) {
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CookieAvatar(
-                imageUrl = profile?.avatarUrl ?: "",
+            UserAvatar(
+                avatarUrl = profile?.avatarUrl ?: "",
                 name = profile?.displayName ?: "?",
                 size = 52.dp,
                 shape = profile?.shape ?: AvatarShapeKind.COOKIE,

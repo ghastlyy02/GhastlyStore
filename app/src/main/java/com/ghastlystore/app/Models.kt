@@ -8,12 +8,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class AppTab(val label: String) {
-    APPS("Приложения"),
-    GAMES("Игры"),
-    FEED("Лента"),
-    NEWS("Новости"),
-    PROFILE("Профиль")
+enum class AppTab(val label: String, val shortLabel: String) {
+    APPS("Приложения", "Прил."),
+    GAMES("Игры", "Игры"),
+    FEED("Лента", "Лента"),
+    CHATS("Чаты", "Чаты"),
+    NEWS("Новости", "Новости"),
+    PROFILE("Профиль", "Профиль")
 }
 
 /** Тип публикации: обычное приложение или игра. */
@@ -245,8 +246,11 @@ data class DirectMessage(
     val recipientName: String,
     val body: String,
     val createdAt: String,
-    val date: String
-)
+    val date: String,
+    val mediaUrl: String = ""
+) {
+    val hasMedia: Boolean get() = mediaUrl.isNotBlank()
+}
 
 /** Сводка диалога для списка чатов. */
 data class DialogSummary(

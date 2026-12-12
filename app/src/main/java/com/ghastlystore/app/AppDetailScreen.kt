@@ -547,20 +547,14 @@ private fun ReviewRow(state: StoreState, review: Review) {
             .fillMaxWidth()
             .padding(vertical = 10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = review.author.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" },
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        }
+        UserAvatar(
+            avatarUrl = author?.avatarUrl ?: "",
+            name = review.author,
+            size = 36.dp,
+            shape = author?.shape ?: AvatarShapeKind.COOKIE,
+            spin = false,
+            onClick = { state.openUserProfile(review.author) }
+        )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -570,7 +564,9 @@ private fun ReviewRow(state: StoreState, review: Review) {
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .springClick { state.openUserProfile(review.author) }
                 )
                 if (isOwnerName(review.author)) {
                     Spacer(Modifier.width(3.dp))

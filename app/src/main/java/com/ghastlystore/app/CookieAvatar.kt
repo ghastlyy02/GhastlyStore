@@ -342,6 +342,35 @@ fun CookieAvatar(
     }
 }
 
+/**
+ * Единая аватарка пользователя для всего приложения.
+ *
+ * Внутри — та же форма, что человек выбрал в настройках профиля
+ * (печенька, клевер, круг, сквиркл, цветок). Используется в шапке,
+ * ленте, комментариях, отзывах, списке чатов и в самом чате.
+ */
+@Composable
+fun UserAvatar(
+    avatarUrl: String,
+    name: String,
+    shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
+    size: Dp = 42.dp,
+    spin: Boolean = false,
+    ghostFrame: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    CookieAvatar(
+        imageUrl = avatarUrl,
+        name = name,
+        size = size,
+        shape = shape,
+        spin = spin,
+        ghostFrame = ghostFrame,
+        modifier = if (onClick != null) modifier.springClick(onClick) else modifier
+    )
+}
+
 /** Мини-превью фигуры для выбора в настройках профиля. */
 @Composable
 fun ShapePreview(

@@ -443,7 +443,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             parseMessages(body)
         }
 
-    suspend fun sendMessage(me: Profile, peer: Profile, text: String): DirectMessage =
+    suspend fun sendMessage(
+        me: Profile,
+        peer: Profile,
+        text: String,
+        mediaUrl: String = ""
+    ): DirectMessage =
         withContext(Dispatchers.IO) {
             val payload = JSONObject().apply {
                 put("sender_id", me.id)
@@ -451,6 +456,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 put("recipient_id", peer.id)
                 put("recipient_name", peer.username)
                 put("body", text)
+                if (mediaUrl.isNotBlank()) put("media_url", mediaUrl)
             }
             val (code, body) = request("/rest/v1/direct_messages", "POST", payload.toString())
             if (code !in 200..299) throw IOException(messagesErrorMessage(code, body))
@@ -464,7 +470,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                     recipientName = peer.username,
                     body = text,
                     createdAt = "",
-                    date = todayLabel()
+                    date = todayLabel(),
+                    mediaUrl = mediaUrl
                 )
             } else {
                 array.getJSONObject(0).toDirectMessage()
@@ -483,7 +490,85 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private fun messagesErrorMessage(code: Int, body: String): String = when {
         code == 404 || body.contains("PGRST205") ->
             "Таблица direct_messages не создана. Выполните SQL из README."
+        body.contains("media_url") ->
+            "Добавьте колонку direct_messages.media_url — SQL есть в README."
         else -> "Сообщения ($code): ${body.take(180)}"
+    }
+
+    // --------------------------------------------------------------- друзья
+
+    /** Id всех, с кем текущий пользователь в друзьях (в любую сторону). */
+    suspend fun fetchFriendIds(userId: String): Set<String> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext emptySet()
+        val or = "(user_id.eq.$userId,friend_id.eq.$userId)"
+        val (code, body) = request(
+            "/rest/v1/friendships?or=${enc(or)}&select=user_id,friend_id&limit=1000",
+            "GET"
+        )
+        if (code !in 200..299) throw IOException(friendsErrorMessage(code, body))
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = HashSet<String>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val a = item.optString("user_id")
+            val b = item.optString("friend_id")
+            if (a == userId && b.isNotBlank()) result.add(b)
+            if (b == userId && a.isNotBlank()) result.add(a)
+        }
+        result
+    }
+
+    /** Есть ли уже связь дружбы между двумя пользователями. */
+    suspend fun isFriend(userId: String, peerId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (userId.isBlank() || peerId.isBlank() || userId == peerId) {
+                return@withContext false
+            }
+            val or = "(and(user_id.eq.$userId,friend_id.eq.$peerId)," +
+                "and(user_id.eq.$peerId,friend_id.eq.$userId))"
+            val (code, body) = request(
+                "/rest/v1/friendships?or=${enc(or)}&select=user_id&limit=1",
+                "GET"
+            )
+            if (code !in 200..299) throw IOException(friendsErrorMessage(code, body))
+            body.trim().let { it.startsWith("[") && it.length > 2 }
+        }
+
+    suspend fun addFriend(userId: String, friendId: String) = withContext(Dispatchers.IO) {
+        if (userId.isBlank() || friendId.isBlank()) return@withContext
+        val payload = JSONObject().apply {
+            put("user_id", userId)
+            put("friend_id", friendId)
+        }
+        val (code, body) = request(
+            "/rest/v1/friendships?on_conflict=user_id,friend_id",
+            "POST",
+            payload.toString(),
+            prefer = "resolution=ignore-duplicates,return=minimal"
+        )
+        if (code !in 200..299) throw IOException(friendsErrorMessage(code, body))
+    }
+
+    suspend fun removeFriend(userId: String, friendId: String) = withContext(Dispatchers.IO) {
+        if (userId.isBlank() || friendId.isBlank()) return@withContext
+        val or = "(and(user_id.eq.$userId,friend_id.eq.$friendId)," +
+            "and(user_id.eq.$friendId,friend_id.eq.$userId))"
+        val (code, body) = request(
+            "/rest/v1/friendships?or=${enc(or)}",
+            "DELETE",
+            prefer = "return=minimal"
+        )
+        if (code !in 200..299) throw IOException(friendsErrorMessage(code, body))
+    }
+
+    private fun friendsErrorMessage(code: Int, body: String): String = when {
+        code == 404 || body.contains("PGRST205") ->
+            "Таблица friendships не создана. Выполните SQL из README."
+        body.contains("user_id") && body.contains("uuid") ->
+            "friendships.user_id и friend_id должны быть text. Выполните SQL из README."
+        code == 401 || code == 403 ->
+            "Нет доступа к friendships: включите RLS-политики из README."
+        else -> "Друзья ($code): ${body.take(180)}"
     }
 
     // -------------------------------------------------------------- profiles
@@ -1258,7 +1343,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             recipientName = optString("recipient_name"),
             body = optString("body"),
             createdAt = createdAt,
-            date = prettyDateTime(createdAt)
+            date = prettyDateTime(createdAt),
+            mediaUrl = optString("media_url")
         )
     }
 

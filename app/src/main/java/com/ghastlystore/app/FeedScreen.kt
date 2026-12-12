@@ -174,12 +174,13 @@ fun PostCard(
     ) {
         if (showAuthor) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CookieAvatar(
-                    imageUrl = author?.avatarUrl ?: "",
+                UserAvatar(
+                    avatarUrl = author?.avatarUrl ?: "",
                     name = post.username,
                     size = 42.dp,
                     shape = author?.shape ?: AvatarShapeKind.COOKIE,
-                    spin = false
+                    spin = false,
+                    onClick = { state.openUserProfile(post.username, post.userId) }
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -190,7 +191,11 @@ fun PostCard(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .springClick {
+                                    state.openUserProfile(post.username, post.userId)
+                                }
                         )
                         if (isOwnerName(post.username)) {
                             Spacer(Modifier.width(2.dp))
@@ -405,12 +410,13 @@ fun RepostTile(
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CookieAvatar(
-                imageUrl = reposterAvatar,
+            UserAvatar(
+                avatarUrl = reposterAvatar,
                 name = reposterName,
                 size = 30.dp,
                 shape = reposterShape,
-                spin = false
+                spin = false,
+                onClick = { state.openUserProfile(reposterName) }
             )
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -421,7 +427,9 @@ fun RepostTile(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .springClick { state.openUserProfile(reposterName) }
                     )
                     if (isOwnerName(reposterName)) {
                         Spacer(Modifier.width(2.dp))
@@ -540,12 +548,13 @@ fun ReviewTile(
             .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CookieAvatar(
-                imageUrl = author?.avatarUrl ?: "",
+            UserAvatar(
+                avatarUrl = author?.avatarUrl ?: "",
                 name = review.author,
                 size = 34.dp,
                 shape = author?.shape ?: AvatarShapeKind.COOKIE,
-                spin = false
+                spin = false,
+                onClick = { state.openUserProfile(review.author) }
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -556,7 +565,9 @@ fun ReviewTile(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .springClick { state.openUserProfile(review.author) }
                     )
                     if (isOwnerName(review.author)) {
                         Spacer(Modifier.width(2.dp))
