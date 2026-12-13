@@ -270,17 +270,17 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                     FilterChip(
                         selected = tab == 0,
                         onClick = { tab = 0 },
-                        label = { Text("Посты · ${posts.size}") }
+                        label = { Text("Посты") }
                     )
                     FilterChip(
                         selected = tab == 1,
                         onClick = { tab = 1 },
-                        label = { Text("Репосты · ${reposts.size}") }
+                        label = { Text("Репосты") }
                     )
                     FilterChip(
                         selected = tab == 2,
                         onClick = { tab = 2 },
-                        label = { Text("Приложения · ${appsByAuthor.size}") }
+                        label = { Text("Приложения") }
                     )
                 }
             }

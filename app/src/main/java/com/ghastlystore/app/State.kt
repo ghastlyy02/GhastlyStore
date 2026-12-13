@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -701,6 +702,75 @@ class StoreState(
                 // Индикатор «Сжимаем и загружаем 100%» гаснет при любом исходе.
                 avatarUploading = false
                 avatarProgress = 0
+            }
+        }
+    }
+
+    /**
+     * Загружает уже кадрированную аватарку 512×512: сжимает в JPEG 90%
+     * в IO, кладёт в Storage под уникальным именем с таймстампом,
+     * пишет ссылку в `profiles.avatar_url` и сразу обновляет UI.
+     */
+    fun uploadAvatarBitmap(bitmap: Bitmap) {
+        if (avatarUploading) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Для облачных аватарок нужен Supabase")
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        val me = profile
+        if (me == null || me.id.isBlank()) {
+            toast("Сначала войдите в аккаунт")
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        avatarUploading = true
+        avatarProgress = 0
+        scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    ImageUtils.bitmapToJpeg(bitmap, quality = 90)
+                }
+                val updated = withTimeout(25_000L) {
+                    val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
+                    val uploaded = withContext(Dispatchers.IO) {
+                        supabase.uploadImageBytes(
+                            objectPath = objectPath,
+                            bytes = bytes,
+                            mime = "image/jpeg",
+                            upsert = true,
+                            attempts = 2,
+                            onProgress = { avatarProgress = it }
+                        )
+                    }
+                    // ?t= сбрасывает кэш картинки: аватарка меняется сразу.
+                    val fresh = me.copy(
+                        avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
+                    )
+                    withContext(Dispatchers.IO) {
+                        supabase.upsertProfile(fresh)
+                    }
+                    fresh
+                }
+                profile = updated
+                profilesById[updated.id] = updated
+                if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
+                LocalPrefs.saveProfile(context, updated)
+                toast("Аватарка обновлена")
+            } catch (t: Throwable) {
+                val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
+                    is kotlinx.coroutines.TimeoutCancellationException ->
+                        "превышено время ожидания (25 с). Проверьте интернет"
+                    else -> t.javaClass.simpleName
+                }
+                toast("Не удалось загрузить аватарку: $reason")
+            } finally {
+                avatarUploading = false
+                avatarProgress = 0
+                if (!bitmap.isRecycled) bitmap.recycle()
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -68,17 +69,17 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val profile = state.profile
     val shape = profile?.shape ?: AvatarShapeKind.COOKIE
 
+    // Выбранное фото сначала открывается в квадратном кроппере (как в Telegram),
+    // и только после «Готово» уходит в Storage.
+    var cropUri by remember { mutableStateOf<Uri?>(null) }
+
     val pickAvatar = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) {
             state.toast("Фото не выбрано")
         } else {
-            try {
-                state.uploadAvatar(uri)
-            } catch (t: Throwable) {
-                state.toast("Не удалось открыть фото: ${t.message ?: "неизвестная ошибка"}")
-            }
+            cropUri = uri
         }
     }
 
@@ -260,11 +261,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         item {
             ProfileTabs(
                 current = state.profileTab,
-                badges = mapOf(
-                    ProfileTab.POSTS to state.myPosts.size,
-                    ProfileTab.REPOSTS to state.myReposts.size,
-                    ProfileTab.APPS to state.myApps.size
-                ),
                 onSelect = { state.profileTab = it }
             )
         }
@@ -343,7 +339,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Опубликовано: ${state.myApps.size}",
+                            text = "Мои публикации",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -419,6 +415,19 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
         )
     }
+
+    // Квадратный кроппер открывается поверх профиля и закрывается сам после
+    // «Готово»; готовая картинка сразу уходит в облако и обновляет UI.
+    cropUri?.let { uri ->
+        AvatarCropperDialog(
+            uri = uri,
+            onCancel = { cropUri = null },
+            onConfirm = { bitmap ->
+                cropUri = null
+                state.uploadAvatarBitmap(bitmap)
+            }
+        )
+    }
 }
 
 /** Маленький восклицательный знак «есть новинки». */
@@ -445,7 +454,6 @@ fun NewBadgeDot(modifier: Modifier = Modifier, small: Boolean = false) {
 @Composable
 private fun ProfileTabs(
     current: ProfileTab,
-    badges: Map<ProfileTab, Int>,
     onSelect: (ProfileTab) -> Unit
 ) {
     Row(
@@ -458,7 +466,6 @@ private fun ProfileTabs(
     ) {
         ProfileTab.values().forEach { tab ->
             val selected = tab == current
-            val count = badges[tab] ?: 0
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -474,35 +481,17 @@ private fun ProfileTabs(
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (tab == ProfileTab.APPS) "Приложения" else tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
-                    if (count > 0) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1
-                        )
-                    }
-                }
+                Text(
+                    text = if (tab == ProfileTab.APPS) "Приложения" else tab.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1
+                )
             }
         }
     }

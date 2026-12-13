@@ -71,6 +71,47 @@ object ImageUtils {
         }
     }
 
+    /**
+     * Декодирует выбранное фото с учётом EXIF и уменьшает длинную сторону
+     * до [maxSize]. Нужно кропперу аватарки: он работает с готовым Bitmap.
+     */
+    fun decodeOriented(context: Context, uri: Uri?, maxSize: Int = 2048): Bitmap {
+        if (uri == null || uri.toString().isBlank()) {
+            throw IOException("Фото не выбрано")
+        }
+        val side = maxSize.coerceIn(128, 4096)
+        var sample = readSampleSize(context, uri, side)
+        var decoded: Bitmap? = null
+        var attempt = 0
+        while (decoded == null && attempt < 4) {
+            try {
+                decoded = decodeBitmap(context, uri, sample)
+            } catch (oom: OutOfMemoryError) {
+                sample *= 2
+                attempt++
+            }
+        }
+        val bitmap = decoded ?: throw IOException("Не удалось прочитать фото")
+        val oriented = applyExifRotation(context, uri, bitmap)
+        return scaleByLongSide(oriented, side)
+    }
+
+    /** Сжимает уже готовый Bitmap (результат кадрирования) в JPEG. */
+    fun bitmapToJpeg(bitmap: Bitmap, quality: Int = 90): ByteArray {
+        val safeQuality = quality.coerceIn(40, 100)
+        val output = ByteArrayOutputStream()
+        try {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, safeQuality, output)) {
+                throw IOException("Не удалось сжать фото")
+            }
+            val bytes = output.toByteArray()
+            if (bytes.isEmpty()) throw IOException("Фото получилось пустым")
+            return bytes
+        } finally {
+            closeQuietly(output)
+        }
+    }
+
     /** Размеры читаем отдельным проходом, чтобы не держать мегабайты в памяти. */
     private fun readSampleSize(context: Context, uri: Uri, maxSide: Int): Int {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

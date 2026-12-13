@@ -279,10 +279,27 @@ fun CookieAvatar(
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val path = avatarShapePath(this.size, shape, rotation)
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val minSide = this.size.minDimension
+            // Оболочка фигуры вращается целиком (вместе с обводкой создателя),
+            // а фото и буква внутри остаются ровными: поворот компенсируется.
+            val shellPath = avatarShapePath(this.size, shape, rotation)
+            clipPath(shellPath) {
+                if (hasPhoto) {
+                    // Страховка: даже если провайдер картинки отдаст странный
+                    // размер, рисуем градиент вместо падения на весь экран.
+                    try {
+                        rotate(degrees = -rotation, pivot = center) {
+                            drawCover(painter)
+                        }
+                    } catch (ignored: Throwable) {
+                        drawPath(shellPath, fillBrush)
+                    }
+                } else {
+                    drawPath(shellPath, fillBrush)
+                }
+            }
             if (showGhost) {
-                val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                val minSide = this.size.minDimension
                 val ringInset = minSide * 0.055f
                 val ringPath = avatarShapePath(this.size, shape, rotation, inset = ringInset)
                 val brush = Brush.sweepGradient(
@@ -317,20 +334,6 @@ fun CookieAvatar(
                         body = body.copy(alpha = alpha.coerceIn(0.6f, 1f)),
                         eyes = Color(0xFF0B1220).copy(alpha = 0.75f)
                     )
-                }
-            }
-            // Ровно обрезаем фото по фигуре — никакой внешней обводки вокруг.
-            clipPath(path) {
-                if (hasPhoto) {
-                    // Страховка: даже если провайдер картинки отдаст странный
-                    // размер, рисуем градиент вместо падения на весь экран.
-                    try {
-                        drawCover(painter)
-                    } catch (ignored: Throwable) {
-                        drawPath(path, fillBrush)
-                    }
-                } else {
-                    drawPath(path, fillBrush)
                 }
             }
         }
