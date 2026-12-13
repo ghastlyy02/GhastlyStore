@@ -1,5 +1,7 @@
 package com.ghastlystore.app
 
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -26,9 +29,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -46,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -161,6 +168,25 @@ private fun DrawScope.drawCover(painter: Painter) {
     }
 }
 
+/** То же «cover», но для уже декодированного локального битмапа. */
+private fun DrawScope.drawCoverBitmap(image: ImageBitmap) {
+    if (image.width <= 0 || image.height <= 0) return
+    val factor = maxOf(
+        size.width / image.width.toFloat(),
+        size.height / image.height.toFloat()
+    )
+    val drawWidth = image.width * factor
+    val drawHeight = image.height * factor
+    translate(
+        left = (size.width - drawWidth) / 2f,
+        top = (size.height - drawHeight) / 2f
+    ) {
+        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
+            drawImage(image)
+        }
+    }
+}
+
 /** Минималистичное привидение: круглая голова и волнистый низ. */
 private fun DrawScope.drawGhost(
     center: Offset,
@@ -270,14 +296,28 @@ fun CookieAvatar(
 
     // Картинку грузим всегда одной и той же веткой композиции: условный
     // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
-    val painter = rememberAsyncImagePainter(model = imageUrl.ifBlank { null })
+    // Локальный файл (file://) декодируем сами: так аватарка появляется сразу
+    // и не зависит ни от сети, ни от кэша Coil.
+    val localBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = imageUrl) {
+        value = if (imageUrl.startsWith("file:")) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = Uri.parse(imageUrl).path
+                    if (path.isNullOrBlank()) null
+                    else BitmapFactory.decodeFile(path)?.asImageBitmap()
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") }
+    val painter = rememberAsyncImagePainter(model = remoteUrl?.ifBlank { null })
     val painterState = painter.state
-    val failed = painterState is AsyncImagePainter.State.Error
-    // Рисуем фото, как только Coil сообщил об успешной загрузке. Раньше
-    // условие зависело от intrinsicSize, и картинка могла не появиться вовсе.
-    val hasPhoto = imageUrl.isNotBlank() && painterState is AsyncImagePainter.State.Success
+    val hasPhoto = localBitmap != null ||
+        (remoteUrl != null && remoteUrl.isNotBlank() && painterState is AsyncImagePainter.State.Success)
     // Пока фото грузится или ссылка битая — показываем букву, а не пустоту.
-    val showLetter = imageUrl.isBlank() || failed || !hasPhoto
+    val showLetter = !hasPhoto
 
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -299,7 +339,12 @@ fun CookieAvatar(
                         // размер, рисуем градиент вместо падения на весь экран.
                         try {
                             rotate(degrees = -rotationDeg, pivot = center) {
-                                drawCover(painter)
+                                val local = localBitmap
+                                if (local != null) {
+                                    drawCoverBitmap(local)
+                                } else {
+                                    drawCover(painter)
+                                }
                             }
                         } catch (ignored: Throwable) {
                             drawPath(shellPath, fillBrush)

@@ -14,6 +14,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -132,6 +133,7 @@ class StoreState(
     var profileSaving by mutableStateOf(false)
     var avatarUploading by mutableStateOf(false)
     var avatarProgress by mutableIntStateOf(0)
+    private var avatarRetryJob: Job? = null
     var profileTab by mutableStateOf(ProfileTab.POSTS)
     var myPosts by mutableStateOf<List<Post>>(emptyList())
     var myReposts by mutableStateOf<List<RepostItem>>(emptyList())
@@ -370,6 +372,8 @@ class StoreState(
         profile?.let { profilesById[it.id] = it }
         refreshBadgeNotice()
         if (!supabase.isConfigured) return
+        // Аватарка могла остаться локальной после сбоя сети — догружаем.
+        retryPendingAvatarUpload()
         scope.launch { loadMyProfile() }
         refreshCatalog()
         refreshNews()
@@ -536,6 +540,8 @@ class StoreState(
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
                 refreshBadgeNotice()
+                // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
+                retryPendingAvatarUpload()
             }
             repostKeys = supabase.fetchRepostKeys(userId)
             myReposts = supabase.fetchReposts(userId)
@@ -560,10 +566,16 @@ class StoreState(
             .filter { badges.contains(it) }
             .distinct()
             .take(3)
+        // Локальная копия аватарки (файл или последняя облачная ссылка)
+        // важнее серверной: серверный ответ может быть устаревшим и без
+        // аватарки, и не должен затирать только что выбранное фото.
+        val localAvatar = when {
+            local.avatarUrl.isBlank() -> null
+            local.avatarUrl.startsWith("file:") -> localAvatarUrl(local)
+            else -> local.avatarUrl
+        }
         return remote.copy(
-            // Если в базе когда-то оказался локальный путь (file://), он
-            // бесполезен: такого файла на этом телефоне может не быть.
-            avatarUrl = localAvatarUrl(local)
+            avatarUrl = localAvatar
                 ?: remote.avatarUrl.takeIf { it.isNotBlank() && !it.startsWith("file:") }
                 ?: "",
             rotateAvatarShape = local.rotateAvatarShape,
@@ -783,7 +795,7 @@ class StoreState(
                             bytes = bytes,
                             mime = "image/jpeg",
                             upsert = true,
-                            attempts = 2,
+                            attempts = 3,
                             onProgress = { avatarProgress = it }
                         )
                     }
@@ -810,11 +822,59 @@ class StoreState(
                     else -> t.javaClass.simpleName
                 }
                 // Локальная копия уже применена — аватарка не пропадёт.
-                toast("Аватарка сохранена на телефоне. Облако: $reason")
+                // Догрузим в облако автоматически, когда появится связь.
+                toast("Аватарка поставлена на телефоне. В облако уйдёт при подключении: $reason")
             } finally {
                 avatarUploading = false
                 avatarProgress = 0
                 if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+    }
+
+    /**
+     * Если аватарка осталась только на телефоне (облако не ответило),
+     * догружаем её в Storage при следующем запуске или заходе в профиль.
+     * Так «нет доступа к интернету» больше не оставляет аватарку локальной
+     * навсегда — она сама уедет в облако, когда связь появится.
+     */
+    private fun retryPendingAvatarUpload() {
+        val me = profile ?: return
+        if (!me.avatarUrl.startsWith("file:")) return
+        if (!supabase.isConfigured) return
+        if (avatarRetryJob?.isActive == true) return
+        val path = try {
+            Uri.parse(me.avatarUrl).path
+        } catch (t: Throwable) {
+            null
+        } ?: return
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0L) return
+        avatarRetryJob = scope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                val uploaded = withContext(Dispatchers.IO) {
+                    supabase.uploadImageBytes(
+                        objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg",
+                        bytes = bytes,
+                        mime = "image/jpeg",
+                        upsert = true,
+                        attempts = 3
+                    )
+                }
+                val fresh = me.copy(avatarUrl = "$uploaded?t=${System.currentTimeMillis()}")
+                val patched = withContext(Dispatchers.IO) {
+                    supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
+                }
+                if (!patched) {
+                    withContext(Dispatchers.IO) { supabase.upsertProfile(fresh) }
+                }
+                // Не перетираем аватарку, если человек успел выбрать другую.
+                if (profile?.avatarUrl == me.avatarUrl) {
+                    applyAvatar(fresh, successMessage = null)
+                }
+            } catch (ignored: Throwable) {
+                // Снова нет связи — попробуем при следующем запуске.
             }
         }
     }

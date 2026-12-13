@@ -1217,7 +1217,9 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 return block()
             } catch (t: Throwable) {
                 last = t
-                if (attempt < tries - 1) delay(500)
+                // Чуть большая пауза на каждой попытке: сразу после галереи
+                // DNS/сеть бывают ещё не готовы и дают «нет доступа к интернету».
+                if (attempt < tries - 1) delay(600L * (attempt + 1))
             }
         }
         throw IOException(storageErrorMessage(last), last)

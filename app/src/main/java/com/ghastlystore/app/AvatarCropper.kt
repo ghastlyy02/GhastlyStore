@@ -112,7 +112,15 @@ fun AvatarCropperDialog(
                         val size = canvasSize
                         if (size.width <= 0f || size.height <= 0f) return@TextButton
                         val cropped = cropAvatar(bitmap, size, zoom, offset)
-                        if (cropped != null) onConfirm(cropped)
+                        if (cropped != null) {
+                            onConfirm(cropped)
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Не удалось подготовить фото. Выберите другое",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 ) {
                     Text(
