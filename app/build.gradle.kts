@@ -85,7 +85,6 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil:2.7.0")
-    implementation("io.coil-kt:coil-network-okhttp:2.7.0")
 
     // Корутины для сетевых запросов на Dispatchers.IO (без тяжёлых SDK).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
