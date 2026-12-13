@@ -645,6 +645,17 @@ alter table public.apps add column if not exists moderation_status text not null
 update public.apps set moderation_status = 'approved'
 where moderation_status is null or moderation_status = '';
 
+-- Старые значения card_color могут быть другими — приводим к standard.
+update public.apps
+set card_color = 'standard'
+where card_color is null
+   or lower(trim(card_color)) not in ('standard', 'cream', 'green', 'blue');
+
+update public.apps
+set moderation_status = 'approved'
+where moderation_status is null
+   or lower(trim(moderation_status)) not in ('pending', 'approved', 'rejected');
+
 alter table public.apps drop constraint if exists apps_moderation_status_check;
 alter table public.apps add constraint apps_moderation_status_check
     check (moderation_status in ('pending', 'approved', 'rejected'));
