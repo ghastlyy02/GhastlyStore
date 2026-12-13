@@ -662,7 +662,12 @@ set author_id = coalesce(nullif(author_id, ''), nullif(developer_id, ''), '')
 where coalesce(author_id, '') = '';
 
 update public.apps
-set author_id = 'dev-c3a444c3-1fea-48b9-9a2f-9f132a82232f',
+set author_id = coalesce(
+        (select id from public.profiles where lower(username) = lower('!Ghastly') limit 1),
+        nullif(author_id, ''),
+        nullif(developer_id, ''),
+        ''
+    ),
     is_creator_app = true,
     moderation_status = 'approved',
     developer_id = 'owner',
@@ -736,9 +741,8 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.notifications to anon, authenticated;
 ```
 
-Если这个名字 ещё не создан, замените id профиля
-`dev-c3a444c3-1fea-48b9-9a2f-9f132a82232f` на свой — или просто оставьте
-обновление по `lower(username) = lower('!Ghastly')`, оно сработает по нику.
+Если аккаунт `!Ghastly` ещё не создан в `profiles`, сначала войдите в него
+в приложении: тогда скрипт привяжет приложения к правильному id автоматически.
 
 ## Storage
 
