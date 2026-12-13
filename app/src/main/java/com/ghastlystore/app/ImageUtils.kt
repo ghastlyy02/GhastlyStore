@@ -50,7 +50,7 @@ object ImageUtils {
                 attempt++
             }
         }
-        val bitmap = decoded ?: throw IOException("Фото слишком большое для обработки")
+        val bitmap = decoded ?: throw IOException("Не удалось прочитать фото")
 
         val oriented = applyExifRotation(context, uri, bitmap)
         val scaled = scaleByLongSide(oriented, side)

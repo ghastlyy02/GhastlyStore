@@ -32,8 +32,8 @@ android {
         applicationId = "com.ghastlystore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.8.0"
+        versionCode = 12
+        versionName = "0.9.0"
 
         buildConfigField("String", "SUPABASE_URL", "\"${secret("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${secret("SUPABASE_ANON_KEY")}\"")
@@ -84,6 +84,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil:2.7.0")
 
     // Корутины для сетевых запросов на Dispatchers.IO (без тяжёлых SDK).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

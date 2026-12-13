@@ -228,7 +228,7 @@ private fun AccountCard(state: StoreState) {
                 name = profile?.displayName ?: "?",
                 size = 52.dp,
                 shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                spin = false,
+                spin = profile?.rotateAvatarShape == true,
                 ghostFrame = state.ghostFrameEnabled
             )
             Spacer(Modifier.width(12.dp))

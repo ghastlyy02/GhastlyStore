@@ -113,7 +113,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             name = profile?.displayName ?: "?",
                             size = 128.dp,
                             shape = shape,
-                            spin = profile?.spinShape ?: true,
+                            spin = profile?.rotateAvatarShape == true,
                             ghostFrame = state.ghostFrameEnabled,
                             modifier = Modifier,
                             onClick = {
@@ -636,19 +636,19 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Вертящаяся форма",
+                        text = "Вращение формы аватарки",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Фигура плавно вращается по кругу",
+                        text = "Фигура плавно вращается, фото остаётся ровным",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = profile.spinShape,
-                    onCheckedChange = { state.toggleSpinShape(it) }
+                    checked = profile.rotateAvatarShape,
+                    onCheckedChange = { state.toggleAvatarRotation(it) }
                 )
             }
         }

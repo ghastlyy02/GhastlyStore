@@ -32,7 +32,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     val isConfigured: Boolean = base.startsWith("https://") && key.isNotBlank()
 
     private val profileColumns =
-        "id,username,bio,avatar_url,avatar_shape,spin_shape,ghost_frame," +
+        "id,username,bio,avatar_url,avatar_shape,rotate_avatar_shape,ghost_frame," +
             "banner,banner_color,badges,selected_badges"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
@@ -571,6 +571,96 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         else -> "Друзья ($code): ${body.take(180)}"
     }
 
+    // ------------------------------------------------------------- подписки
+
+    /** Кого читает пользователь (follower_id -> following_id). */
+    suspend fun fetchFollowingIds(userId: String): Set<String> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext emptySet()
+        val (code, body) = request(
+            "/rest/v1/follows?follower_id=eq.${enc(userId)}&select=following_id&limit=2000",
+            "GET"
+        )
+        if (code !in 200..299) throw IOException(followsErrorMessage(code, body))
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = HashSet<String>(array.length())
+        for (index in 0 until array.length()) {
+            val id = array.optJSONObject(index)?.optString("following_id").orEmpty()
+            if (id.isNotBlank()) result.add(id)
+        }
+        result
+    }
+
+    /** Кто читает пользователя. */
+    suspend fun fetchFollowerIds(userId: String): Set<String> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext emptySet()
+        val (code, body) = request(
+            "/rest/v1/follows?following_id=eq.${enc(userId)}&select=follower_id&limit=2000",
+            "GET"
+        )
+        if (code !in 200..299) throw IOException(followsErrorMessage(code, body))
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = HashSet<String>(array.length())
+        for (index in 0 until array.length()) {
+            val id = array.optJSONObject(index)?.optString("follower_id").orEmpty()
+            if (id.isNotBlank()) result.add(id)
+        }
+        result
+    }
+
+    /** Счётчики профиля + взаимность подписки. Друзья = взаимные подписки. */
+    suspend fun fetchSocialStats(meId: String, targetId: String): SocialStats =
+        withContext(Dispatchers.IO) {
+            if (targetId.isBlank()) return@withContext SocialStats()
+            val followers = fetchFollowerIds(targetId)
+            val following = fetchFollowingIds(targetId)
+            val myFollowing = when {
+                meId.isBlank() -> emptySet()
+                meId == targetId -> following
+                else -> fetchFollowingIds(meId)
+            }
+            val friends = followers.count { following.contains(it) }
+            SocialStats(
+                followers = followers.size,
+                following = following.size,
+                friends = friends,
+                iFollow = myFollowing.contains(targetId),
+                followsMe = followers.contains(meId)
+            )
+        }
+
+    suspend fun follow(meId: String, targetId: String) = withContext(Dispatchers.IO) {
+        if (meId.isBlank() || targetId.isBlank() || meId == targetId) return@withContext
+        val payload = JSONObject().apply {
+            put("follower_id", meId)
+            put("following_id", targetId)
+        }
+        val (code, body) = request(
+            "/rest/v1/follows?on_conflict=follower_id,following_id",
+            "POST",
+            payload.toString(),
+            prefer = "resolution=ignore-duplicates,return=minimal"
+        )
+        if (code !in 200..299) throw IOException(followsErrorMessage(code, body))
+    }
+
+    suspend fun unfollow(meId: String, targetId: String) = withContext(Dispatchers.IO) {
+        if (meId.isBlank() || targetId.isBlank()) return@withContext
+        val (code, body) = request(
+            "/rest/v1/follows?follower_id=eq.${enc(meId)}&following_id=eq.${enc(targetId)}",
+            "DELETE",
+            prefer = "return=minimal"
+        )
+        if (code !in 200..299) throw IOException(followsErrorMessage(code, body))
+    }
+
+    private fun followsErrorMessage(code: Int, body: String): String = when {
+        code == 404 || body.contains("PGRST205") ->
+            "Таблица follows не создана. Выполните SQL из README."
+        code == 401 || code == 403 ->
+            "Нет доступа к follows: включите RLS-политики из README."
+        else -> "Подписки ($code): ${body.take(180)}"
+    }
+
     // -------------------------------------------------------------- profiles
 
     private fun profileQuery(filter: String): Pair<Int, String> {
@@ -716,7 +806,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
             put("avatar_shape", profile.shape.id)
-            put("spin_shape", profile.spinShape)
+            put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
             put("banner", profile.banner.id)
             put("banner_color", profile.bannerColor)
@@ -737,7 +827,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 "banner_color",
                 "banner",
                 "ghost_frame",
-                "spin_shape",
+                "rotate_avatar_shape",
                 "avatar_shape"
             )
 
@@ -1354,7 +1444,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         bio = optString("bio"),
         avatarUrl = optString("avatar_url"),
         shape = AvatarShapeKind.from(optString("avatar_shape")),
-        spinShape = optBoolean("spin_shape", true),
+        rotateAvatarShape = optBoolean("rotate_avatar_shape", false),
         ghostFrame = optBoolean("ghost_frame", false),
         banner = BannerStyle.from(optString("banner")),
         bannerColor = optLong("banner_color", 0L),

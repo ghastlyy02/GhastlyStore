@@ -108,6 +108,8 @@ object ApkInstaller {
 
             if (target.length() == 0L) throw IOException("Пустой файл")
 
+            if (target.length() < 10 * 1024) throw IOException("Файл слишком маленький — это не APK")
+
             val header = ByteArray(2)
             target.inputStream().use { it.read(header) }
             if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {

@@ -3,6 +3,8 @@ package com.ghastlystore.app
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -202,7 +204,7 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
                 name = peer.displayName,
                 size = 42.dp,
                 shape = peer.shape,
-                spin = false,
+                spin = peer.rotateAvatarShape == true,
                 ghostFrame = peer.ghostFrame &&
                     peer.badges.contains(BadgeKind.CREATOR) &&
                     peer.isOwner,
@@ -300,7 +302,7 @@ private fun ChatMessageRow(
                     name = peer.displayName,
                     size = 28.dp,
                     shape = peer.shape,
-                    spin = false,
+                    spin = peer.rotateAvatarShape == true,
                     onClick = { state.openUserProfile(peer.username, peer.id) }
                 )
             } else {
@@ -621,8 +623,12 @@ private fun DialogRow(
         modifier = Modifier
             .fillMaxWidth()
             .springClick(onClick),
-        shape = SmallShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -633,7 +639,7 @@ private fun DialogRow(
                 name = dialog.peerName,
                 size = 46.dp,
                 shape = peer?.shape ?: AvatarShapeKind.COOKIE,
-                spin = false,
+                spin = peer?.rotateAvatarShape == true,
                 onClick = onOpenProfile
             )
             Spacer(Modifier.width(12.dp))

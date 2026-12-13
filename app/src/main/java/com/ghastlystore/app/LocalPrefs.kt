@@ -20,7 +20,7 @@ object LocalPrefs {
     private const val KEY_SELECTED_BADGES = "selected_badges"
     private const val KEY_BANNERS = "unlocked_banners"
     private const val KEY_BANNER_COLOR = "banner_color"
-    private const val KEY_SPIN = "spin_shape"
+    private const val KEY_SPIN = "rotate_avatar_shape"
     private const val KEY_GHOST = "ghost_frame"
     private const val KEY_SESSION = "session_user_id"
     private const val KEY_SEEN_BADGES = "seen_badges"
@@ -104,10 +104,10 @@ object LocalPrefs {
 
     // ---------- Аватарка ----------
 
-    fun spinShape(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SPIN, true)
+    fun rotateAvatarShape(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SPIN, false)
 
-    fun setSpinShape(context: Context, value: Boolean) {
+    fun setRotateAvatarShape(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_SPIN, value).apply()
     }
 
@@ -171,7 +171,7 @@ object LocalPrefs {
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
             put("avatar_shape", profile.shape.id)
-            put("spin_shape", profile.spinShape)
+            put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
             put("banner", profile.banner.id)
             put("banner_color", profile.bannerColor)
@@ -205,7 +205,7 @@ object LocalPrefs {
                 bio = json.optString("bio"),
                 avatarUrl = json.optString("avatar_url"),
                 shape = AvatarShapeKind.from(json.optString("avatar_shape")),
-                spinShape = json.optBoolean("spin_shape", true),
+                rotateAvatarShape = json.optBoolean("rotate_avatar_shape", false),
                 ghostFrame = json.optBoolean("ghost_frame", false),
                 banner = BannerStyle.from(json.optString("banner")),
                 bannerColor = json.optLong("banner_color", 0L),

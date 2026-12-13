@@ -36,10 +36,12 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import kotlin.math.PI
 import kotlin.math.abs
@@ -215,6 +217,9 @@ fun CookieAvatar(
     ghostFrame: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    // Эксклюзивная обводка создателя показывается автоматически везде,
+    // где встречается ник !Ghastly, без дополнительных флагов на экранах.
+    val showGhost = ghostFrame || isOwnerName(name)
     // Анимация создаётся всегда: раньше rememberInfiniteTransition вызывался
     // условно, и при включении тумблера вращение не запускалось.
     val maskTransition = rememberInfiniteTransition(label = "avatarMaskSpin")
@@ -237,7 +242,7 @@ fun CookieAvatar(
     )
     val rotation = maskAngle * spinFactor
 
-    val ghostShell = if (ghostFrame) {
+    val ghostShell = if (showGhost) {
         val transition = rememberInfiniteTransition(label = "ghostFrame")
         val shimmer by transition.animateFloat(
             initialValue = 0f,
@@ -275,7 +280,7 @@ fun CookieAvatar(
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val path = avatarShapePath(this.size, shape, rotation)
-            if (ghostFrame) {
+            if (showGhost) {
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val minSide = this.size.minDimension
                 val ringInset = minSide * 0.055f
@@ -333,10 +338,11 @@ fun CookieAvatar(
         }
         if (imageUrl.isBlank()) {
             Text(
-                text = name.trim().take(1).uppercase(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface
+                text = name.trim().take(1).uppercase().ifBlank { "?" },
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
         }
     }

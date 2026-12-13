@@ -12,8 +12,8 @@ enum class AppTab(val label: String, val shortLabel: String) {
     APPS("Приложения", "Прил."),
     GAMES("Игры", "Игры"),
     FEED("Лента", "Лента"),
-    CHATS("Чаты", "Чаты"),
     NEWS("Новости", "Новости"),
+    CHATS("Чаты", "Чаты"),
     PROFILE("Профиль", "Профиль")
 }
 
@@ -217,7 +217,7 @@ data class Profile(
     val bio: String,
     val avatarUrl: String,
     val shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
-    val spinShape: Boolean = true,
+    val rotateAvatarShape: Boolean = false,
     val ghostFrame: Boolean = false,
     val banner: BannerStyle = BannerStyle.PLAIN,
     val bannerColor: Long = 0L,
@@ -229,6 +229,17 @@ data class Profile(
     val isOwner: Boolean get() = isOwnerName(username)
     val visibleBadges: List<BadgeKind>
         get() = selectedBadges.filter { badges.contains(it) }.distinct().take(3)
+}
+
+/** Счётчики и состояние подписки для мини-карточки и профиля. */
+data class SocialStats(
+    val followers: Int = 0,
+    val following: Int = 0,
+    val friends: Int = 0,
+    val iFollow: Boolean = false,
+    val followsMe: Boolean = false
+) {
+    val mutual: Boolean get() = iFollow && followsMe
 }
 
 /** Режим экрана входа. */

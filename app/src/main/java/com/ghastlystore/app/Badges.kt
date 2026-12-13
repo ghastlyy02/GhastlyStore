@@ -419,6 +419,7 @@ fun BannerBox(
                 }
             }
         }
+        MaterialYouMotif(modifier = Modifier.fillMaxSize())
         content()
     }
 }

@@ -1,6 +1,8 @@
 package com.ghastlystore.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -169,7 +171,12 @@ fun PostCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                shape = CardShape
+            )
             .padding(14.dp)
     ) {
         if (showAuthor) {
@@ -179,7 +186,7 @@ fun PostCard(
                     name = post.username,
                     size = 42.dp,
                     shape = author?.shape ?: AvatarShapeKind.COOKIE,
-                    spin = false,
+                    spin = author?.rotateAvatarShape == true,
                     onClick = { state.openUserProfile(post.username, post.userId) }
                 )
                 Spacer(Modifier.width(10.dp))
@@ -415,7 +422,7 @@ fun RepostTile(
                 name = reposterName,
                 size = 30.dp,
                 shape = reposterShape,
-                spin = false,
+                spin = state.profileForName(reposterName)?.rotateAvatarShape == true,
                 onClick = { state.openUserProfile(reposterName) }
             )
             Spacer(Modifier.width(8.dp))
@@ -553,7 +560,7 @@ fun ReviewTile(
                 name = review.author,
                 size = 34.dp,
                 shape = author?.shape ?: AvatarShapeKind.COOKIE,
-                spin = false,
+                spin = author?.rotateAvatarShape == true,
                 onClick = { state.openUserProfile(review.author) }
             )
             Spacer(Modifier.width(10.dp))

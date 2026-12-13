@@ -169,7 +169,14 @@ class StoreState(
     var postSaving by mutableStateOf(false)
     var postProgress by mutableIntStateOf(0)
     var authorTarget by mutableStateOf<String?>(null)
+    var publicProfileTarget by mutableStateOf<Profile?>(null)
     var repostTarget by mutableStateOf<RepostTarget?>(null)
+
+    // Социальные счётчики
+    var mySocialStats by mutableStateOf(SocialStats())
+    var socialStats by mutableStateOf(SocialStats())
+    var socialStatsId by mutableStateOf("")
+    var socialBusy by mutableStateOf(false)
 
     // Скачивание
     var pendingDownload by mutableStateOf<StoreApp?>(null)
@@ -188,7 +195,7 @@ class StoreState(
         get() = profile?.id?.takeIf { it.isNotBlank() } ?: sessionId ?: deviceId
 
     val isOwner: Boolean get() = profile?.isOwner == true
-    val canPostNews: Boolean get() = devMode || isOwner
+    val canPostNews: Boolean get() = isOwner
     val canPublishApps: Boolean get() = devMode
     val ghostFrameEnabled: Boolean
         get() = profile?.ghostFrame == true &&
@@ -307,6 +314,7 @@ class StoreState(
         refreshFeed()
         refreshDialogs()
         refreshFriends()
+        refreshMySocial()
     }
 
     fun logout() {
@@ -324,6 +332,12 @@ class StoreState(
         news.clear()
         feed.clear()
         detailApp = null
+        showOwnerBadge = false
+        authorTarget = null
+        publicProfileTarget = null
+        repostTarget = null
+        socialStats = SocialStats()
+        mySocialStats = SocialStats()
         appSettingsOpen = false
         profileSettingsOpen = false
         authMode = AuthMode.LOGIN
@@ -350,6 +364,7 @@ class StoreState(
         refreshFeed()
         refreshDialogs()
         refreshFriends()
+        refreshMySocial()
     }
 
     // ------------------------------------------------------------- загрузка
@@ -445,7 +460,7 @@ class StoreState(
     }
 
     private suspend fun refreshOwnerProfile() {
-        if (profilesById.values.any { it.username == OWNER_USERNAME }) return
+        if (profilesById.values.any { it.username.equals(OWNER_USERNAME, ignoreCase = true) }) return
         try {
             val owner = supabase.fetchProfileByUsername(OWNER_USERNAME)
             if (owner != null) {
@@ -523,14 +538,18 @@ class StoreState(
     private fun mergeLocalExtras(remote: Profile): Profile {
         val local = profile ?: remote
         val badges = (remote.badges + local.badges + LocalPrefs.unlockedBadges(context))
-            .filter { it != BadgeKind.CREATOR || remote.username == OWNER_USERNAME || local.username == OWNER_USERNAME }
+            .filter {
+                it != BadgeKind.CREATOR ||
+                    remote.username.equals(OWNER_USERNAME, ignoreCase = true) ||
+                    local.username.equals(OWNER_USERNAME, ignoreCase = true)
+            }
             .toSet()
         val selected = (if (remote.selectedBadges.isNotEmpty()) remote.selectedBadges else local.selectedBadges)
             .filter { badges.contains(it) }
             .distinct()
             .take(3)
         return remote.copy(
-            spinShape = local.spinShape,
+            rotateAvatarShape = local.rotateAvatarShape,
             ghostFrame = local.ghostFrame,
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
             bannerColor = if (local.bannerColor != 0L) local.bannerColor else remote.bannerColor,
@@ -597,7 +616,7 @@ class StoreState(
                 val merged = saved.copy(
                     badges = updated.badges,
                     selectedBadges = updated.selectedBadges,
-                    spinShape = updated.spinShape,
+                    rotateAvatarShape = updated.rotateAvatarShape,
                     ghostFrame = updated.ghostFrame,
                     banner = updated.banner,
                     bannerColor = updated.bannerColor
@@ -643,7 +662,7 @@ class StoreState(
                 val updated = withTimeout(25_000L) {
                     // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
                     val bytes = withContext(Dispatchers.IO) {
-                        ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 82)
+                        ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 80)
                     }
                     val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
                     val uploaded = withContext(Dispatchers.IO) {
@@ -667,6 +686,7 @@ class StoreState(
                 }
                 profile = updated
                 profilesById[updated.id] = updated
+                if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
                 LocalPrefs.saveProfile(context, updated)
                 toast("Аватарка обновлена")
             } catch (t: Throwable) {
@@ -692,9 +712,9 @@ class StoreState(
         toast("Тема «${value.label}» включена")
     }
 
-    fun toggleSpinShape(value: Boolean) {
+    fun toggleAvatarRotation(value: Boolean) {
         val current = profile ?: return
-        persistProfile(current.copy(spinShape = value))
+        persistProfile(current.copy(rotateAvatarShape = value))
     }
 
     fun setBanner(style: BannerStyle) {
@@ -814,7 +834,11 @@ class StoreState(
         if (code.isBlank()) return "Введите промокод"
         val current = profile ?: return "Сначала войдите в аккаунт"
 
-        val badge = BadgeKind.values().firstOrNull { it.promoCode.equals(code, ignoreCase = true) }
+        // GHASTLY26 — короткий универсальный код-приветствие: открывает бейдж G.
+        val promo = if (code == "GHASTLY26") BadgeKind.G.promoCode else code
+        val badge = BadgeKind.values().firstOrNull {
+            it.promoCode.equals(promo, ignoreCase = true)
+        }
         if (badge != null) {
             if (badge == BadgeKind.CREATOR) {
                 if (!current.isOwner) {
@@ -1566,6 +1590,75 @@ class StoreState(
             profilesById[id]?.let { authorProfiles[it.username] = it }
         }
         authorTarget = clean
+        socialStatsId = ""
+    }
+
+    fun closeMiniProfile() {
+        authorTarget = null
+    }
+
+    fun openFullProfile(peer: Profile) {
+        authorTarget = null
+        publicProfileTarget = peer
+        profilesById[peer.id] = peer
+        if (peer.username.isNotBlank()) authorProfiles[peer.username] = peer
+        loadSocial(peer.id)
+    }
+
+    fun closePublicProfile() {
+        publicProfileTarget = null
+    }
+
+    // -------------------------------------------------------------- подписки
+
+    fun refreshMySocial() {
+        if (!supabase.isConfigured || userId.isBlank()) return
+        scope.launch {
+            try {
+                mySocialStats = supabase.fetchSocialStats(userId, userId)
+            } catch (e: Exception) {
+                // таблица follows может быть ещё не создана
+            }
+        }
+    }
+
+    /** Загружает счётчики и состояние подписки для мини-карточки/профиля. */
+    fun loadSocial(peerId: String) {
+        if (peerId.isBlank() || !supabase.isConfigured) return
+        socialStatsId = peerId
+        scope.launch {
+            try {
+                socialStats = supabase.fetchSocialStats(userId, peerId)
+            } catch (e: Exception) {
+                socialStats = SocialStats()
+            }
+        }
+    }
+
+    /** Подписка/отписка. Взаимная подписка автоматически делает друзьями. */
+    fun toggleFollow(peer: Profile) {
+        if (peer.id.isBlank() || peer.id == userId || socialBusy) return
+        val wasFollowing = socialStats.iFollow
+        socialBusy = true
+        scope.launch {
+            try {
+                if (wasFollowing) {
+                    supabase.unfollow(userId, peer.id)
+                } else {
+                    supabase.follow(userId, peer.id)
+                }
+                socialStats = supabase.fetchSocialStats(userId, peer.id)
+                mySocialStats = supabase.fetchSocialStats(userId, userId)
+                toast(
+                    if (wasFollowing) "Вы отписались от ${peer.displayName}"
+                    else "Вы подписались на ${peer.displayName}"
+                )
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось изменить подписку")
+            } finally {
+                socialBusy = false
+            }
+        }
     }
 
     // ------------------------------------------------------------ каталог

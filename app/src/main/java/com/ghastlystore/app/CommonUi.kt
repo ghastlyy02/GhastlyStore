@@ -69,6 +69,49 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
 
+/** Нажатие с мягкой пружиной для премиальных карточек. */
+fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.75f,
+            stiffness = 400f
+        ),
+        label = "pressableMaterialScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
+
+/**
+ * Пружинное нажатие премиальных карточек Material You:
+ * spring(dampingRatio = 0.75f, stiffness = 400f), без волн и лишнего шума.
+ */
+fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.75f,
+            stiffness = 400f
+        ),
+        label = "pressableMaterialScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
+
 @Composable
 fun Stars(
     rating: Float,
@@ -244,37 +287,45 @@ fun EmptyHint(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 56.dp, start = 24.dp, end = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
+    Box(modifier = modifier.fillMaxWidth()) {
+        MaterialYouMotif(
             modifier = Modifier
-                .size(76.dp)
-                .background(softGradient(), RoundedCornerShape(28.dp)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .height(180.dp)
+                .align(Alignment.TopCenter)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 56.dp, start = 24.dp, end = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(34.dp)
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .background(softGradient(), RoundedCornerShape(28.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
     }
 }

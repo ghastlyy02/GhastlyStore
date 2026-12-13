@@ -1086,19 +1086,18 @@ fun OwnerBadgeDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** Профиль другого человека: посты и репосты во вкладках-секциях. */
+
+/** Компактная мини-карточка пользователя: аватар, счётчики и подписка/дружба. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthorProfileSheet(state: StoreState, username: String) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var profile by remember(username) { mutableStateOf<Profile?>(null) }
-    var posts by remember(username) { mutableStateOf<List<Post>>(emptyList()) }
-    var reposts by remember(username) { mutableStateOf<List<RepostItem>>(emptyList()) }
-    var appsByAuthor by remember(username) { mutableStateOf<List<StoreApp>>(emptyList()) }
     var loading by remember(username) { mutableStateOf(state.supabase.isConfigured) }
 
     LaunchedEffect(username) {
-        state.refreshFriends()
+        // Локальный кэш показываем сразу, чтобы шторка не мигала.
+        state.profileForName(username)?.let { profile = it }
         if (!state.supabase.isConfigured) {
             loading = false
             return@LaunchedEffect
@@ -1106,272 +1105,191 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
         loading = true
         try {
             val remote = state.supabase.fetchProfileByUsername(username)
-            profile = remote
             if (remote != null) {
-                posts = state.supabase.fetchPostsByUser(remote.id)
-                reposts = state.supabase.fetchReposts(remote.id)
-                appsByAuthor = state.supabase.fetchAppsByDeveloper(remote.id)
+                profile = remote
+                state.loadSocial(remote.id)
             }
         } catch (e: Exception) {
-            // остаётся заглушка
+            // Остаётся локальная заглушка, ошибку не показываем.
         } finally {
             loading = false
         }
     }
+
+    val peer = profile
+    val stats = if (peer != null && state.socialStatsId == peer.id) {
+        state.socialStats
+    } else {
+        SocialStats()
+    }
+    val isMe = peer != null && (
+        peer.id == state.userId ||
+            peer.username.equals(state.profile?.username, ignoreCase = true)
+        )
 
     ModalBottomSheet(
         onDismissRequest = { state.authorTarget = null },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .navigationBarsPadding()
+                .padding(start = 22.dp, end = 22.dp, bottom = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    UserAvatar(
-                        avatarUrl = profile?.avatarUrl ?: "",
-                        name = profile?.displayName ?: username,
-                        size = 84.dp,
-                        shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                        spin = profile?.spinShape ?: true,
-                        ghostFrame = profile?.ghostFrame == true &&
-                            profile?.badges?.contains(BadgeKind.CREATOR) == true &&
-                            isOwnerName(profile?.username ?: username)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = profile?.displayName ?: username,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (isOwnerName(profile?.username ?: username)) {
-                                Spacer(Modifier.width(4.dp))
-                                VerifiedBadge(
-                                    size = 18.dp,
-                                    onClick = { state.showOwnerBadge = true }
-                                )
-                            }
-                        }
-                        val badges = profile?.visibleBadges ?: emptyList()
-                        if (badges.isNotEmpty()) {
-                            Spacer(Modifier.height(5.dp))
-                            BadgesRow(
-                                badges = badges,
-                                size = 21.dp,
-                                onBadgeClick = { state.openBadge(it) }
-                            )
-                        }
-                        Text(
-                            text = profile?.bio?.takeIf { it.isNotBlank() } ?: "Без описания",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+            UserAvatar(
+                avatarUrl = peer?.avatarUrl ?: "",
+                name = peer?.displayName ?: username,
+                size = 76.dp,
+                shape = peer?.shape ?: AvatarShapeKind.COOKIE,
+                spin = peer?.rotateAvatarShape == true,
+                ghostFrame = peer?.badges?.contains(BadgeKind.CREATOR) == true &&
+                    isOwnerName(peer?.username ?: username)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = peer?.displayName ?: username,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isOwnerName(peer?.username ?: username)) {
+                    Spacer(Modifier.width(4.dp))
+                    VerifiedBadge(size = 19.dp, onClick = { state.showOwnerBadge = true })
                 }
-                val isMe = (profile?.id ?: "") == state.userId ||
-                    (profile?.username ?: username).equals(state.profile?.username, ignoreCase = true)
-                if (!isMe) {
-                    Spacer(Modifier.height(12.dp))
-                    val peerProfile = profile
-                    val peerId = peerProfile?.id.orEmpty()
-                    val friend = state.isFriend(peerId)
-                    val busy = peerId.isNotBlank() && state.friendBusyId == peerId
-                    val write = {
-                        state.openChatByName(peerProfile?.username ?: username)
+            }
+            val badges = peer?.visibleBadges ?: emptyList()
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                BadgesRow(
+                    badges = badges,
+                    size = 21.dp,
+                    onBadgeClick = { state.openBadge(it) }
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = peer?.bio?.takeIf { it.isNotBlank() } ?: "Без описания",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (loading) {
+                Spacer(Modifier.height(10.dp))
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SocialCounter("Друзья", stats.friends, Modifier.weight(1f))
+                SocialCounter("Подписчики", stats.followers, Modifier.weight(1f))
+                SocialCounter("Подписки", stats.following, Modifier.weight(1f))
+            }
+
+            if (!isMe && peer != null) {
+                Spacer(Modifier.height(16.dp))
+                if (state.socialBusy) {
+                    OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = CircleShape
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
-                    if (busy) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        }
-                    } else if (peerProfile != null && friend) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = write,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Chat,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Написать",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { state.removeFriend(peerProfile) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Удалить",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else if (peerProfile != null) {
+                } else if (stats.mutual) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
-                            onClick = { state.addFriend(peerProfile) },
+                            onClick = { state.openChatByName(peer.username) },
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .height(46.dp),
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                text = "Добавить в друзья",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Написать", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                    } else {
-                        Button(
-                            onClick = write,
+                        OutlinedButton(
+                            onClick = { state.toggleFollow(peer) },
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .height(46.dp),
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Chat,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Написать", fontWeight = FontWeight.SemiBold)
+                            Text("В друзьях", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
-                }
-            }
-
-            item {
-                HorizontalDivider()
-                Spacer(Modifier.height(4.dp))
-                SectionTitle("Игры и приложения · ${appsByAuthor.size}")
-            }
-
-            if (!loading && appsByAuthor.isEmpty()) {
-                item {
-                    Text(
-                        text = "Пользователь пока не публиковал приложения.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                items(appsByAuthor, key = { it.id }) { app ->
-                    StoreRow(state = state, app = app)
-                }
-            }
-
-            item {
-                HorizontalDivider()
-                Spacer(Modifier.height(4.dp))
-                SectionTitle("Посты · ${posts.size}") {
-                    if (loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else if (stats.iFollow) {
+                    OutlinedButton(
+                        onClick = { state.toggleFollow(peer) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = CircleShape
+                    ) {
+                        Text("Вы подписаны", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Button(
+                        onClick = { state.toggleFollow(peer) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = CircleShape
+                    ) {
+                        Text("Подписаться", fontWeight = FontWeight.SemiBold)
                     }
                 }
-            }
-
-            if (!loading && posts.isEmpty()) {
-                item {
-                    Text(
-                        text = "Пользователь пока не публиковал посты.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                items(posts, key = { it.id }) { post ->
-                    PostCard(state = state, post = post, showAuthor = false)
-                }
-            }
-
-            item {
-                Spacer(Modifier.height(4.dp))
-                SectionTitle("Репосты · ${reposts.size}")
-            }
-
-            if (!loading && reposts.isEmpty()) {
-                item {
-                    Text(
-                        text = "Пользователь пока ничего не репостил.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                items(reposts, key = { it.repostId }) { repost ->
-                    RepostTile(
-                        state = state,
-                        repost = repost,
-                        reposterName = profile?.displayName ?: username,
-                        reposterAvatar = profile?.avatarUrl ?: "",
-                        reposterShape = profile?.shape ?: AvatarShapeKind.COOKIE
-                    )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { state.openFullProfile(peer) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = CircleShape
+                ) {
+                    Text("Перейти в профиль", fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SocialCounter(label: String, count: Int, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

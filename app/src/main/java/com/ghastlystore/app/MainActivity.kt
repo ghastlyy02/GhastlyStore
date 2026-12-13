@@ -202,7 +202,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                     if (state.detailApp == null && !overlayOpen) AppBottomBar(state)
                 },
                 floatingActionButton = {
-                    if (state.detailApp == null && !overlayOpen) AppFab(state)
+                    if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) AppFab(state)
                 }
             ) { innerPadding ->
                 AnimatedContent(
@@ -238,6 +238,11 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             // Личные диалоги поверх вкладок.
             if (state.dialogTarget != null) {
                 ChatScreen(state = state)
+            }
+
+            // Полноценный экран чужого профиля поверх вкладок (без FAB «+ Пост»).
+            state.publicProfileTarget?.let { target ->
+                PublicProfileScreen(state = state, profile = target)
             }
         }
 
@@ -425,7 +430,7 @@ private fun AppHeader(state: StoreState) {
             name = state.profile?.displayName ?: "G",
             size = 42.dp,
             shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
-            spin = state.profile?.spinShape ?: true,
+            spin = state.profile?.rotateAvatarShape == true,
             ghostFrame = state.ghostFrameEnabled,
             modifier = Modifier.pointerInput(Unit) {
                 detectTapGestures(onLongPress = { state.showPin = true })
@@ -577,20 +582,26 @@ private fun BottomTab(
     )
     val background by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            MaterialTheme.colorScheme.secondaryContainer
         } else {
             Color.Transparent
         },
-        animationSpec = tween(240),
+        animationSpec = spring(
+            dampingRatio = 0.75f,
+            stiffness = 400f
+        ),
         label = "bottomTabBg"
     )
     val foreground by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onSecondaryContainer
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(240),
+        animationSpec = spring(
+            dampingRatio = 0.75f,
+            stiffness = 400f
+        ),
         label = "bottomTabFg"
     )
 

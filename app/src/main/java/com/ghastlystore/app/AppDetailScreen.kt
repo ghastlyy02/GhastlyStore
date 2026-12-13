@@ -552,7 +552,7 @@ private fun ReviewRow(state: StoreState, review: Review) {
             name = review.author,
             size = 36.dp,
             shape = author?.shape ?: AvatarShapeKind.COOKIE,
-            spin = false,
+            spin = author?.rotateAvatarShape == true,
             onClick = { state.openUserProfile(review.author) }
         )
         Spacer(Modifier.width(10.dp))
