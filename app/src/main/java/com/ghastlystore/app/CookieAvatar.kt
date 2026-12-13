@@ -293,13 +293,11 @@ fun CookieAvatar(
                     1.0f to GhostBlue,
                     center = center
                 )
-                rotate(ghostShell.first, pivot = center) {
-                    drawPath(
-                        path = ringPath,
-                        brush = brush,
-                        style = Stroke(width = minSide * 0.045f)
-                    )
-                }
+                drawPath(
+                    path = ringPath,
+                    brush = brush,
+                    style = Stroke(width = minSide * 0.045f)
+                )
                 // 3 парящих привидения по краям контура.
                 val ghostRadius = minSide * 0.085f
                 val orbit = minSide * 0.42f

@@ -2,6 +2,7 @@ package com.ghastlystore.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -105,7 +106,13 @@ fun GhastlyStoreApp() {
     LaunchedEffect(Unit) { state.bootstrap() }
 
     // Тема выбирается в настройках приложения и применяется сразу ко всему приложению.
-    GhastlyTheme(theme = state.theme) {
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val darkTheme = when (state.uiMode) {
+        UiMode.LIGHT -> false
+        UiMode.DARK -> true
+        UiMode.SYSTEM -> systemDark
+    }
+    GhastlyTheme(theme = state.theme, darkTheme = darkTheme) {
         AppRoot(state = state, snackbar = snackbar)
     }
 }
@@ -132,6 +139,40 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
 @Composable
 private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
+
+    val backConsumes = state.publicProfileTarget != null ||
+        state.authorTarget != null ||
+        state.detailApp != null ||
+        state.dialogTarget != null ||
+        state.zoomedBadge != null ||
+        state.showPin ||
+        state.showPublishApp ||
+        state.showPublishNews ||
+        state.postComposerOpen ||
+        state.repostTarget != null ||
+        state.appSettingsOpen ||
+        state.profileSettingsOpen ||
+        state.showOwnerBadge ||
+        state.tab != AppTab.APPS
+
+    BackHandler(enabled = backConsumes) {
+        when {
+            state.zoomedBadge != null -> state.closeBadge()
+            state.showPin -> state.showPin = false
+            state.showPublishApp -> state.showPublishApp = false
+            state.showPublishNews -> state.showPublishNews = false
+            state.postComposerOpen -> state.postComposerOpen = false
+            state.repostTarget != null -> state.repostTarget = null
+            state.appSettingsOpen -> state.appSettingsOpen = false
+            state.profileSettingsOpen -> state.profileSettingsOpen = false
+            state.showOwnerBadge -> state.showOwnerBadge = false
+            state.publicProfileTarget != null -> state.closePublicProfile()
+            state.authorTarget != null -> state.authorTarget = null
+            state.dialogTarget != null -> state.closeChat()
+            state.detailApp != null -> state.closeDetail()
+            else -> state.tab = AppTab.APPS
+        }
+    }
 
     var pendingInstall by remember { mutableStateOf<File?>(null) }
 
@@ -483,7 +524,10 @@ private fun AppHeader(state: StoreState) {
             SquareIconButton(
                 icon = Icons.Rounded.Settings,
                 contentDescription = "Настройки приложения",
-                onClick = { state.appSettingsOpen = true }
+                onClick = {
+                    state.appSettingsOpen = true
+                    state.markBadgesSeen()
+                }
             )
             if (state.hasNewBadges) {
                 NewBadgeDot(

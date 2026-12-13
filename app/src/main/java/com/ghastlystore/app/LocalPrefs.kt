@@ -15,6 +15,7 @@ object LocalPrefs {
     private const val KEY_DEVICE = "device_id"
     private const val KEY_PROFILE = "profile_json"
     private const val KEY_THEME = "ui_theme"
+    private const val KEY_UI_MODE = "ui_mode"
     private const val KEY_DEV = "dev_unlocked"
     private const val KEY_BADGES = "unlocked_badges"
     private const val KEY_SELECTED_BADGES = "selected_badges"
@@ -45,6 +46,13 @@ object LocalPrefs {
 
     fun setTheme(context: Context, theme: UiTheme) {
         prefs(context).edit().putString(KEY_THEME, theme.id).apply()
+    }
+
+    fun uiMode(context: Context): UiMode =
+        UiMode.from(prefs(context).getString(KEY_UI_MODE, UiMode.SYSTEM.id) ?: UiMode.SYSTEM.id)
+
+    fun setUiMode(context: Context, mode: UiMode) {
+        prefs(context).edit().putString(KEY_UI_MODE, mode.id).apply()
     }
 
     // ---------- Dev-режим ----------

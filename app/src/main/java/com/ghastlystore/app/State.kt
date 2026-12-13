@@ -97,6 +97,7 @@ class StoreState(
 
     // Тема
     var theme by mutableStateOf(LocalPrefs.theme(context))
+    var uiMode by mutableStateOf(LocalPrefs.uiMode(context))
 
     // Аккаунт и сессия
     var sessionId by mutableStateOf<String?>(LocalPrefs.sessionId(context))
@@ -710,6 +711,12 @@ class StoreState(
         theme = value
         LocalPrefs.setTheme(context, value)
         toast("Тема «${value.label}» включена")
+    }
+
+    fun selectUiMode(value: UiMode) {
+        uiMode = value
+        LocalPrefs.setUiMode(context, value)
+        toast("Тема: ${value.label.lowercase()}")
     }
 
     fun toggleAvatarRotation(value: Boolean) {

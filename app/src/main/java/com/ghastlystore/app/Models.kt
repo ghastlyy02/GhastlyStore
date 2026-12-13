@@ -210,6 +210,18 @@ data class Post(
             mediaUrl.matches(Regex(".*\\.(mp4|webm|mov|mkv|m4v)(\\?.*)?", RegexOption.IGNORE_CASE))
 }
 
+/** Светлая / тёмная тема или как в системе. */
+enum class UiMode(val label: String, val id: String) {
+    SYSTEM("Системная", "system"),
+    LIGHT("Светлая", "light"),
+    DARK("Тёмная", "dark");
+
+    companion object {
+        fun from(raw: String): UiMode =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: SYSTEM
+    }
+}
+
 /** Профиль (таблица profiles, id = уникальный device id). */
 data class Profile(
     val id: String,

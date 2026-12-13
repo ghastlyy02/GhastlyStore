@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -97,6 +98,19 @@ fun AppSettingsSheet(state: StoreState) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UiMode.values().forEach { mode ->
+                    FilterChip(
+                        selected = state.uiMode == mode,
+                        onClick = { state.selectUiMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             UiTheme.values().forEach { theme ->
                 ThemeCard(
                     theme = theme,

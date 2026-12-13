@@ -55,14 +55,21 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             .fillMaxSize()
             .padding(contentPadding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             OutlinedTextField(
                 value = state.search,
                 onValueChange = { state.search = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Поиск в ${kind.label.lowercase(Locale.getDefault())}ах") },
+                placeholder = {
+                    Text(
+                        when (kind) {
+                            StoreKind.APP -> "Поиск в приложениях"
+                            StoreKind.GAME -> "Поиск в играх"
+                        }
+                    )
+                },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp)
@@ -101,7 +108,7 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
                 )
             }
             item(key = official.id) {
@@ -115,7 +122,7 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                     )
                 }
             }
@@ -159,7 +166,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                 shape = RoundedCornerShape(24.dp)
             )
             .springClick { state.openDetail(app) }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
         StoreAppIcon(app = app, size = 56.dp)
