@@ -89,29 +89,6 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
 
-/**
- * Пружинное нажатие премиальных карточек Material You:
- * spring(dampingRatio = 0.75f, stiffness = 400f), без волн и лишнего шума.
- */
-fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.75f,
-            stiffness = 400f
-        ),
-        label = "pressableMaterialScale"
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-}
-
 @Composable
 fun Stars(
     rating: Float,
