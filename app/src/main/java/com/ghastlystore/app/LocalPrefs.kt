@@ -25,9 +25,21 @@ object LocalPrefs {
     private const val KEY_GHOST = "ghost_frame"
     private const val KEY_SESSION = "session_user_id"
     private const val KEY_SEEN_BADGES = "seen_badges"
+    private const val KEY_AVATAR_SYNCED = "avatar_synced"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /**
+     * Локальный путь аватарки, который уже улетел в облако.
+     * Нужен, чтобы не загружать один и тот же файл при каждом запуске.
+     */
+    fun avatarSynced(context: Context): String =
+        prefs(context).getString(KEY_AVATAR_SYNCED, "") ?: ""
+
+    fun setAvatarSynced(context: Context, localUrl: String) {
+        prefs(context).edit().putString(KEY_AVATAR_SYNCED, localUrl).apply()
+    }
 
     /** Стабильный идентификатор установки: используется как profiles.id. */
     fun deviceId(context: Context): String {

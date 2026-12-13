@@ -781,6 +781,8 @@ class StoreState(
                 }
                 // Мгновенное обновление: аватарка видна до всякой сети.
                 applyAvatar(me.copy(avatarUrl = localUrl), successMessage = null)
+                // Новый файл ещё не в облаке — сбрасываем отметку о синхронизации.
+                LocalPrefs.setAvatarSynced(context, "")
 
                 if (!supabase.isConfigured) {
                     toast("Аватарка обновлена на телефоне")
@@ -812,8 +814,14 @@ class StoreState(
                             supabase.upsertProfile(fresh)
                         }
                     }
-                    fresh
+                    // На телефоне оставляем локальный файл: он рисуется сразу
+                    // и не зависит от загрузки картинки из сети. Облачная
+                    // ссылка уже в базе — её увидят другие пользователи.
+                    me.copy(avatarUrl = localUrl)
                 }
+                // Облачная копия готова — фиксируем, чтобы фоновая догрузка
+                // не отправляла этот же файл повторно.
+                LocalPrefs.setAvatarSynced(context, localUrl)
                 applyAvatar(updated, successMessage = "Аватарка обновлена")
             } catch (t: Throwable) {
                 val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
@@ -842,6 +850,8 @@ class StoreState(
         val me = profile ?: return
         if (!me.avatarUrl.startsWith("file:")) return
         if (!supabase.isConfigured) return
+        // Этот файл уже загружали — повторять не нужно.
+        if (LocalPrefs.avatarSynced(context) == me.avatarUrl) return
         if (avatarRetryJob?.isActive == true) return
         val path = try {
             Uri.parse(me.avatarUrl).path
@@ -869,10 +879,9 @@ class StoreState(
                 if (!patched) {
                     withContext(Dispatchers.IO) { supabase.upsertProfile(fresh) }
                 }
-                // Не перетираем аватарку, если человек успел выбрать другую.
-                if (profile?.avatarUrl == me.avatarUrl) {
-                    applyAvatar(fresh, successMessage = null)
-                }
+                // Профиль на телефоне не трогаем: локальный файл уже
+                // отображается, а в базе теперь облачная ссылка.
+                LocalPrefs.setAvatarSynced(context, me.avatarUrl)
             } catch (ignored: Throwable) {
                 // Снова нет связи — попробуем при следующем запуске.
             }
