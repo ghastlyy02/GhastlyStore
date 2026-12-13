@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -356,7 +358,15 @@ class StoreState(
             refreshBadgeNotice()
             return
         }
-        profile = LocalPrefs.loadProfile(context, sessionId ?: deviceId)
+        profile = LocalPrefs.loadProfile(context, sessionId ?: deviceId)?.let { cached ->
+            // Битая (удалённая) локальная копия не должна блокировать показ
+            // буквы: сбрасываем её, чтобы аватарка не выглядела «пустой».
+            if (cached.avatarUrl.startsWith("file:") && localAvatarUrl(cached) == null) {
+                cached.copy(avatarUrl = "")
+            } else {
+                cached
+            }
+        }
         profile?.let { profilesById[it.id] = it }
         refreshBadgeNotice()
         if (!supabase.isConfigured) return
@@ -551,6 +561,11 @@ class StoreState(
             .distinct()
             .take(3)
         return remote.copy(
+            // Если в базе когда-то оказался локальный путь (file://), он
+            // бесполезен: такого файла на этом телефоне может не быть.
+            avatarUrl = localAvatarUrl(local)
+                ?: remote.avatarUrl.takeIf { it.isNotBlank() && !it.startsWith("file:") }
+                ?: "",
             rotateAvatarShape = local.rotateAvatarShape,
             ghostFrame = local.ghostFrame,
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
@@ -707,17 +722,15 @@ class StoreState(
     }
 
     /**
-     * Загружает уже кадрированную аватарку 512×512: сжимает в JPEG 90%
-     * в IO, кладёт в Storage под уникальным именем с таймстампом,
-     * пишет ссылку в `profiles.avatar_url` и сразу обновляет UI.
+     * Загружает уже кадрированную аватарку 512×512.
+     *
+     * Главное правило: аватарка сначала сохраняется на телефон и сразу
+     * показывается в UI — даже без интернета и без Supabase. Затем копия
+     * уходит в Storage, и ссылка в профиле заменяется облачной. Так аватарка
+     * «ставится» всегда, а не только при удачном запросе к серверу.
      */
     fun uploadAvatarBitmap(bitmap: Bitmap) {
         if (avatarUploading) {
-            if (!bitmap.isRecycled) bitmap.recycle()
-            return
-        }
-        if (!supabase.isConfigured) {
-            toast("Для облачных аватарок нужен Supabase")
             if (!bitmap.isRecycled) bitmap.recycle()
             return
         }
@@ -731,9 +744,37 @@ class StoreState(
         avatarProgress = 0
         scope.launch {
             try {
+                // Сжимаем один раз и используем байты и для файла, и для Storage.
                 val bytes = withContext(Dispatchers.IO) {
                     ImageUtils.bitmapToJpeg(bitmap, quality = 90)
                 }
+                val localUrl = withContext(Dispatchers.IO) {
+                    val dir = context.filesDir
+                    val file = File(dir, "avatar_${me.id}_${System.currentTimeMillis()}.jpg")
+                    try {
+                        file.outputStream().use { it.write(bytes) }
+                    } catch (t: Throwable) {
+                        throw IOException("не удалось сохранить файл: ${t.message}")
+                    }
+                    // Старые локальные копии больше не нужны.
+                    try {
+                        dir.listFiles()?.forEach { old ->
+                            if (old.name.startsWith("avatar_${me.id}_") && old.name != file.name) {
+                                old.delete()
+                            }
+                        }
+                    } catch (ignored: Throwable) {
+                    }
+                    Uri.fromFile(file).toString()
+                }
+                // Мгновенное обновление: аватарка видна до всякой сети.
+                applyAvatar(me.copy(avatarUrl = localUrl), successMessage = null)
+
+                if (!supabase.isConfigured) {
+                    toast("Аватарка обновлена на телефоне")
+                    return@launch
+                }
+
                 val updated = withTimeout(25_000L) {
                     val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
                     val uploaded = withContext(Dispatchers.IO) {
@@ -746,32 +787,56 @@ class StoreState(
                             onProgress = { avatarProgress = it }
                         )
                     }
-                    // ?t= сбрасывает кэш картинки: аватарка меняется сразу.
                     val fresh = me.copy(
                         avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
                     )
-                    withContext(Dispatchers.IO) {
-                        supabase.upsertProfile(fresh)
+                    // Сначала PATCH только avatar_url — самый надёжный путь.
+                    val patched = withContext(Dispatchers.IO) {
+                        supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
+                    }
+                    if (!patched) {
+                        // Запасной путь: полный upsert профиля.
+                        withContext(Dispatchers.IO) {
+                            supabase.upsertProfile(fresh)
+                        }
                     }
                     fresh
                 }
-                profile = updated
-                profilesById[updated.id] = updated
-                if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
-                LocalPrefs.saveProfile(context, updated)
-                toast("Аватарка обновлена")
+                applyAvatar(updated, successMessage = "Аватарка обновлена")
             } catch (t: Throwable) {
                 val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
                     is kotlinx.coroutines.TimeoutCancellationException ->
-                        "превышено время ожидания (25 с). Проверьте интернет"
+                        "превышено время ожидания (25 с)"
                     else -> t.javaClass.simpleName
                 }
-                toast("Не удалось загрузить аватарку: $reason")
+                // Локальная копия уже применена — аватарка не пропадёт.
+                toast("Аватарка сохранена на телефоне. Облако: $reason")
             } finally {
                 avatarUploading = false
                 avatarProgress = 0
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
+        }
+    }
+
+    /** Применяет новую аватарку ко всем местным кэшам и хранилищу. */
+    private fun applyAvatar(updated: Profile, successMessage: String?) {
+        profile = updated
+        profilesById[updated.id] = updated
+        if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
+        LocalPrefs.saveProfile(context, updated)
+        successMessage?.let { toast(it) }
+    }
+
+    /** Локальный файл аватарки (если он есть) важнее старой облачной ссылки. */
+    private fun localAvatarUrl(local: Profile): String? {
+        val url = local.avatarUrl
+        if (!url.startsWith("file:")) return null
+        return try {
+            val path = Uri.parse(url).path
+            if (path != null && File(path).exists()) url else null
+        } catch (t: Throwable) {
+            null
         }
     }
 

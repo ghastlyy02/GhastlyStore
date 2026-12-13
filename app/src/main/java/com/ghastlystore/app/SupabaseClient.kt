@@ -804,7 +804,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("id", profile.id)
             put("username", profile.username)
             put("bio", profile.bio)
-            put("avatar_url", profile.avatarUrl)
+            // Локальный файл нельзя писать в базу: у других людей такого пути
+            // нет. Просто не отправляем avatar_url — значение в базе останется
+            // прежним (on conflict обновляются только переданные колонки).
+            if (!profile.avatarUrl.startsWith("file:")) {
+                put("avatar_url", profile.avatarUrl)
+            }
             put("avatar_shape", profile.shape.id)
             put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
@@ -863,6 +868,25 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
         if (array.length() == 0) profile else array.getJSONObject(0).toProfile()
     }
+
+    /**
+     * Точечное обновление аватарки: PATCH только одной колонки.
+     *
+     * Полный upsert профиля может упасть из-за любого другого поля (бейджи,
+     * новая колонка, RLS). Из-за этого аватарка «не ставилась». Здесь
+     * отправляется ровно `avatar_url`, поэтому запрос максимально простой.
+     */
+    suspend fun updateAvatarUrl(userId: String, avatarUrl: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("avatar_url", avatarUrl).toString()
+            val (code, _) = request(
+                "/rest/v1/profiles?id=eq.${enc(userId)}",
+                "PATCH",
+                body,
+                prefer = "return=minimal"
+            )
+            code in 200..299
+        }
 
     // --------------------------------------------------------------- reposts
 

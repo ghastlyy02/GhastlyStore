@@ -32,8 +32,8 @@ android {
         applicationId = "com.ghastlystore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.9.1"
 
         buildConfigField("String", "SUPABASE_URL", "\"${secret("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${secret("SUPABASE_ANON_KEY")}\"")
@@ -46,6 +46,25 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+    }
+
+    // Стабильный debug-ключ в репозитории: иначе GitHub Actions каждый раз
+    // подписывает APK новым случайным ключом, и Android отказывается
+    // устанавливать обновление поверх старой версии («Приложение не установлено»).
+    signingConfigs {
+        create("ghastlyDebug") {
+            storeFile = rootProject.file("keystore/ghastly-debug.p12")
+            storePassword = "ghastlystore"
+            keyAlias = "ghastlydebug"
+            keyPassword = "ghastlystore"
+            storeType = "PKCS12"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("ghastlyDebug")
         }
     }
 

@@ -113,7 +113,17 @@ fun GhastlyStoreApp() {
         UiMode.SYSTEM -> systemDark
     }
     GhastlyTheme(theme = state.theme, darkTheme = darkTheme) {
-        AppRoot(state = state, snackbar = snackbar)
+        // Surface задаёт onBackground как цвет текста по умолчанию для ВСЕГО
+        // дерева: без него Text вне Surface/Scaffold (оверлеи, диалоги,
+        // полноэкранные экраны) рисовался системным чёрным и сливался
+        // с тёмным фоном.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) {
+            AppRoot(state = state, snackbar = snackbar)
+        }
     }
 }
 

@@ -1,12 +1,9 @@
 package com.ghastlystore.app
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -15,7 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import kotlin.math.PI
 import kotlin.math.abs
@@ -220,27 +223,27 @@ fun CookieAvatar(
     // Эксклюзивная обводка создателя показывается автоматически везде,
     // где встречается ник !Ghastly, без дополнительных флагов на экранах.
     val showGhost = ghostFrame || isOwnerName(name)
-    // Анимация создаётся всегда: раньше rememberInfiniteTransition вызывался
-    // условно, и при включении тумблера вращение не запускалось.
-    val maskTransition = rememberInfiniteTransition(label = "avatarMaskSpin")
-    val maskAngle by maskTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 16000, easing = LinearEasing)
-        ),
-        label = "avatarMaskAngle"
-    )
-    // Мягко включаем и выключаем вращение вместе с тумблером «Вертящаяся форма».
-    val spinFactor by animateFloatAsState(
-        targetValue = if (spin) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "avatarSpinFactor"
-    )
-    val rotation = maskAngle * spinFactor
+    // Вращение считаем по кадрам, а не через rememberInfiniteTransition:
+    // если в системе отключены анимации, infinite-переход замирает и форма
+    // «не крутится». withFrameNanos работает в любом случае.
+    var maskAngle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(spin) {
+        if (!spin) {
+            maskAngle = 0f
+            return@LaunchedEffect
+        }
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    maskAngle = (maskAngle + dt * 22.5f) % 360f
+                }
+                last = now
+            }
+        }
+    }
+    val rotationDeg = if (spin) maskAngle else 0f
 
     val ghostShell = if (showGhost) {
         val transition = rememberInfiniteTransition(label = "ghostFrame")
@@ -268,8 +271,13 @@ fun CookieAvatar(
     // Картинку грузим всегда одной и той же веткой композиции: условный
     // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
     val painter = rememberAsyncImagePainter(model = imageUrl.ifBlank { null })
-    val hasPhoto = imageUrl.isNotBlank() && painter.intrinsicSize.isSpecified &&
-        painter.intrinsicSize.width > 0f
+    val painterState = painter.state
+    val failed = painterState is AsyncImagePainter.State.Error
+    // Рисуем фото, как только Coil сообщил об успешной загрузке. Раньше
+    // условие зависело от intrinsicSize, и картинка могла не появиться вовсе.
+    val hasPhoto = imageUrl.isNotBlank() && painterState is AsyncImagePainter.State.Success
+    // Пока фото грузится или ссылка битая — показываем букву, а не пустоту.
+    val showLetter = imageUrl.isBlank() || failed || !hasPhoto
 
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -281,40 +289,44 @@ fun CookieAvatar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val minSide = this.size.minDimension
-            // Оболочка фигуры вращается целиком (вместе с обводкой создателя),
+            // Оболочка (фигура + обводка создателя) вращается целиком,
             // а фото и буква внутри остаются ровными: поворот компенсируется.
-            val shellPath = avatarShapePath(this.size, shape, rotation)
-            clipPath(shellPath) {
-                if (hasPhoto) {
-                    // Страховка: даже если провайдер картинки отдаст странный
-                    // размер, рисуем градиент вместо падения на весь экран.
-                    try {
-                        rotate(degrees = -rotation, pivot = center) {
-                            drawCover(painter)
+            val shellPath = avatarShapePath(this.size, shape, 0f)
+            rotate(degrees = rotationDeg, pivot = center) {
+                clipPath(shellPath) {
+                    if (hasPhoto) {
+                        // Страховка: даже если провайдер картинки отдаст странный
+                        // размер, рисуем градиент вместо падения на весь экран.
+                        try {
+                            rotate(degrees = -rotationDeg, pivot = center) {
+                                drawCover(painter)
+                            }
+                        } catch (ignored: Throwable) {
+                            drawPath(shellPath, fillBrush)
                         }
-                    } catch (ignored: Throwable) {
+                    } else {
                         drawPath(shellPath, fillBrush)
                     }
-                } else {
-                    drawPath(shellPath, fillBrush)
+                }
+                if (showGhost) {
+                    val ringInset = minSide * 0.055f
+                    val ringPath = avatarShapePath(this.size, shape, 0f, inset = ringInset)
+                    val brush = Brush.sweepGradient(
+                        0.0f to GhostBlue,
+                        0.28f to GhostGreen,
+                        0.52f to Color(0xFF7F7BFF),
+                        0.76f to GhostGreen,
+                        1.0f to GhostBlue,
+                        center = center
+                    )
+                    drawPath(
+                        path = ringPath,
+                        brush = brush,
+                        style = Stroke(width = minSide * 0.045f)
+                    )
                 }
             }
             if (showGhost) {
-                val ringInset = minSide * 0.055f
-                val ringPath = avatarShapePath(this.size, shape, rotation, inset = ringInset)
-                val brush = Brush.sweepGradient(
-                    0.0f to GhostBlue,
-                    0.28f to GhostGreen,
-                    0.52f to Color(0xFF7F7BFF),
-                    0.76f to GhostGreen,
-                    1.0f to GhostBlue,
-                    center = center
-                )
-                drawPath(
-                    path = ringPath,
-                    brush = brush,
-                    style = Stroke(width = minSide * 0.045f)
-                )
                 // 3 парящих привидения по краям контура.
                 val ghostRadius = minSide * 0.085f
                 val orbit = minSide * 0.42f
@@ -337,7 +349,7 @@ fun CookieAvatar(
                 }
             }
         }
-        if (imageUrl.isBlank()) {
+        if (showLetter) {
             Text(
                 text = name.trim().take(1).uppercase().ifBlank { "?" },
                 fontSize = (size.value * 0.42f).sp,
