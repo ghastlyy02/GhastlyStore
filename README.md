@@ -4,6 +4,23 @@
 стиль Google Pixel): каталог как в Google Play, официальная карточка Ghastly Tok,
 Dev-режим, бейджи, три темы и лента сообщества. Все данные — в Supabase.
 
+## Патч 0.9.4 — модерация, ящик сообщений, редактор и пастельные карточки
+
+- Модерация: обычные публикации уходят в `pending`, `!Ghastly` и модераторы
+  публикуют сразу. Модераторы видят плашку «Ждёт проверки модерации»,
+  кнопки «Одобрить и опубликовать» / «Отклонить» с причиной и уведомлением автору.
+- Кнопка «Скачать APK в файлы» для модераторов: APK сохраняется в Downloads
+  без запуска установки (удобно проверять на VirusTotal).
+- Ящик сообщений: колокольчик в шапке с числом непрочитанных, шторка со
+  списком уведомлений, «Прочитать все», переход к деталям приложения.
+- Редактирование своей публикации: карандаш, новый APK, название, описание,
+  версия, размер, иконка и цвет карточки.
+- Цвета карточек: стандартный, кремово-фиолетовый, нежно-зелёный, нежно-голубой.
+  На пастельных всегда тёмный текст `#1C1B1F` / `#49454F` — и в светлой, и в тёмной теме.
+- Блок «От создателя» теперь и в «Приложениях», и в «Играх».
+- Модераторы могут удалять чужие посты, новости и отзывы и отправлять
+  предупреждение автору уведомлением.
+
 ## Патч 0.9.3 — аватарка не пропадает после загрузки
 
 - Причина: после успешной загрузки в облако профиль переключался на
@@ -274,7 +291,8 @@ DDL (создание таблиц/колонок) с этим ключом вы
 
 | Таблица | Колонки |
 |---|---|
-| `apps` | `id uuid`, `name`, `category`, `kind`, `status`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `screenshots text[]`, `tags text[]`, `size_mb numeric`, `age_rating`, `downloads int`, `developer_id`, `developer_name`, `created_at` |
+| `apps` | `id uuid`, `name`, `category`, `kind`, `status`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `screenshots text[]`, `tags text[]`, `size_mb numeric`, `age_rating`, `downloads int`, `developer_id`, `developer_name`, `author_id`, `is_creator_app bool`, `card_color`, `moderation_status`, `created_at` |
+| `notifications` | `id uuid`, `user_id text`, `title`, `body`, `app_id`, `app_name`, `kind`, `is_read bool`, `created_at` |
 | `reviews` | `id uuid`, `app_id uuid`, `author`, `rating smallint`, `comment`, `created_at` |
 | `news` | `id uuid`, `title`, `content`, `media_url`, `media_type`, `category`, `created_at` |
 | `posts` | `id uuid`, `user_id text`, `username`, `content`, `media_url`, `media_type`, `created_at` |
@@ -611,6 +629,115 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.direct_messages to anon, authenticated;
 grant select, insert, update, delete on public.friendships to anon, authenticated;
 ```
+
+## SQL-миграция 0.9.4 (модерация, уведомления, цвета)
+
+Выполните в SQL Editor → Run. Скрипт идемпотентный.
+
+```sql
+-- 1. Новые колонки приложений ------------------------------------------------
+alter table public.apps add column if not exists author_id text not null default '';
+alter table public.apps add column if not exists is_creator_app boolean not null default false;
+alter table public.apps add column if not exists card_color text not null default 'standard';
+alter table public.apps add column if not exists moderation_status text not null default 'approved';
+
+update public.apps set moderation_status = 'approved'
+where moderation_status is null or moderation_status = '';
+
+alter table public.apps drop constraint if exists apps_moderation_status_check;
+alter table public.apps add constraint apps_moderation_status_check
+    check (moderation_status in ('pending', 'approved', 'rejected'));
+alter table public.apps drop constraint if exists apps_card_color_check;
+alter table public.apps add constraint apps_card_color_check
+    check (card_color in ('standard', 'cream', 'green', 'blue'));
+
+create index if not exists apps_moderation_idx
+    on public.apps (moderation_status, created_at desc);
+create index if not exists apps_author_idx on public.apps (author_id);
+
+-- 2. Старые публикации: автор и официальные приложения !Ghastly --------------
+update public.apps
+set author_id = coalesce(nullif(author_id, ''), nullif(developer_id, ''), '')
+where coalesce(author_id, '') = '';
+
+update public.apps
+set author_id = 'dev-c3a444c3-1fea-48b9-9a2f-9f132a82232f',
+    is_creator_app = true,
+    moderation_status = 'approved',
+    developer_id = 'owner',
+    developer_name = '!Ghastly'
+where id = 'a1a1a1a1-0000-4000-8000-000000000001'
+   or lower(developer_name) = lower('!Ghastly');
+
+update public.apps
+set is_creator_app = true,
+    moderation_status = 'approved'
+where lower(developer_name) = lower('!Ghastly');
+
+-- 3. Бейджи создателя и модератора профилю !Ghastly --------------------------
+update public.profiles
+set badges = (
+        select array_agg(distinct b)
+        from unnest(coalesce(badges, '{}') || array['creator', 'moderator']) as b
+    ),
+    selected_badges = (
+        select array_agg(distinct b)
+        from unnest(coalesce(selected_badges, '{}') || array['creator', 'moderator']) as b
+    ),
+    updated_at = now()
+where lower(username) = lower('!Ghastly');
+
+-- 4. Уведомления (ящик сообщений) -------------------------------------------
+create table if not exists public.notifications (
+    id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    title text not null default '',
+    body text not null default '',
+    app_id text not null default '',
+    app_name text not null default '',
+    kind text not null default 'info',
+    is_read boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
+alter table public.notifications add column if not exists user_id text not null default '';
+alter table public.notifications add column if not exists title text not null default '';
+alter table public.notifications add column if not exists body text not null default '';
+alter table public.notifications add column if not exists app_id text not null default '';
+alter table public.notifications add column if not exists app_name text not null default '';
+alter table public.notifications add column if not exists kind text not null default 'info';
+alter table public.notifications add column if not exists is_read boolean not null default false;
+alter table public.notifications add column if not exists created_at timestamptz not null default now();
+
+create index if not exists notifications_user_idx
+    on public.notifications (user_id, created_at desc);
+create index if not exists notifications_unread_idx
+    on public.notifications (user_id, is_read);
+
+alter table public.notifications enable row level security;
+
+drop policy if exists "notifications read" on public.notifications;
+drop policy if exists "notifications insert" on public.notifications;
+drop policy if exists "notifications update" on public.notifications;
+drop policy if exists "notifications delete" on public.notifications;
+
+create policy "notifications read" on public.notifications
+    for select using (true);
+create policy "notifications insert" on public.notifications
+    for insert with check (true);
+create policy "notifications update" on public.notifications
+    for update using (true) with check (true);
+create policy "notifications delete" on public.notifications
+    for delete using (true);
+
+-- 5. Права -------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.notifications to anon, authenticated;
+```
+
+Если这个名字 ещё не создан, замените id профиля
+`dev-c3a444c3-1fea-48b9-9a2f-9f132a82232f` на свой — или просто оставьте
+обновление по `lower(username) = lower('!Ghastly')`, оно сработает по нику.
 
 ## Storage
 

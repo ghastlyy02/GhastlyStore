@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -105,6 +107,14 @@ fun GhastlyStoreApp() {
 
     LaunchedEffect(Unit) { state.bootstrap() }
 
+    // Ящик сообщений обновляется сам, пока человек в приложении.
+    LaunchedEffect(state.loggedIn) {
+        while (state.loggedIn) {
+            state.refreshNotifications()
+            delay(60_000)
+        }
+    }
+
     // Тема выбирается в настройках приложения и применяется сразу ко всему приложению.
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val darkTheme = when (state.uiMode) {
@@ -158,6 +168,8 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.showPin ||
         state.showPublishApp ||
         state.showPublishNews ||
+        state.notificationsOpen ||
+        state.editingApp != null ||
         state.postComposerOpen ||
         state.repostTarget != null ||
         state.appSettingsOpen ||
@@ -171,6 +183,8 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.showPin -> state.showPin = false
             state.showPublishApp -> state.showPublishApp = false
             state.showPublishNews -> state.showPublishNews = false
+            state.notificationsOpen -> state.notificationsOpen = false
+            state.editingApp != null -> state.closeEditApp()
             state.postComposerOpen -> state.postComposerOpen = false
             state.repostTarget != null -> state.repostTarget = null
             state.appSettingsOpen -> state.appSettingsOpen = false
@@ -235,7 +249,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         }
     }
 
-    val overlayOpen = state.dialogTarget != null
+    val overlayOpen = state.dialogTarget != null ||
+        state.notificationsOpen ||
+        state.editingApp != null
     val blurModifier = if (state.zoomedBadge != null) {
         Modifier.blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
     } else {
@@ -324,6 +340,14 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     if (state.showPublishNews) {
         PublishNewsSheet(state)
+    }
+
+    if (state.notificationsOpen) {
+        NotificationsSheet(state)
+    }
+
+    if (state.editingApp != null) {
+        EditAppSheet(state)
     }
 
     if (state.postComposerOpen) {
@@ -527,6 +551,34 @@ private fun AppHeader(state: StoreState) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        Spacer(Modifier.width(8.dp))
+        // Ящик сообщений с индикатором непрочитанных.
+        Box {
+            SquareIconButton(
+                icon = Icons.Rounded.Notifications,
+                contentDescription = "Сообщения",
+                onClick = { state.openNotifications() }
+            )
+            if (state.unreadNotifications > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
+                        color = MaterialTheme.colorScheme.onError,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
         Spacer(Modifier.width(8.dp))
         // Квадратная кнопка настроек приложения правее логотипа.

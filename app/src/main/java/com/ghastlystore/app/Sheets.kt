@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,12 +35,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Verified
@@ -160,6 +164,12 @@ fun PublishAppSheet(state: StoreState) {
     var apkUri by remember { mutableStateOf<Uri?>(null) }
     var apkFileName by remember { mutableStateOf("") }
     var screenshots by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var cardColor by remember { mutableStateOf(CardColor.STANDARD) }
+    var iconUri by remember { mutableStateOf<Uri?>(null) }
+
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) iconUri = uri
+    }
 
     val pickApk = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -303,6 +313,37 @@ fun PublishAppSheet(state: StoreState) {
                 label = "Ссылка на иконку (https://…)",
                 keyboardType = KeyboardType.Uri
             )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { pickIcon.launch("image/*") },
+                enabled = !state.publishing,
+                modifier = Modifier.fillMaxWidth(),
+                shape = SmallShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                if (iconUri != null) {
+                    AsyncImage(
+                        model = iconUri,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (iconUri == null) "Выбрать иконку с телефона" else "Иконка выбрана",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            if (iconUri != null) {
+                TextButton(onClick = { if (!state.publishing) iconUri = null }) {
+                    Text("Убрать иконку")
+                }
+            }
             Spacer(Modifier.height(12.dp))
             FormField(
                 value = apkUrl,
@@ -400,6 +441,12 @@ fun PublishAppSheet(state: StoreState) {
                     }
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            CardColorPicker(
+                selected = cardColor,
+                enabled = !state.publishing,
+                onSelect = { cardColor = it }
+            )
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
@@ -416,7 +463,9 @@ fun PublishAppSheet(state: StoreState) {
                             apkFileName = apkFileName.ifBlank { "app.apk" },
                             sizeMb = sizeMb.replace(',', '.').toFloatOrNull() ?: 0f,
                             ageRating = ageRating,
-                            screenshots = screenshots
+                            screenshots = screenshots,
+                            cardColor = cardColor,
+                            iconUri = iconUri
                         )
                     )
                 },
@@ -447,6 +496,471 @@ fun PublishAppSheet(state: StoreState) {
                 }
             }
             Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CardColorPicker(
+    selected: CardColor,
+    enabled: Boolean = true,
+    onSelect: (CardColor) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Цвет карточки",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CardColor.values().forEach { color ->
+                val isSelected = color == selected
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (color.pastel) {
+                                Color(color.base)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        )
+                        .border(
+                            width = if (isSelected) 3.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = CircleShape
+                        )
+                        .then(
+                            if (enabled) {
+                                Modifier.springClick { onSelect(color) }
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isSelected -> Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = color.label,
+                            tint = if (color.pastel) PastelTitleColor else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        color == CardColor.STANDARD -> Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = color.label,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = selected.label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Редактирование своей публикации: обновление APK, иконки и данных. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditAppSheet(state: StoreState) {
+    val app = state.editingApp ?: return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = state.context
+
+    var name by remember(app.id) { mutableStateOf(app.name) }
+    var description by remember(app.id) {
+        mutableStateOf(app.description)
+    }
+    var version by remember(app.id) { mutableStateOf(app.version) }
+    var sizeMb by remember(app.id) {
+        mutableStateOf(if (app.sizeMb > 0f) app.sizeMb.toString() else "")
+    }
+    var iconUrl by remember(app.id) { mutableStateOf(app.iconUrl) }
+    var cardColor by remember(app.id) { mutableStateOf(app.cardColor) }
+    var iconUri by remember(app.id) { mutableStateOf<Uri?>(null) }
+    var apkUri by remember(app.id) { mutableStateOf<Uri?>(null) }
+    var apkFileName by remember(app.id) { mutableStateOf("") }
+
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) iconUri = uri
+    }
+    val pickApk = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            apkUri = uri
+            apkFileName = MediaTools.displayName(context, uri) ?: "update.apk"
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { state.closeEditApp() },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Редактирование",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.weight(1f))
+                if (state.canModerate) DevBadge()
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = app.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(14.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StoreAppIcon(app = app, size = 64.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Иконка приложения",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pickIcon.launch("image/*") },
+                            enabled = !state.editingSaving,
+                            shape = SmallShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (iconUri == null) "Новая" else "Выбрана",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        if (iconUri != null) {
+                            TextButton(
+                                onClick = { iconUri = null },
+                                enabled = !state.editingSaving
+                            ) {
+                                Text("Убрать", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            FormField(value = name, onValueChange = { name = it }, label = "Название")
+            Spacer(Modifier.height(12.dp))
+            FormField(
+                value = description,
+                onValueChange = { description = it },
+                label = "Описание",
+                singleLine = false,
+                minLines = 3
+            )
+            Spacer(Modifier.height(12.dp))
+            FormField(value = version, onValueChange = { version = it }, label = "Версия")
+            Spacer(Modifier.height(12.dp))
+            FormField(
+                value = sizeMb,
+                onValueChange = { value ->
+                    sizeMb = value.filter { it.isDigit() || it == '.' || it == ',' }.take(7)
+                },
+                label = "Размер в МБ",
+                keyboardType = KeyboardType.Decimal
+            )
+            Spacer(Modifier.height(12.dp))
+            FormField(
+                value = iconUrl,
+                onValueChange = { iconUrl = it },
+                label = "Ссылка на иконку (https://…)",
+                keyboardType = KeyboardType.Uri
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { pickApk.launch("application/vnd.android.package-archive") },
+                enabled = !state.editingSaving,
+                modifier = Modifier.fillMaxWidth(),
+                shape = SmallShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (apkUri == null) "Загрузить новый APK" else "Выбран: $apkFileName",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (apkUri != null) {
+                TextButton(
+                    onClick = { apkUri = null; apkFileName = "" },
+                    enabled = !state.editingSaving
+                ) {
+                    Text("Убрать файл")
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            CardColorPicker(
+                selected = cardColor,
+                enabled = !state.editingSaving,
+                onSelect = { cardColor = it }
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = {
+                    state.saveEditedApp(
+                        app = app,
+                        name = name.trim().ifBlank { app.name },
+                        description = description.trim(),
+                        version = version.trim().ifBlank { app.version },
+                        sizeMb = sizeMb.replace(',', '.').toFloatOrNull() ?: app.sizeMb,
+                        iconUrl = iconUrl.trim(),
+                        cardColor = cardColor,
+                        apkUri = apkUri,
+                        apkFileName = apkFileName,
+                        iconUri = iconUri
+                    )
+                },
+                enabled = name.isNotBlank() && !state.editingSaving,
+                modifier = Modifier.fillMaxWidth(),
+                shape = SmallShape,
+                contentPadding = PaddingValues(vertical = 14.dp)
+            ) {
+                if (state.editingSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (state.editingProgress in 1..99) {
+                            "Загрузка ${state.editingProgress}%"
+                        } else {
+                            "Сохраняем…"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Сохранить изменения", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+/** Ящик сообщений: список уведомлений из Supabase. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationsSheet(state: StoreState) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = { state.notificationsOpen = false },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Notifications,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Сообщения",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (state.unreadNotifications > 0) {
+                            "Непрочитанных: ${state.unreadNotifications}"
+                        } else {
+                            "Все уведомления прочитаны"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (state.unreadNotifications > 0) {
+                    TextButton(onClick = { state.markAllNotificationsRead() }) {
+                        Text("Прочитать все")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            if (state.notificationsLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else if (state.notifications.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(38.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Пока нет уведомлений",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(state.notifications, key = { it.id }) { note ->
+                        NotificationRow(state = state, note = note)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationRow(state: StoreState, note: AppNotification) {
+    val accent = when (note.kind) {
+        "approved" -> Color(0xFF2E7D32)
+        "rejected" -> MaterialTheme.colorScheme.error
+        "warning" -> Color(0xFFB26A00)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (note.isRead) {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick { state.openNotification(note) }
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when (note.kind) {
+                        "approved" -> Icons.Rounded.Check
+                        "rejected", "warning" -> Icons.Rounded.Close
+                        else -> Icons.Rounded.Notifications
+                    },
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = note.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (note.isRead) FontWeight.SemiBold else FontWeight.ExtraBold
+                )
+                if (note.body.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = note.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (note.appName.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "Приложение: ${note.appName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = note.date,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!note.isRead) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
         }
     }
 }

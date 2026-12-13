@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,6 +71,9 @@ private fun badgeShape(kind: BadgeKind): Shape =
 
 private fun badgeBrush(kind: BadgeKind): Brush = when (kind) {
     BadgeKind.CREATOR -> Brush.linearGradient(listOf(CreatorGoldA, CreatorGoldB))
+    BadgeKind.MODERATOR -> Brush.linearGradient(
+        listOf(Color(0xFFFF7A7A), Color(0xFFD32F2F))
+    )
     BadgeKind.DEVELOPER -> Brush.linearGradient(
         listOf(Color(0xFF6E8BFF), Color(0xFF3F5BD8))
     )
@@ -161,6 +165,13 @@ fun BadgeChip(
 
             BadgeKind.TESTER -> Icon(
                 imageVector = Icons.Rounded.Science,
+                contentDescription = kind.label,
+                tint = tint,
+                modifier = Modifier.size(size * 0.62f)
+            )
+
+            BadgeKind.MODERATOR -> Icon(
+                imageVector = Icons.Rounded.VerifiedUser,
                 contentDescription = kind.label,
                 tint = tint,
                 modifier = Modifier.size(size * 0.62f)

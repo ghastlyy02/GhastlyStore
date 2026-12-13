@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,6 +39,44 @@ enum class AppStatus(val label: String, val id: String) {
             values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: RELEASED
     }
 }
+
+/** Проверка модератором: ждёт, одобрено или отклонено. */
+enum class ModerationStatus(val label: String, val id: String) {
+    PENDING("Ждёт проверки модерации", "pending"),
+    APPROVED("Одобрено", "approved"),
+    REJECTED("Отклонено", "rejected");
+
+    companion object {
+        fun from(raw: String): ModerationStatus =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: APPROVED
+    }
+}
+
+/**
+ * Цвет подложки карточки приложения.
+ * Пастельные варианты всегда рисуются с тёмным контрастным текстом.
+ */
+enum class CardColor(
+    val label: String,
+    val id: String,
+    val base: Long
+) {
+    STANDARD("Стандартный", "standard", 0L),
+    CREAM("Кремово-фиолетовый", "cream", 0xFFF2E7FA),
+    GREEN("Нежно-зелёный", "green", 0xFFDDF3E2),
+    BLUE("Нежно-голубой", "blue", 0xFFDDECFC);
+
+    val pastel: Boolean get() = this != STANDARD
+
+    companion object {
+        fun from(raw: String): CardColor =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: STANDARD
+    }
+}
+
+/** Обязательный тёмный контраст для пастельных карточек (и в тёмной теме). */
+val PastelTitleColor: Color = Color(0xFF1C1B1F)
+val PastelBodyColor: Color = Color(0xFF49454F)
 
 /** Три темы Material You. */
 enum class UiTheme(val label: String, val id: String, val subtitle: String) {
@@ -103,6 +142,12 @@ enum class BadgeKind(
         "CREATOR",
         "Эксклюзивный бейдж создателя GhastlyStore. Доступен только !Ghastly по секретному коду.",
         "GHASTLYCREATOR26"
+    ),
+    MODERATOR(
+        "Модератор",
+        "MOD",
+        "Бейдж модератора: проверка приложений, удаление нарушающего контента и предупреждения авторам.",
+        "GHASTLYMOD26"
     ),
     DEVELOPER(
         "Developer",
@@ -293,6 +338,22 @@ data class RewardToast(
     val stamp: Long = System.currentTimeMillis()
 )
 
+/** Уведомление в ящике сообщений (таблица notifications). */
+data class AppNotification(
+    val id: String,
+    val userId: String,
+    val title: String,
+    val body: String,
+    val appId: String = "",
+    val appName: String = "",
+    val kind: String = "info",
+    val isRead: Boolean = false,
+    val createdAt: String = ""
+) {
+    val date: String get() = prettyDateTime(createdAt)
+    val opensApp: Boolean get() = appId.isNotBlank() && appName.isNotBlank()
+}
+
 enum class RepostKind(val id: String) {
     REVIEW("review"),
     POST("post")
@@ -335,7 +396,11 @@ class StoreApp(
     val developerId: String = "",
     val developerName: String = "",
     val official: Boolean = false,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val authorId: String = "",
+    val isCreatorApp: Boolean = false,
+    val cardColor: CardColor = CardColor.STANDARD,
+    val moderationStatus: ModerationStatus = ModerationStatus.APPROVED
 ) {
     var likes by mutableStateOf(initialLikes)
     var liked by mutableStateOf(false)
@@ -346,6 +411,11 @@ class StoreApp(
 
     val inDevelopment: Boolean get() = status == AppStatus.IN_DEVELOPMENT
     val isGame: Boolean get() = kind == StoreKind.GAME
+    /** Приложение принадлежит создателю: Ghastly Tok или публикация с !Ghastly. */
+    val fromCreator: Boolean
+        get() = official || isCreatorApp || isOwnerName(developerName) || developerId == OFFICIAL_DEVELOPER_ID
+    val pending: Boolean get() = moderationStatus == ModerationStatus.PENDING
+    val rejected: Boolean get() = moderationStatus == ModerationStatus.REJECTED
     val displayDeveloper: String
         get() = developerName.ifBlank { if (official) OWNER_USERNAME else "Независимый разработчик" }
     val displaySize: String
@@ -359,6 +429,47 @@ class StoreApp(
         }
     val ratingLabel: String
         get() = if (reviews.isEmpty()) "—" else String.format(Locale.US, "%.1f", averageRating)
+
+    /** Копия карточки с изменёнными полями (лайки и отзывы сохраняются). */
+    fun withChanges(
+        name: String = this.name,
+        description: String = this.description,
+        version: String = this.version,
+        sizeMb: Float = this.sizeMb,
+        iconUrl: String = this.iconUrl,
+        apkUrl: String = this.apkUrl,
+        cardColor: CardColor = this.cardColor,
+        moderationStatus: ModerationStatus = this.moderationStatus
+    ): StoreApp {
+        val updated = StoreApp(
+            id = id,
+            name = name,
+            kind = kind,
+            version = version,
+            description = description,
+            iconUrl = iconUrl,
+            apkUrl = apkUrl,
+            discordUrl = discordUrl,
+            initialLikes = likes,
+            initialReviews = reviews.toList(),
+            status = status,
+            screenshots = screenshots,
+            tags = tags,
+            sizeMb = sizeMb,
+            ageRating = ageRating,
+            downloads = downloads,
+            developerId = developerId,
+            developerName = developerName,
+            official = official,
+            createdAt = createdAt,
+            authorId = authorId,
+            isCreatorApp = isCreatorApp,
+            cardColor = cardColor,
+            moderationStatus = moderationStatus
+        )
+        updated.liked = liked
+        return updated
+    }
 }
 
 /** Официальная карточка создателя: Ghastly Tok в разработке. */
@@ -383,7 +494,10 @@ fun officialGhastlyTok(): StoreApp = StoreApp(
     downloads = 0,
     developerId = OFFICIAL_DEVELOPER_ID,
     developerName = OWNER_USERNAME,
-    official = true
+    official = true,
+    authorId = OFFICIAL_DEVELOPER_ID,
+    isCreatorApp = true,
+    moderationStatus = ModerationStatus.APPROVED
 )
 
 fun formatRating(value: Float): String = String.format(Locale.US, "%.1f", value)

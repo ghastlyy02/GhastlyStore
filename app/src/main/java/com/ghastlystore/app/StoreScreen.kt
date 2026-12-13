@@ -17,15 +17,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,8 +51,13 @@ import java.util.Locale
  */
 @Composable
 fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues) {
-    val list = state.appsFor(kind)
+    val list = state.regularAppsFor(kind)
     val official = state.officialApp()
+    val creators = state.creatorApps(kind)
+    val creatorRows = buildList {
+        if (kind == StoreKind.APP && official != null) add(official)
+        addAll(creators)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -101,7 +110,7 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             item { LoadingRow("Загружаем каталог…") }
         }
 
-        if (kind == StoreKind.APP && official != null) {
+        if (creatorRows.isNotEmpty()) {
             item {
                 Text(
                     text = "От создателя",
@@ -111,8 +120,8 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                     modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
                 )
             }
-            item(key = official.id) {
-                StoreRow(state = state, app = official)
+            items(creatorRows, key = { it.id }) { creatorApp ->
+                StoreRow(state = state, app = creatorApp)
             }
             item {
                 Spacer(Modifier.height(10.dp))
@@ -155,14 +164,27 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
 /** Строка каталога как в Google Play. */
 @Composable
 fun StoreRow(state: StoreState, app: StoreApp) {
+    val pastel = app.cardColor.pastel
+    val container = if (pastel) {
+        Color(app.cardColor.base)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val titleColor = if (pastel) PastelTitleColor else MaterialTheme.colorScheme.onSurface
+    val bodyColor = if (pastel) PastelBodyColor else MaterialTheme.colorScheme.onSurfaceVariant
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(container)
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                color = if (pastel) {
+                    Color.Black.copy(alpha = 0.08f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                },
                 shape = RoundedCornerShape(24.dp)
             )
             .springClick { state.openDetail(app) }
@@ -177,23 +199,57 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     text = app.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (app.official) {
+                if (app.fromCreator) {
                     Spacer(Modifier.width(6.dp))
                     VerifiedBadge(size = 15.dp)
+                }
+                if (state.canEditApp(app)) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.07f))
+                            .springClick { state.openEditApp(app) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Редактировать ${app.name}",
+                            tint = titleColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = app.displayDeveloper,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = bodyColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (app.pending || app.rejected) {
+                Spacer(Modifier.height(5.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (app.pending) Color(0xFFFFE8C7) else Color(0xFFFFDAD6),
+                    contentColor = if (app.pending) Color(0xFF5D4200) else Color(0xFF410002)
+                ) {
+                    Text(
+                        text = app.moderationStatus.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -206,20 +262,23 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                 Text(
                     text = app.ratingLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor
                 )
                 Dot()
                 Text(
                     text = app.displaySize,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = bodyColor,
                     maxLines = 1
                 )
                 Dot()
                 Text(
                     text = app.displayDownloads,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (app.inDevelopment) {
+                    color = if (pastel) {
+                        PastelBodyColor
+                    } else if (app.inDevelopment) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant

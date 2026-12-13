@@ -27,17 +27,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +78,8 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var selectedStars by remember(app.id) { mutableIntStateOf(0) }
     var reviewText by remember(app.id) { mutableStateOf("") }
     var previewUrl by remember { mutableStateOf<String?>(null) }
+    var rejectDialog by remember(app.id) { mutableStateOf(false) }
+    var rejectReason by remember(app.id) { mutableStateOf("") }
 
     val isDownloading = state.downloadingId == app.id
 
@@ -98,7 +107,15 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    if (app.official) {
+                    if (state.canEditApp(app)) {
+                        IconButton(onClick = { state.openEditApp(app) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Редактировать приложение"
+                            )
+                        }
+                    }
+                    if (app.fromCreator) {
                         LabelChip("Официально")
                     }
                 }
@@ -124,7 +141,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (app.official) {
+                            if (app.fromCreator) {
                                 Spacer(Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.Verified,
@@ -164,6 +181,101 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            // ---------- Модерация ----------
+            if (app.pending || app.rejected) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (app.pending) Color(0xFFFFF3D6) else Color(0xFFFFE4E1),
+                        contentColor = Color(0xFF3A2A00)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                text = if (app.pending) "Ждёт проверки модерации"
+                                else "Публикация отклонена",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = if (app.pending) {
+                                    "Приложение появится в каталоге после одобрения модератором."
+                                } else {
+                                    "Исправьте замечания и сохраните изменения — мы отправим его на повторную проверку."
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.canModerate && app.pending) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Панель модерации",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { state.approveApp(app) },
+                            enabled = state.moderationBusyId == null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape
+                        ) {
+                            Text("Одобрить и опубликовать", fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { rejectDialog = true },
+                            enabled = state.moderationBusyId == null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text("Отклонить", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (state.canModerate && app.apkUrl.isNotBlank()) {
+                item {
+                    OutlinedButton(
+                        onClick = { state.downloadApkToFiles(app) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .height(50.dp),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Скачать APK в файлы", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -456,11 +568,52 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         )
                     } else {
                         app.reviews.take(20).forEach { review ->
-                            ReviewRow(state = state, review = review)
+                            ReviewRow(state = state, review = review, app = app)
                         }
                     }
                 }
             }
+        }
+
+        if (rejectDialog) {
+            AlertDialog(
+                onDismissRequest = { rejectDialog = false },
+                title = { Text("Причина отклонения") },
+                text = {
+                    Column {
+                        Text(
+                            text = "Автор получит уведомление с этой причиной.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FormField(
+                            value = rejectReason,
+                            onValueChange = { rejectReason = it },
+                            label = "Причина",
+                            singleLine = false,
+                            minLines = 3
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            state.rejectApp(app, rejectReason)
+                            rejectDialog = false
+                            rejectReason = ""
+                        },
+                        enabled = rejectReason.isNotBlank()
+                    ) {
+                        Text("Отклонить")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { rejectDialog = false }) {
+                        Text("Отмена")
+                    }
+                }
+            )
         }
 
         previewUrl?.let { url ->
@@ -540,8 +693,14 @@ private fun RatingStar(index: Int, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ReviewRow(state: StoreState, review: Review) {
+private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
     val author = state.profileForName(review.author)
+    val mineReview = review.author.equals(state.profile?.username, ignoreCase = true)
+    val canDelete = state.canModerate || mineReview
+    var menuOpen by remember { mutableStateOf(false) }
+    var warnOpen by remember { mutableStateOf(false) }
+    var warnText by remember { mutableStateOf("") }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -587,6 +746,58 @@ private fun ReviewRow(state: StoreState, review: Review) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (canDelete || (state.canModerate && !mineReview)) {
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Действия с отзывом",
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false }
+                        ) {
+                            if (canDelete) {
+                                DropdownMenuItem(
+                                    text = { Text("Удалить отзыв") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        state.deleteReview(app, review)
+                                    }
+                                )
+                            }
+                            if (state.canModerate && !mineReview) {
+                                DropdownMenuItem(
+                                    text = { Text("Предупредить автора") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        warnOpen = true
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(2.dp))
             Stars(rating = review.stars.toFloat(), starSize = 13.dp)
@@ -599,5 +810,45 @@ private fun ReviewRow(state: StoreState, review: Review) {
                 )
             }
         }
+    }
+
+    if (warnOpen) {
+        AlertDialog(
+            onDismissRequest = { warnOpen = false },
+            title = { Text("Предупреждение автору") },
+            text = {
+                Column {
+                    Text(
+                        text = "Пользователь ${review.author} получит уведомление.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FormField(
+                        value = warnText,
+                        onValueChange = { warnText = it },
+                        label = "Текст предупреждения",
+                        singleLine = false,
+                        minLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.warnAuthor(author?.id ?: "", review.author, warnText)
+                        warnOpen = false
+                        warnText = ""
+                    },
+                    enabled = warnText.isNotBlank()
+                ) {
+                    Text("Отправить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { warnOpen = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }

@@ -83,7 +83,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         sizeMb: Float = 0f,
         ageRating: String = "12+",
         developerId: String = "",
-        developerName: String = ""
+        developerName: String = "",
+        authorId: String = "",
+        isCreatorApp: Boolean = false,
+        cardColor: CardColor = CardColor.STANDARD,
+        moderationStatus: ModerationStatus = ModerationStatus.APPROVED
     ): StoreApp = withContext(Dispatchers.IO) {
         val screenshotsJson = JSONArray()
         screenshots.forEach { screenshotsJson.put(it) }
@@ -108,9 +112,17 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("downloads", 0)
             put("developer_id", developerId)
             put("developer_name", developerName)
+            put("author_id", authorId)
+            put("is_creator_app", isCreatorApp)
+            put("card_color", cardColor.id)
+            put("moderation_status", moderationStatus.id)
         }
 
         val optional = listOf(
+            "author_id",
+            "is_creator_app",
+            "card_color",
+            "moderation_status",
             "developer_name",
             "developer_id",
             "downloads",
@@ -164,7 +176,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 ageRating = ageRating,
                 downloads = 0,
                 developerId = developerId,
-                developerName = developerName
+                developerName = developerName,
+                authorId = authorId,
+                isCreatorApp = isCreatorApp,
+                cardColor = cardColor,
+                moderationStatus = moderationStatus
             )
         }
         created
@@ -180,6 +196,138 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         withContext(Dispatchers.IO) {
             val payload = JSONObject().put("downloads", downloads.coerceAtLeast(0)).toString()
             val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload)
+            code in 200..299
+        }
+
+    /** Редактирование своей публикации: текст, версия, размер, иконка, APK и цвет. */
+    suspend fun updateApp(
+        appId: String,
+        name: String,
+        description: String,
+        version: String,
+        sizeMb: Float,
+        iconUrl: String,
+        apkUrl: String,
+        cardColor: CardColor
+    ): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("name", name)
+            put("description", description)
+            put("version", version)
+            put("size_mb", sizeMb.toDouble())
+            put("icon_url", iconUrl)
+            put("apk_url", apkUrl)
+            put("card_color", cardColor.id)
+        }
+        val (code, body) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
+        if (code in 200..299) return@withContext true
+        // Схема без card_color: сохраняем всё остальное.
+        if (body.contains("card_color")) {
+            payload.remove("card_color")
+            val (retryCode, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
+            return@withContext retryCode in 200..299
+        }
+        false
+    }
+
+    /** Модерация: pending / approved / rejected. */
+    suspend fun moderateApp(appId: String, status: ModerationStatus): Boolean =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().put("moderation_status", status.id).toString()
+            val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload)
+            code in 200..299
+        }
+
+    suspend fun deleteReview(reviewId: String): Boolean = withContext(Dispatchers.IO) {
+        val (code, _) = request("/rest/v1/reviews?id=eq.${enc(reviewId)}", "DELETE")
+        code in 200..299
+    }
+
+    suspend fun deleteNews(newsId: String): Boolean = withContext(Dispatchers.IO) {
+        val (code, _) = request("/rest/v1/news?id=eq.${enc(newsId)}", "DELETE")
+        code in 200..299
+    }
+
+    /** Кто может проверять приложения: владелец и профили с бейджем модератора/создателя. */
+    suspend fun fetchModeratorIds(): Set<String> = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/profiles?select=id,username,badges&limit=500",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptySet()
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = HashSet<String>()
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val username = row.optString("username")
+            val id = row.optString("id")
+            if (id.isBlank()) continue
+            val badges = parseStringList(row.opt("badges")).map { it.lowercase() }
+            if (isOwnerName(username) ||
+                badges.contains(BadgeKind.MODERATOR.id()) ||
+                badges.contains(BadgeKind.CREATOR.id())
+            ) {
+                result.add(id)
+            }
+        }
+        result
+    }
+
+    // ----------------------------------------------------------- уведомления
+
+    suspend fun fetchNotifications(userId: String): List<AppNotification> =
+        withContext(Dispatchers.IO) {
+            if (userId.isBlank()) return@withContext emptyList()
+            val (code, body) = request(
+                "/rest/v1/notifications?user_id=eq.${enc(userId)}" +
+                    "&order=created_at.desc&limit=100",
+                "GET"
+            )
+            if (code !in 200..299) return@withContext emptyList()
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            val result = ArrayList<AppNotification>(array.length())
+            for (index in 0 until array.length()) {
+                result.add(array.getJSONObject(index).toNotification())
+            }
+            result
+        }
+
+    suspend fun sendNotification(
+        userId: String,
+        title: String,
+        body: String,
+        appId: String = "",
+        appName: String = "",
+        kind: String = "info"
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext false
+        val payload = JSONObject().apply {
+            put("user_id", userId)
+            put("title", title)
+            put("body", body)
+            put("app_id", appId)
+            put("app_name", appName)
+            put("kind", kind)
+        }
+        val (code, _) = request("/rest/v1/notifications", "POST", payload.toString())
+        code in 200..299
+    }
+
+    suspend fun markNotificationRead(id: String): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("is_read", true).toString()
+        val (code, _) = request("/rest/v1/notifications?id=eq.${enc(id)}", "PATCH", payload)
+        code in 200..299
+    }
+
+    suspend fun markAllNotificationsRead(userId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (userId.isBlank()) return@withContext false
+            val payload = JSONObject().put("is_read", true).toString()
+            val (code, _) = request(
+                "/rest/v1/notifications?user_id=eq.${enc(userId)}&is_read=eq.false",
+                "PATCH",
+                payload
+            )
             code in 200..299
         }
 
@@ -1418,8 +1566,27 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         developerId = optString("developer_id"),
         developerName = optString("developer_name"),
         official = optString("id") == OFFICIAL_APP_ID,
-        createdAt = optString("created_at")
+        createdAt = optString("created_at"),
+        authorId = optString("author_id"),
+        isCreatorApp = optBoolean("is_creator_app", false) ||
+            optString("id") == OFFICIAL_APP_ID ||
+            isOwnerName(optString("developer_name")),
+        cardColor = CardColor.from(optString("card_color")),
+        moderationStatus = ModerationStatus.from(optString("moderation_status"))
     )
+
+    private fun JSONObject.toNotification(): AppNotification =
+        AppNotification(
+            id = optString("id").ifBlank { "local-${System.currentTimeMillis()}" },
+            userId = optString("user_id"),
+            title = optString("title").ifBlank { "Уведомление" },
+            body = optString("body"),
+            appId = optString("app_id"),
+            appName = optString("app_name"),
+            kind = optString("kind").ifBlank { "info" },
+            isRead = optBoolean("is_read", false),
+            createdAt = optString("created_at")
+        )
 
     private fun JSONObject.toNews(): NewsItem {
         val createdAt = optString("created_at")

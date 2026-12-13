@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -166,6 +167,8 @@ fun PostCard(
     val author = state.profileForPost(post)
     var menuOpen by remember(post.id) { mutableStateOf(false) }
     var confirmDelete by remember(post.id) { mutableStateOf(false) }
+    var warnOpen by remember(post.id) { mutableStateOf(false) }
+    var warnText by remember(post.id) { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -227,24 +230,26 @@ fun PostCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (mine) {
+                if (mine || state.canModerate) {
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = "Меню поста")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (mine) {
+                                DropdownMenuItem(
+                                    text = { Text("Изменить") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        state.openPostComposer(post)
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text("Изменить") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    state.openPostComposer(post)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Удалить") },
+                                text = { Text(if (mine) "Удалить" else "Удалить (модерация)") },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Rounded.Delete,
@@ -258,6 +263,22 @@ fun PostCard(
                                     confirmDelete = true
                                 }
                             )
+                            if (state.canModerate && !mine) {
+                                DropdownMenuItem(
+                                    text = { Text("Предупредить автора") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.VerifiedUser,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        warnOpen = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -322,8 +343,8 @@ fun PostCard(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
-            title = { Text("Удалить пост?") },
-            text = { Text("Пост исчезнет из ленты и из вашего профиля. Это действие нельзя отменить.") },
+            title = { Text(if (mine) "Удалить пост?" else "Удалить пост (модерация)?") },
+            text = { Text("Пост исчезнет из ленты и из профиля автора. Это действие нельзя отменить.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -336,6 +357,44 @@ fun PostCard(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (warnOpen) {
+        AlertDialog(
+            onDismissRequest = { warnOpen = false },
+            title = { Text("Предупреждение автору") },
+            text = {
+                Column {
+                    Text(
+                        text = "Пользователь ${post.username} получит уведомление в ящик сообщений.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FormField(
+                        value = warnText,
+                        onValueChange = { warnText = it },
+                        label = "Текст предупреждения",
+                        singleLine = false,
+                        minLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.warnAuthor(post.userId, post.username, warnText)
+                        warnOpen = false
+                        warnText = ""
+                    },
+                    enabled = warnText.isNotBlank()
+                ) {
+                    Text("Отправить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { warnOpen = false }) { Text("Отмена") }
             }
         )
     }

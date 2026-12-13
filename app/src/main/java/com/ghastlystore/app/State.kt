@@ -1,8 +1,10 @@
 package com.ghastlystore.app
 
 import android.content.Context
+import android.app.DownloadManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,15 +35,22 @@ data class PublishRequest(
     val sizeMb: Float,
     val ageRating: String,
     val screenshots: List<Uri> = emptyList(),
-    val screenshotUrls: List<String> = emptyList()
+    val screenshotUrls: List<String> = emptyList(),
+    val cardColor: CardColor = CardColor.STANDARD,
+    val iconUri: Uri? = null
 ) {
-    fun toLocalApp(developerId: String, developerName: String): StoreApp = StoreApp(
+    fun toLocalApp(
+        developerId: String,
+        developerName: String,
+        moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
+        isCreatorApp: Boolean = isOwnerName(developerName)
+    ): StoreApp = StoreApp(
         id = "local-${System.currentTimeMillis()}",
         name = name,
         kind = kind,
         version = version.ifBlank { "1.0.0" },
         description = description,
-        iconUrl = iconUrl,
+        iconUrl = iconUrl.ifBlank { iconUri?.toString() ?: "" },
         apkUrl = apkUrl,
         discordUrl = "",
         status = AppStatus.RELEASED,
@@ -51,7 +60,11 @@ data class PublishRequest(
         ageRating = ageRating,
         downloads = 0,
         developerId = developerId,
-        developerName = developerName
+        developerName = developerName,
+        authorId = developerId,
+        isCreatorApp = isCreatorApp,
+        cardColor = cardColor,
+        moderationStatus = moderationStatus
     )
 }
 
@@ -150,6 +163,18 @@ class StoreState(
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
 
+    // Ящик уведомлений
+    var notifications by mutableStateOf<List<AppNotification>>(emptyList())
+    var notificationsOpen by mutableStateOf(false)
+    var notificationsLoading by mutableStateOf(false)
+    private var moderatorIds: Set<String> = emptySet()
+
+    // Редактирование приложения разработчиком
+    var editingApp by mutableStateOf<StoreApp?>(null)
+    var editingSaving by mutableStateOf(false)
+    var editingProgress by mutableIntStateOf(0)
+    var moderationBusyId by mutableStateOf<String?>(null)
+
     // Личные сообщения
     var dialogTarget by mutableStateOf<Profile?>(null)
     var messages by mutableStateOf<List<DirectMessage>>(emptyList())
@@ -203,6 +228,14 @@ class StoreState(
     val isOwner: Boolean get() = profile?.isOwner == true
     val canPostNews: Boolean get() = isOwner
     val canPublishApps: Boolean get() = devMode
+
+    /** Модерация: владелец, бейдж модератора или создателя. */
+    val canModerate: Boolean
+        get() = isOwner || profile?.badges?.any {
+            it == BadgeKind.MODERATOR || it == BadgeKind.CREATOR
+        } == true
+
+    val unreadNotifications: Int get() = notifications.count { !it.isRead }
     val ghostFrameEnabled: Boolean
         get() = profile?.ghostFrame == true &&
             profile?.badges?.contains(BadgeKind.CREATOR) == true &&
@@ -321,6 +354,7 @@ class StoreState(
         refreshDialogs()
         refreshFriends()
         refreshMySocial()
+        refreshNotifications()
     }
 
     fun logout() {
@@ -338,6 +372,9 @@ class StoreState(
         news.clear()
         feed.clear()
         detailApp = null
+        notifications = emptyList()
+        notificationsOpen = false
+        editingApp = null
         showOwnerBadge = false
         authorTarget = null
         publicProfileTarget = null
@@ -381,6 +418,7 @@ class StoreState(
         refreshDialogs()
         refreshFriends()
         refreshMySocial()
+        refreshNotifications()
     }
 
     // ------------------------------------------------------------- загрузка
@@ -451,7 +489,10 @@ class StoreState(
             downloads = 0,
             developerId = OFFICIAL_DEVELOPER_ID,
             developerName = OWNER_USERNAME,
-            official = true
+            official = true,
+            authorId = OFFICIAL_DEVELOPER_ID,
+            isCreatorApp = true,
+            moderationStatus = ModerationStatus.APPROVED
         )
     }
 
@@ -1186,13 +1227,24 @@ class StoreState(
             return
         }
         val me = profile ?: return
+        val creator = isOwnerName(me.username)
+        val initialStatus =
+            if (canModerate) ModerationStatus.APPROVED else ModerationStatus.PENDING
         if (!supabase.isConfigured) {
-            val local = request.toLocalApp(userId, me.username.ifBlank { "Разработчик" })
+            val local = request.toLocalApp(
+                developerId = userId,
+                developerName = me.username.ifBlank { "Разработчик" },
+                moderationStatus = initialStatus,
+                isCreatorApp = creator
+            )
             apps.add(0, local)
             myApps = listOf(local) + myApps
             tab = if (request.kind == StoreKind.GAME) AppTab.GAMES else AppTab.APPS
             showPublishApp = false
-            toast("«${local.name}» добавлено локально")
+            toast(
+                if (local.pending) "«${local.name}» отправлено на модерацию"
+                else "«${local.name}» добавлено локально"
+            )
             return
         }
         publishing = true
@@ -1233,13 +1285,34 @@ class StoreState(
                     }
                 }
 
+                val iconFinal = if (request.iconUri != null) {
+                    try {
+                        val bytes = withContext(Dispatchers.IO) {
+                            ImageUtils.compressToJpeg(context, request.iconUri, maxSize = 512, quality = 88)
+                        }
+                        withContext(Dispatchers.IO) {
+                            supabase.uploadImageBytes(
+                                objectPath = "icons/${userId}_${System.currentTimeMillis()}.jpg",
+                                bytes = bytes,
+                                mime = "image/jpeg",
+                                onProgress = { publishAppProgress = it }
+                            )
+                        }
+                    } catch (e: Throwable) {
+                        toast("Иконка не загружена: ${e.message ?: "нет сети"}")
+                        request.iconUrl.trim()
+                    }
+                } else {
+                    request.iconUrl.trim()
+                }
+
                 val created = supabase.createApp(
                     name = request.name,
                     kind = request.kind,
                     category = request.category,
                     version = request.version,
                     description = request.description,
-                    iconUrl = request.iconUrl,
+                    iconUrl = iconFinal,
                     apkUrl = apkUrl,
                     discordUrl = "",
                     status = AppStatus.RELEASED,
@@ -1251,18 +1324,431 @@ class StoreState(
                     sizeMb = request.sizeMb,
                     ageRating = request.ageRating,
                     developerId = userId,
-                    developerName = me.username.ifBlank { "Разработчик" }
+                    developerName = me.username.ifBlank { "Разработчик" },
+                    authorId = userId,
+                    isCreatorApp = creator,
+                    cardColor = request.cardColor,
+                    moderationStatus = initialStatus
                 )
                 apps.add(0, created)
                 myApps = listOf(created) + myApps
                 tab = if (request.kind == StoreKind.GAME) AppTab.GAMES else AppTab.APPS
                 showPublishApp = false
-                toast("«${created.name}» опубликовано")
+                if (created.pending) {
+                    toast("«${created.name}» отправлено на модерацию")
+                    notifyModerators(created)
+                } else {
+                    toast("«${created.name}» опубликовано")
+                }
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось опубликовать")
             } finally {
                 publishing = false
                 publishAppProgress = 0
+            }
+        }
+    }
+
+    // ------------------------------------------------------- уведомления
+
+    fun refreshNotifications() {
+        val me = userId
+        if (!supabase.isConfigured || me.isBlank()) return
+        scope.launch {
+            notificationsLoading = true
+            try {
+                notifications = supabase.fetchNotifications(me)
+            } catch (e: Exception) {
+                // Таблица notifications может быть ещё не создана.
+            } finally {
+                notificationsLoading = false
+            }
+        }
+    }
+
+    fun openNotifications() {
+        notificationsOpen = true
+        refreshNotifications()
+    }
+
+    fun markNotificationRead(note: AppNotification) {
+        if (!note.isRead) {
+            notifications = notifications.map {
+                if (it.id == note.id) it.copy(isRead = true) else it
+            }
+        }
+        if (!supabase.isConfigured) return
+        scope.launch {
+            try {
+                supabase.markNotificationRead(note.id)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        notifications = notifications.map { it.copy(isRead = true) }
+        if (!supabase.isConfigured) return
+        val me = userId
+        scope.launch {
+            try {
+                supabase.markAllNotificationsRead(me)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    /** Нажатие на уведомление: прочитано + сразу открываем детали приложения. */
+    fun openNotification(note: AppNotification) {
+        markNotificationRead(note)
+        notificationsOpen = false
+        if (note.appId.isBlank()) return
+        val existing = apps.firstOrNull { it.id == note.appId }
+        if (existing != null) {
+            openDetail(existing)
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Приложение недоступно")
+            return
+        }
+        scope.launch {
+            try {
+                val found = supabase.fetchApps().firstOrNull { it.id == note.appId }
+                if (found == null) {
+                    toast("Приложение не найдено")
+                } else {
+                    if (apps.none { it.id == found.id }) apps.add(0, found)
+                    openDetail(found)
+                }
+            } catch (e: Exception) {
+                toast("Не удалось открыть приложение")
+            }
+        }
+    }
+
+    // --------------------------------------------------------- модерация
+
+    fun isMine(app: StoreApp): Boolean =
+        (app.authorId.isNotBlank() && app.authorId == userId) ||
+            (app.developerId.isNotBlank() && app.developerId == userId) ||
+            (isOwner && app.fromCreator)
+
+    fun canEditApp(app: StoreApp): Boolean = (canModerate && isOwner) || isMine(app)
+
+    private fun authorIdOf(app: StoreApp): String =
+        app.authorId.ifBlank { app.developerId }
+
+    private suspend fun loadModeratorIds(): Set<String> {
+        if (moderatorIds.isNotEmpty()) return moderatorIds
+        moderatorIds = try {
+            supabase.fetchModeratorIds()
+        } catch (e: Exception) {
+            emptySet()
+        }
+        return moderatorIds
+    }
+
+    private suspend fun notifyModerators(app: StoreApp) {
+        val ids = loadModeratorIds()
+        ids.filter { it.isNotBlank() && it != userId }.forEach { id ->
+            try {
+                supabase.sendNotification(
+                    userId = id,
+                    title = "Новое приложение ждёт модерации",
+                    body = "Это приложение ждёт модерации, пожалуйста проверьте его!",
+                    appId = app.id,
+                    appName = app.name,
+                    kind = "moderation"
+                )
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun replaceApp(updated: StoreApp) {
+        val index = apps.indexOfFirst { it.id == updated.id }
+        if (index >= 0) apps[index] = updated else apps.add(0, updated)
+        myApps = myApps.map { if (it.id == updated.id) updated else it }
+        if (detailApp?.id == updated.id) detailApp = updated
+        if (editingApp?.id == updated.id) editingApp = updated
+    }
+
+    fun approveApp(app: StoreApp) {
+        if (!canModerate || moderationBusyId != null) return
+        if (!supabase.isConfigured) {
+            toast("Модерация доступна онлайн")
+            return
+        }
+        moderationBusyId = app.id
+        scope.launch {
+            try {
+                if (!supabase.moderateApp(app.id, ModerationStatus.APPROVED)) {
+                    toast("Не удалось одобрить приложение")
+                    return@launch
+                }
+                replaceApp(app.withChanges(moderationStatus = ModerationStatus.APPROVED))
+                val author = authorIdOf(app)
+                if (author.isNotBlank() && author != OFFICIAL_DEVELOPER_ID) {
+                    try {
+                        supabase.sendNotification(
+                            userId = author,
+                            title = "Приложение опубликовано",
+                            body = "Ваше приложение прошло модерацию и опубликовалось в сторе!",
+                            appId = app.id,
+                            appName = app.name,
+                            kind = "approved"
+                        )
+                    } catch (e: Exception) {
+                    }
+                }
+                toast("«${app.name}» опубликовано")
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось одобрить приложение")
+            } finally {
+                moderationBusyId = null
+            }
+        }
+    }
+
+    fun rejectApp(app: StoreApp, reason: String) {
+        if (!canModerate || moderationBusyId != null) return
+        if (!supabase.isConfigured) {
+            toast("Модерация доступна онлайн")
+            return
+        }
+        val why = reason.trim().ifBlank { "правила магазина нарушены" }
+        moderationBusyId = app.id
+        scope.launch {
+            try {
+                if (!supabase.moderateApp(app.id, ModerationStatus.REJECTED)) {
+                    toast("Не удалось отклонить приложение")
+                    return@launch
+                }
+                replaceApp(app.withChanges(moderationStatus = ModerationStatus.REJECTED))
+                val author = authorIdOf(app)
+                if (author.isNotBlank() && author != OFFICIAL_DEVELOPER_ID) {
+                    try {
+                        supabase.sendNotification(
+                            userId = author,
+                            title = "Приложение не прошло модерацию",
+                            body = "Ваше приложение не прошло модерацию. Причина: $why",
+                            appId = app.id,
+                            appName = app.name,
+                            kind = "rejected"
+                        )
+                    } catch (e: Exception) {
+                    }
+                }
+                toast("«${app.name}» отклонено")
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось отклонить приложение")
+            } finally {
+                moderationBusyId = null
+            }
+        }
+    }
+
+    /** Предупреждение автору поста или отзыва — уведомлением в ящик. */
+    fun warnAuthor(targetId: String, targetName: String, text: String) {
+        if (!canModerate) return
+        val reason = text.trim().ifBlank { "Пожалуйста, соблюдайте правила сообщества." }
+        val id = targetId.ifBlank { profileForName(targetName)?.id ?: "" }
+        if (id.isBlank()) {
+            toast("Не удалось найти автора")
+            return
+        }
+        if (!supabase.isConfigured) return
+        scope.launch {
+            try {
+                val ok = supabase.sendNotification(
+                    userId = id,
+                    title = "Предупреждение от модерации",
+                    body = reason,
+                    kind = "warning"
+                )
+                toast(if (ok) "Предупреждение отправлено" else "Не удалось отправить предупреждение")
+            } catch (e: Exception) {
+                toast("Не удалось отправить предупреждение")
+            }
+        }
+    }
+
+    fun openEditApp(app: StoreApp) {
+        if (!canEditApp(app)) {
+            toast("Редактировать может только автор")
+            return
+        }
+        editingApp = app
+    }
+
+    fun closeEditApp() {
+        if (!editingSaving) editingApp = null
+    }
+
+    /** Сохранение своей публикации: новый APK, иконка и остальные поля. */
+    fun saveEditedApp(
+        app: StoreApp,
+        name: String,
+        description: String,
+        version: String,
+        sizeMb: Float,
+        iconUrl: String,
+        cardColor: CardColor,
+        apkUri: Uri?,
+        apkFileName: String,
+        iconUri: Uri?
+    ) {
+        if (editingSaving) return
+        if (!canEditApp(app)) {
+            toast("Редактировать может только автор")
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Редактирование доступно онлайн")
+            return
+        }
+        editingSaving = true
+        editingProgress = 0
+        scope.launch {
+            try {
+                val newApkUrl = if (apkUri != null) {
+                    supabase.uploadUri(
+                        context = context,
+                        uri = apkUri,
+                        fileName = apkFileName.ifBlank { "update.apk" },
+                        folder = "apk",
+                        mime = "application/vnd.android.package-archive",
+                        onProgress = { editingProgress = it }
+                    )
+                } else {
+                    app.apkUrl
+                }
+                val newIconUrl = if (iconUri != null) {
+                    val bytes = withContext(Dispatchers.IO) {
+                        ImageUtils.compressToJpeg(context, iconUri, maxSize = 512, quality = 88)
+                    }
+                    withContext(Dispatchers.IO) {
+                        supabase.uploadImageBytes(
+                            objectPath = "icons/${app.id}_${System.currentTimeMillis()}.jpg",
+                            bytes = bytes,
+                            mime = "image/jpeg",
+                            onProgress = { editingProgress = it }
+                        )
+                    }
+                } else {
+                    iconUrl.trim()
+                }
+                val ok = supabase.updateApp(
+                    appId = app.id,
+                    name = name,
+                    description = description,
+                    version = version,
+                    sizeMb = sizeMb,
+                    iconUrl = newIconUrl,
+                    apkUrl = newApkUrl,
+                    cardColor = cardColor
+                )
+                if (!ok) {
+                    toast("Не удалось сохранить изменения")
+                    return@launch
+                }
+                var updated = app.withChanges(
+                    name = name,
+                    description = description,
+                    version = version,
+                    sizeMb = sizeMb,
+                    iconUrl = newIconUrl,
+                    apkUrl = newApkUrl,
+                    cardColor = cardColor
+                )
+                // Отклонённую публикацию после правок снова отправляем на проверку.
+                if (app.rejected && !canModerate) {
+                    if (supabase.moderateApp(app.id, ModerationStatus.PENDING)) {
+                        updated = updated.withChanges(moderationStatus = ModerationStatus.PENDING)
+                    }
+                }
+                replaceApp(updated)
+                editingApp = null
+                toast(
+                    if (updated.pending) "Изменения отправлены на модерацию"
+                    else "Приложение обновлено"
+                )
+                if (updated.pending) notifyModerators(updated)
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось сохранить изменения")
+            } finally {
+                editingSaving = false
+                editingProgress = 0
+            }
+        }
+    }
+
+    /** Модератору: сохранить APK в Downloads без запуска установки. */
+    fun downloadApkToFiles(app: StoreApp) {
+        val url = app.apkUrl.trim()
+        if (!url.startsWith("http", ignoreCase = true)) {
+            toast("У приложения нет ссылки на APK")
+            return
+        }
+        try {
+            val safeName = app.name.replace(Regex("[^A-Za-z0-9._-]+"), "_")
+                .trim('_')
+                .ifBlank { "app" }
+            val version = app.version.replace(Regex("[^A-Za-z0-9._-]+"), "_")
+            val fileName = "$safeName-$version.apk"
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle("${app.name} — APK")
+                .setDescription("Сохраняется в Downloads")
+                .setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                .setMimeType("application/vnd.android.package-archive")
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            toast("APK сохраняется в Downloads: $fileName")
+        } catch (e: Exception) {
+            toast("Не удалось скачать APK: ${e.message ?: "нет доступа"}")
+        }
+    }
+
+    fun deleteReview(app: StoreApp, review: Review) {
+        if (!canModerate && !review.author.equals(profile?.username, ignoreCase = true)) return
+        if (!supabase.isConfigured) {
+            app.reviews.removeAll { it.id == review.id }
+            return
+        }
+        scope.launch {
+            try {
+                if (supabase.deleteReview(review.id)) {
+                    app.reviews.removeAll { it.id == review.id }
+                    toast("Отзыв удалён")
+                } else {
+                    toast("Не удалось удалить отзыв")
+                }
+            } catch (e: Exception) {
+                toast("Не удалось удалить отзыв: ${e.message ?: "нет сети"}")
+            }
+        }
+    }
+
+    fun deleteNews(item: NewsItem) {
+        if (!canModerate) return
+        if (!supabase.isConfigured) {
+            news.removeAll { it.id == item.id }
+            return
+        }
+        scope.launch {
+            try {
+                if (supabase.deleteNews(item.id)) {
+                    news.removeAll { it.id == item.id }
+                    toast("Новость удалена")
+                } else {
+                    toast("Не удалось удалить новость")
+                }
+            } catch (e: Exception) {
+                toast("Не удалось удалить новость: ${e.message ?: "нет сети"}")
             }
         }
     }
@@ -1876,12 +2362,30 @@ class StoreState(
 
     fun appsFor(kind: StoreKind): List<StoreApp> =
         apps.filter { it.kind == kind && it.id != OFFICIAL_APP_ID }
+            .filter { app ->
+                // Одобренное видят все; на проверке — модераторы и сам автор.
+                app.moderationStatus == ModerationStatus.APPROVED ||
+                    canModerate ||
+                    isMine(app)
+            }
             .filter {
                 search.isBlank() ||
                     it.name.contains(search, ignoreCase = true) ||
                     it.displayDeveloper.contains(search, ignoreCase = true) ||
                     it.tags.any { tag -> tag.contains(search, ignoreCase = true) }
             }
+
+    /** Приложения и игры, опубликованные с профиля !Ghastly. */
+    fun creatorApps(kind: StoreKind): List<StoreApp> =
+        apps.filter {
+            it.kind == kind &&
+                it.id != OFFICIAL_APP_ID &&
+                it.fromCreator &&
+                (it.moderationStatus == ModerationStatus.APPROVED || canModerate || isMine(it))
+        }
+
+    fun regularAppsFor(kind: StoreKind): List<StoreApp> =
+        appsFor(kind).filterNot { it.fromCreator }
 
     fun officialApp(): StoreApp? = apps.firstOrNull { it.id == OFFICIAL_APP_ID }
 
