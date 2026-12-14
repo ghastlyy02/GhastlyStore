@@ -88,62 +88,6 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/** Вход в Dev-режим: принимает любой текст, без фильтров и ограничений. */
-@Composable
-fun PinDialog(onDismiss: () -> Unit, onSuccess: () -> Unit) {
-    var value by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-        title = { Text("Секретный вход") },
-        text = {
-            Column {
-                Text(
-                    text = "Введите пароль разработчика, чтобы включить Dev-режим: публикацию приложений и новостей.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = {
-                        value = it
-                        error = false
-                    },
-                    label = { Text("Пароль") },
-                    singleLine = true,
-                    isError = error,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = SmallShape
-                )
-                if (error) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Неверный пароль",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (value.trim() == SECRET_PIN) {
-                        onSuccess()
-                    } else {
-                        error = true
-                    }
-                }
-            ) { Text("Войти") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishAppSheet(state: StoreState) {

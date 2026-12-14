@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -244,8 +245,12 @@ fun CookieAvatar(
     shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
     spin: Boolean = true,
     ghostFrame: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Локальная картинка из res/drawable: нужна промо-трейлеру, чтобы
+    // аватарки были внутри APK и не зависели от сети или галереи.
+    imageRes: Int? = null
 ) {
+    val context = LocalContext.current
     // Эксклюзивная обводка создателя показывается автоматически везде,
     // где встречается ник !Ghastly, без дополнительных флагов на экранах.
     val showGhost = ghostFrame || isOwnerName(name)
@@ -298,20 +303,29 @@ fun CookieAvatar(
     // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
     // Локальный файл (file://) декодируем сами: так аватарка появляется сразу
     // и не зависит ни от сети, ни от кэша Coil.
-    val localBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = imageUrl) {
-        value = if (imageUrl.startsWith("file:")) {
-            withContext(Dispatchers.IO) {
+    val localBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = imageUrl,
+        key2 = imageRes
+    ) {
+        value = when {
+            imageRes != null -> withContext(Dispatchers.IO) {
+                runCatching {
+                    BitmapFactory.decodeResource(context.resources, imageRes)
+                        ?.asImageBitmap()
+                }.getOrNull()
+            }
+            imageUrl.startsWith("file:") -> withContext(Dispatchers.IO) {
                 runCatching {
                     val path = Uri.parse(imageUrl).path
                     if (path.isNullOrBlank()) null
                     else BitmapFactory.decodeFile(path)?.asImageBitmap()
                 }.getOrNull()
             }
-        } else {
-            null
+            else -> null
         }
     }
-    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") }
+    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") && imageRes == null }
     val painter = rememberAsyncImagePainter(model = remoteUrl?.ifBlank { null })
     val painterState = painter.state
     val hasPhoto = localBitmap != null ||

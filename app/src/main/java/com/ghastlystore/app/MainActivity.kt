@@ -22,8 +22,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,8 +74,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -160,12 +162,12 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
 private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
 
-    val backConsumes = state.publicProfileTarget != null ||
+    val backConsumes = state.promoTrailerOpen ||
+        state.publicProfileTarget != null ||
         state.authorTarget != null ||
         state.detailApp != null ||
         state.dialogTarget != null ||
         state.zoomedBadge != null ||
-        state.showPin ||
         state.showPublishApp ||
         state.showPublishNews ||
         state.notificationsOpen ||
@@ -179,8 +181,8 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     BackHandler(enabled = backConsumes) {
         when {
+            state.promoTrailerOpen -> state.promoTrailerOpen = false
             state.zoomedBadge != null -> state.closeBadge()
-            state.showPin -> state.showPin = false
             state.showPublishApp -> state.showPublishApp = false
             state.showPublishNews -> state.showPublishNews = false
             state.notificationsOpen -> state.notificationsOpen = false
@@ -322,16 +324,13 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.zoomedBadge?.let { kind ->
             BadgeZoomOverlay(kind = kind, onDismiss = { state.closeBadge() })
         }
-    }
 
-    if (state.showPin) {
-        PinDialog(
-            onDismiss = { state.showPin = false },
-            onSuccess = {
-                state.showPin = false
-                state.unlockDev()
-            }
-        )
+        // Пасхалка: полноэкранный промо-трейлер поверх всего интерфейса.
+        // Открывается долгим нажатием на заголовок «GhastlyStore» и только
+        // для создателя — ник !Ghastly без учёта регистра.
+        if (state.promoTrailerOpen) {
+            PromoTrailerScreen(state)
+        }
     }
 
     if (state.showPublishApp) {
@@ -491,8 +490,10 @@ private fun AppFab(state: StoreState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppHeader(state: StoreState) {
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -506,17 +507,22 @@ private fun AppHeader(state: StoreState) {
             size = 42.dp,
             shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
             spin = state.profile?.rotateAvatarShape == true,
-            ghostFrame = state.ghostFrameEnabled,
-            modifier = Modifier.pointerInput(Unit) {
-                detectTapGestures(onLongPress = { state.showPin = true })
-            }
+            ghostFrame = state.ghostFrameEnabled
         )
         Spacer(Modifier.width(12.dp))
         Column(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
-                .springClick { state.tapLogo() }
+                // Пасхалка: долгое нажатие на заголовок запускает промо-трейлер.
+                // Тактильный отклик LongPress, обычный тап ничего не делает.
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        state.openPromoTrailer()
+                    }
+                )
                 .padding(vertical = 2.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

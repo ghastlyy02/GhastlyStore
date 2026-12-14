@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,6 +91,18 @@ fun AppSettingsSheet(state: StoreState) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
             )
+
+            // Пасхалка создателя: трейлер для TikTok виден только аккаунту
+            // !Ghastly (сравнение ника без учёта регистра).
+            if (isOwnerName(state.profile?.username.orEmpty())) {
+                Spacer(Modifier.height(16.dp))
+                PromoTrailerCard(
+                    onOpen = {
+                        state.appSettingsOpen = false
+                        state.openPromoTrailer()
+                    }
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
             AccountCard(state)
@@ -227,6 +240,57 @@ fun AppSettingsSheet(state: StoreState) {
                 TextButton(onClick = { confirmLogout = false }) { Text("Отмена") }
             }
         )
+    }
+}
+
+@Composable
+private fun PromoTrailerCard(onOpen: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick(onOpen),
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Промо-трейлер",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Вертикальное видео 9:16 для TikTok · 21 секунда",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

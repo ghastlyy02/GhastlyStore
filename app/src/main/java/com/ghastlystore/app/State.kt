@@ -160,6 +160,20 @@ class StoreState(
     var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
     var appSettingsOpen by mutableStateOf(false)
 
+    // Полноэкранный промо-трейлер (только для !Ghastly): вертикальное
+    // видео-презентация в стиле Google Pixel / Material You для TikTok.
+    var promoTrailerOpen by mutableStateOf(false)
+
+    /** Открыть трейлер может только создатель — ник !Ghastly без учёта регистра. */
+    fun openPromoTrailer(): Boolean {
+        if (!isOwnerName(profile?.username.orEmpty())) return false
+        // Трейлер полноэкранный: закрываем листы настроек, если он открыт из них.
+        profileSettingsOpen = false
+        appSettingsOpen = false
+        promoTrailerOpen = true
+        return true
+    }
+
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
 
@@ -191,7 +205,6 @@ class StoreState(
     var friendBusyId by mutableStateOf<String?>(null)
 
     // Диалоги и листы
-    var showPin by mutableStateOf(false)
     var showPublishApp by mutableStateOf(false)
     var showPublishNews by mutableStateOf(false)
     var showOwnerBadge by mutableStateOf(false)
