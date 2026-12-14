@@ -379,6 +379,10 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         FunZoneScreen(state)
     }
 
+    // Заявка в разработчики (7 тапов по заголовку) и её разбор в ящике.
+    DevApplicationDialog(state)
+    DevLetterDialog(state)
+
     state.authorTarget?.let { name ->
         AuthorProfileSheet(state, name)
     }
@@ -534,9 +538,11 @@ private fun AppHeader(state: StoreState) {
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    // Семь быстрых тапов — заявка в разработчики.
+                    modifier = Modifier.springClick { state.tapTitle() }
                 )
-                if (state.devMode) {
+                if (state.devMode || state.hasDeveloperBadge) {
                     Spacer(Modifier.width(8.dp))
                     DevBadge()
                 }
@@ -545,7 +551,8 @@ private fun AppHeader(state: StoreState) {
             Text(
                 text = when {
                     hint != null -> hint
-                    state.devMode -> "Режим разработчика · публикация включена"
+                    state.devMode || state.hasDeveloperBadge ->
+                        "Режим разработчика · публикация включена"
                     state.supabase.isConfigured -> "Магазин, новости и сообщество · онлайн"
                     else -> "Локальный режим · без облака"
                 },

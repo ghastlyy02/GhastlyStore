@@ -205,7 +205,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (app.fromCreator) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     VerifiedBadge(size = 15.dp)
                 }
                 if (state.canEditApp(app)) {

@@ -234,11 +234,11 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (peer.isOwner) {
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(5.dp))
                         VerifiedBadge(size = 15.dp, onClick = { state.showOwnerBadge = true })
                     }
                     if (badges.isNotEmpty()) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(5.dp))
                         BadgesRow(
                             badges = badges,
                             size = 16.dp,
@@ -759,7 +759,7 @@ private fun DialogRow(
                             .springClick(onOpenProfile)
                     )
                     if (isOwnerName(dialog.peerName)) {
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(5.dp))
                         VerifiedBadge(size = 14.dp, onClick = { })
                     }
                     if (badges.isNotEmpty()) {

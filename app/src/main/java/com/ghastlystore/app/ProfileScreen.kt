@@ -184,7 +184,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             textAlign = TextAlign.Center
                         )
                         if (profile?.isOwner == true) {
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(5.dp))
                             VerifiedBadge(
                                 size = 20.dp,
                                 onClick = { state.showOwnerBadge = true }

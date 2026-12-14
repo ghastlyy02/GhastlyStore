@@ -169,7 +169,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             if (profile.isOwner) {
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(5.dp))
                                 VerifiedBadge(
                                     size = 20.dp,
                                     onClick = { state.showOwnerBadge = true }
@@ -449,7 +449,9 @@ private fun BadgeQuickPanel(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BadgeKind.values().forEach { kind ->
+            // Developer здесь больше не выдаётся: бейдж появится только
+            // после одобрения заявки из 7 тапов по заголовку.
+            BadgeKind.values().filter { it != BadgeKind.DEVELOPER }.forEach { kind ->
                 val selected = badges.contains(kind)
                 FilterChip(
                     selected = selected,

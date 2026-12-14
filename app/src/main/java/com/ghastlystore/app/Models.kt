@@ -159,19 +159,19 @@ enum class BadgeKind(
     DEVELOPER(
         "Developer",
         "DEV",
-        "Круглый бейдж разработчика. Открывается за 7 нажатий на логотип GhastlyStore.",
+        "Бейдж разработчика. Выдаётся после одобрения заявки: 7 быстрых тапов по заголовку GhastlyStore.",
         "GHASTLYDEV26"
     ),
     TESTER(
         "Tester",
         "QA",
-        "Круглый бейдж тестировщика с колбой. Открывается промокодом.",
+        "Бейдж тестировщика с колбой в мятной капсуле. Открывается промокодом.",
         "GHASTLYTESTER26"
     ),
     BRO(
         "BRO",
         "BRO",
-        "Единственный скруглённый квадратный бейдж для друзей. Открывается промокодом.",
+        "Тёплый оранжевый бейдж для друзей. Открывается промокодом.",
         "GHASTLYBRO26"
     );
 
@@ -359,6 +359,23 @@ data class RewardToast(
     val stamp: Long = System.currentTimeMillis()
 )
 
+/** Виды уведомлений, у которых в ящике есть особое поведение. */
+object NotificationKinds {
+    /** Заявка в разработчики, пришедшая !Ghastly и модераторам. */
+    const val DEV_APPLY = "dev_apply"
+
+    /** Та же заявка после решения конкретного модератора. */
+    const val DEV_APPLY_APPROVED = "dev_apply_approved"
+    const val DEV_APPLY_REJECTED = "dev_apply_rejected"
+
+    /** Ответ заявителю. */
+    const val DEV_APPROVED = "dev_approved"
+    const val DEV_REJECTED = "dev_rejected"
+
+    fun isApplication(kind: String): Boolean =
+        kind == DEV_APPLY || kind == DEV_APPLY_APPROVED || kind == DEV_APPLY_REJECTED
+}
+
 /** Уведомление в ящике сообщений (таблица notifications). */
 data class AppNotification(
     val id: String,
@@ -373,6 +390,12 @@ data class AppNotification(
 ) {
     val date: String get() = prettyDateTime(createdAt)
     val opensApp: Boolean get() = appId.isNotBlank() && appName.isNotBlank()
+
+    /** Заявка в разработчики: appId — id заявителя, appName — его ник. */
+    val isDevApplication: Boolean get() = NotificationKinds.isApplication(kind)
+    val devApplicationPending: Boolean get() = kind == NotificationKinds.DEV_APPLY
+    val applicantId: String get() = appId
+    val applicantName: String get() = appName
 }
 
 enum class RepostKind(val id: String) {

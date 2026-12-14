@@ -109,7 +109,9 @@ class StoreState(
 
     var tab by mutableStateOf(AppTab.APPS)
     var devMode by mutableStateOf(LocalPrefs.devUnlocked(context))
-    var logoTaps by mutableIntStateOf(0)
+    // 7 быстрых тапов по заголовку «GhastlyStore» — заявка в разработчики.
+    var titleTaps by mutableIntStateOf(0)
+    private var lastTitleTapAt = 0L
     var devHint by mutableStateOf<String?>(null)
 
     // Тема
@@ -173,6 +175,19 @@ class StoreState(
 
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
+
+    // Заявки в разработчики: окно заявки и развёрнутое письмо модератора.
+    var devApplicationOpen by mutableStateOf(false)
+    var devApplySending by mutableStateOf(false)
+    var devApplyError by mutableStateOf<String?>(null)
+    var devLetter by mutableStateOf<AppNotification?>(null)
+    var devLetterBusy by mutableStateOf(false)
+    var devRejectOpen by mutableStateOf(false)
+    var devRejectReason by mutableStateOf("")
+    var devRejectError by mutableStateOf<String?>(null)
+
+    val hasDeveloperBadge: Boolean
+        get() = profile?.badges?.contains(BadgeKind.DEVELOPER) == true
 
     // Ящик уведомлений
     var notifications by mutableStateOf<List<AppNotification>>(emptyList())
@@ -238,7 +253,7 @@ class StoreState(
 
     val isOwner: Boolean get() = profile?.isOwner == true
     val canPostNews: Boolean get() = isOwner
-    val canPublishApps: Boolean get() = devMode
+    val canPublishApps: Boolean get() = devMode || hasDeveloperBadge
 
     /** Модерация: владелец, бейдж модератора или создателя. */
     val canModerate: Boolean
@@ -395,6 +410,11 @@ class StoreState(
         mySocialStats = SocialStats()
         appSettingsOpen = false
         profileSettingsOpen = false
+        devApplicationOpen = false
+        devApplyError = null
+        devLetter = null
+        devRejectOpen = false
+        devRejectReason = ""
         streakOpen = false
         nyEventOpen = false
         funZoneOpen = false
@@ -1115,44 +1135,301 @@ class StoreState(
 
     // ------------------------------------------------------------ Dev-режим
 
-    /** 7 тапов по логотипу: после 4-го показываем подсказку. */
-    fun tapLogo() {
-        if (devMode) return
-        logoTaps += 1
-        when {
-            logoTaps >= 7 -> {
-                devHint = null
-                unlockDev()
+    /**
+     * Семь быстрых тапов по заголовку «GhastlyStore». Если бейджа dev ещё
+     * нет — открываем заявку в разработчики. Повторный отсчёт сбрасывается,
+     * если между тапами прошло больше 1,6 секунды.
+     */
+    fun tapTitle() {
+        val now = System.currentTimeMillis()
+        titleTaps = if (now - lastTitleTapAt > 1_600L) 1 else titleTaps + 1
+        lastTitleTapAt = now
+        if (titleTaps >= 7) {
+            titleTaps = 0
+            devHint = null
+            if (hasDeveloperBadge) {
+                toast("Бейдж разработчика уже есть")
+            } else if (profile == null) {
+                toast("Сначала войдите в аккаунт")
+            } else if (!supabase.isConfigured) {
+                toast("Для заявки нужен Supabase")
+            } else {
+                devApplyError = null
+                devApplicationOpen = true
             }
-            logoTaps >= 4 -> {
-                val left = 7 - logoTaps
-                devHint = "Осталось $left ${pluralTaps(left)} до Dev-режима..."
+            return
+        }
+        devHint = when {
+            hasDeveloperBadge -> null
+            titleTaps >= 4 -> {
+                val left = 7 - titleTaps
+                "Ещё $left ${pluralTaps(left)} до заявки в разработчики…"
             }
-            else -> devHint = null
+            else -> null
         }
     }
 
     private fun pluralTaps(count: Int): String = when {
-        count == 1 -> "нажатие"
-        count in 2..4 -> "нажатия"
-        else -> "нажатий"
+        count == 1 -> "тап"
+        count in 2..4 -> "тапа"
+        else -> "тапов"
     }
 
+    // -------------------------------------------------- заявки в разработчики
+
+    fun closeDevApplication() {
+        if (devApplySending) return
+        devApplicationOpen = false
+        devApplyError = null
+        titleTaps = 0
+    }
+
+    /**
+     * Заявка сохраняется в Supabase как уведомление каждому модератору и
+     * !Ghastly (таблица notifications, kind = dev_apply). app_id — id
+     * заявителя, app_name — его ник: по ним модератор одобряет или отклоняет.
+     */
+    fun submitDevApplication(text: String) {
+        val current = profile ?: run {
+            devApplyError = "Сначала войдите в аккаунт"
+            return
+        }
+        val trimmed = text.trim()
+        if (trimmed.length < 20) {
+            devApplyError = "Расскажите чуть подробнее — хотя бы 20 символов"
+            return
+        }
+        if (trimmed.length > 1200) {
+            devApplyError = "Слишком длинно: максимум 1200 символов"
+            return
+        }
+        if (!supabase.isConfigured) {
+            devApplyError = "Заявка уходит только через Supabase"
+            return
+        }
+        if (devApplySending) return
+        devApplySending = true
+        devApplyError = null
+        scope.launch {
+            try {
+                val recipients = withContext(Dispatchers.IO) {
+                    supabase.fetchModeratorIds()
+                }
+                if (recipients.isEmpty()) {
+                    devApplyError = "Не нашли модераторов для отправки"
+                    return@launch
+                }
+                val letter = trimmed +
+                    "\n\nЗаявитель: ${current.displayName} (@${current.username})"
+                var sent = 0
+                for (id in recipients) {
+                    val ok = withContext(Dispatchers.IO) {
+                        supabase.sendNotification(
+                            userId = id,
+                            title = "Заявка в разработчики",
+                            body = letter,
+                            appId = current.id,
+                            appName = current.username,
+                            kind = NotificationKinds.DEV_APPLY
+                        )
+                    }
+                    if (ok) sent++
+                }
+                if (sent == 0) {
+                    devApplyError = "Сервер не принял заявку. Попробуйте позже"
+                    return@launch
+                }
+                devApplicationOpen = false
+                titleTaps = 0
+                devHint = null
+                showReward(
+                    title = "Заявка отправлена",
+                    message = "Модераторы рассмотрят её и ответят уведомлением"
+                )
+            } catch (e: Exception) {
+                devApplyError = "Не удалось отправить: ${e.message ?: "ошибка сети"}"
+            } finally {
+                devApplySending = false
+            }
+        }
+    }
+
+    /** Развернуть письмо-заявку из ящика уведомлений. */
+    fun openDevLetter(note: AppNotification) {
+        markNotificationRead(note)
+        devLetter = note
+        devRejectOpen = false
+        devRejectReason = ""
+        devRejectError = null
+    }
+
+    fun closeDevLetter() {
+        if (devLetterBusy) return
+        devLetter = null
+        devRejectOpen = false
+        devRejectReason = ""
+        devRejectError = null
+    }
+
+    fun openDevReject() {
+        if (devLetterBusy) return
+        devRejectError = null
+        devRejectReason = ""
+        devRejectOpen = true
+    }
+
+    fun closeDevReject() {
+        if (devLetterBusy) return
+        devRejectOpen = false
+        devRejectReason = ""
+        devRejectError = null
+    }
+
+    /** Одобрение: бейдж dev в profiles.badges + уведомление заявителю. */
+    fun approveDevApplication(note: AppNotification) {
+        if (!canModerate) {
+            toast("Одобрять заявки могут только $OWNER_USERNAME и модераторы")
+            return
+        }
+        if (!supabase.isConfigured || devLetterBusy) return
+        val applicantId = note.applicantId
+        if (applicantId.isBlank()) {
+            toast("В заявке нет id заявителя")
+            return
+        }
+        devLetterBusy = true
+        scope.launch {
+            try {
+                val target = withContext(Dispatchers.IO) { supabase.fetchProfile(applicantId) }
+                if (target == null) {
+                    toast("Профиль заявителя не найден")
+                    return@launch
+                }
+                val badges = target.badges + BadgeKind.DEVELOPER
+                // Developer ставим первым, чтобы он точно попал в два
+                // видимых бейджа рядом с ником.
+                val selected = (listOf(BadgeKind.DEVELOPER) + target.selectedBadges)
+                    .distinct()
+                    .take(2)
+                val saved = withContext(Dispatchers.IO) {
+                    supabase.updateBadges(target.id, badges, selected)
+                }
+                if (!saved) {
+                    toast("Не удалось выдать бейдж разработчика")
+                    return@launch
+                }
+                val updated = target.copy(badges = badges, selectedBadges = selected)
+                profilesById[updated.id] = updated
+                if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
+                if (publicProfileTarget?.id == updated.id) publicProfileTarget = updated
+                if (profile?.id == updated.id) profile = updated
+
+                withContext(Dispatchers.IO) {
+                    supabase.sendNotification(
+                        userId = target.id,
+                        title = "Заявка одобрена",
+                        body = "Поздравляем! Вам выдан бейдж «Developer». " +
+                            "Заходите в «Профиль», чтобы он появился рядом с ником.",
+                        kind = NotificationKinds.DEV_APPROVED
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    supabase.resolveDevApplications(
+                        applicantId,
+                        NotificationKinds.DEV_APPLY_APPROVED
+                    )
+                }
+                notifications = notifications.map {
+                    if (it.isDevApplication && it.applicantId == applicantId &&
+                        it.devApplicationPending
+                    ) {
+                        it.copy(kind = NotificationKinds.DEV_APPLY_APPROVED, isRead = true)
+                    } else {
+                        it
+                    }
+                }
+                devLetter = null
+                devRejectOpen = false
+                toast("${target.displayName} теперь разработчик")
+            } catch (e: Exception) {
+                toast("Не удалось одобрить: ${e.message ?: "ошибка сети"}")
+            } finally {
+                devLetterBusy = false
+            }
+        }
+    }
+
+    /** Отклонение: причина уходит заявителю отдельным уведомлением. */
+    fun rejectDevApplication(note: AppNotification, reason: String) {
+        if (!canModerate) {
+            toast("Отклонять заявки могут только $OWNER_USERNAME и модераторы")
+            return
+        }
+        if (!supabase.isConfigured || devLetterBusy) return
+        val trimmed = reason.trim()
+        if (trimmed.length < 8) {
+            devRejectError = "Напишите причину хотя бы в 8 символов"
+            return
+        }
+        val applicantId = note.applicantId
+        if (applicantId.isBlank()) {
+            devRejectError = "В заявке нет id заявителя"
+            return
+        }
+        devRejectError = null
+        devLetterBusy = true
+        scope.launch {
+            try {
+                val delivered = withContext(Dispatchers.IO) {
+                    supabase.sendNotification(
+                        userId = applicantId,
+                        title = "Заявка отклонена",
+                        body = "Причина: $trimmed",
+                        kind = NotificationKinds.DEV_REJECTED
+                    )
+                }
+                if (!delivered) {
+                    devRejectError = "Сервер не принял уведомление"
+                    return@launch
+                }
+                withContext(Dispatchers.IO) {
+                    supabase.resolveDevApplications(
+                        applicantId,
+                        NotificationKinds.DEV_APPLY_REJECTED
+                    )
+                }
+                notifications = notifications.map {
+                    if (it.isDevApplication && it.applicantId == applicantId &&
+                        it.devApplicationPending
+                    ) {
+                        it.copy(kind = NotificationKinds.DEV_APPLY_REJECTED, isRead = true)
+                    } else {
+                        it
+                    }
+                }
+                devLetter = null
+                devRejectOpen = false
+                devRejectReason = ""
+                toast("Заявка отклонена, причина отправлена")
+            } catch (e: Exception) {
+                devRejectError = "Не удалось отклонить: ${e.message ?: "ошибка сети"}"
+            } finally {
+                devLetterBusy = false
+            }
+        }
+    }
+
+    /**
+     * Секретный PIN включает только режим публикации. Бейдж Developer
+     * здесь не выдаётся: его можно получить исключительно одобрением заявки.
+     */
     fun unlockDev() {
         if (devMode) return
         devMode = true
         LocalPrefs.setDevUnlocked(context, true)
-        val current = profile
-        if (current != null) {
-            val badges = current.badges + BadgeKind.DEVELOPER
-            persistProfile(current.copy(badges = badges))
-        }
-        LocalPrefs.setUnlockedBadges(context, LocalPrefs.unlockedBadges(context) + BadgeKind.DEVELOPER)
-        refreshBadgeNotice()
         showReward(
             title = "Dev-режим включён",
-            message = "Вы получили бейдж «${BadgeKind.DEVELOPER.label}»",
-            badge = BadgeKind.DEVELOPER
+            message = "Публикация приложений доступна. Бейдж Developer выдаётся по заявке"
         )
     }
 
@@ -1191,8 +1468,8 @@ class StoreState(
                 return "Код создателя принят: обводка с привидениями включена"
             }
             if (badge == BadgeKind.DEVELOPER) {
-                devMode = true
-                LocalPrefs.setDevUnlocked(context, true)
+                return "Бейдж Developer выдаётся после одобрения заявки: " +
+                    "7 быстрых тапов по заголовку GhastlyStore"
             }
             val unlocked = LocalPrefs.unlockedBadges(context) + badge
             LocalPrefs.setUnlockedBadges(context, unlocked)
@@ -1476,6 +1753,12 @@ class StoreState(
 
     /** Нажатие на уведомление: прочитано + сразу открываем детали приложения. */
     fun openNotification(note: AppNotification) {
+        // Заявка в разработчики открывается письмом, а не карточкой приложения:
+        // в app_id здесь лежит id заявителя, а не приложения.
+        if (note.isDevApplication) {
+            openDevLetter(note)
+            return
+        }
         markNotificationRead(note)
         notificationsOpen = false
         if (note.appId.isBlank()) return
@@ -2465,6 +2748,10 @@ class StoreState(
     fun toggleProfileBadge(target: Profile, badge: BadgeKind) {
         if (!isOwnerName(profile?.username.orEmpty())) {
             toast("Управление бейджами доступно только $OWNER_USERNAME")
+            return
+        }
+        if (badge == BadgeKind.DEVELOPER) {
+            toast("Бейдж Developer выдаётся только через одобрение заявки")
             return
         }
         if (!supabase.isConfigured) {

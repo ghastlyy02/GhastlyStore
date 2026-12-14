@@ -87,7 +87,7 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         VerifiedBadge(
                             size = 17.dp,
                             onClick = { state.showOwnerBadge = true }
@@ -95,7 +95,7 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
                         val ownerBadges = state.profileForName(OWNER_USERNAME)?.visibleBadges
                             ?: emptyList()
                         if (ownerBadges.isNotEmpty()) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             BadgesRow(
                                 badges = ownerBadges,
                                 size = 17.dp,

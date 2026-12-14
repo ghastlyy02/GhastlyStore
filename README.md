@@ -751,6 +751,11 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.notifications to anon, authenticated;
 ```
 
+Заявки в разработчики живут в этой же таблице `notifications`: `kind =
+dev_apply`, `app_id` — id заявителя, `app_name` — его ник. Модераторы
+разворачивают письмо в ящике и одобряют его (бейдж `dev`) или отклоняют с
+причиной. Отдельная таблица и дополнительные SQL-политики не нужны.
+
 Если аккаунт `!Ghastly` ещё не создан в `profiles`, сначала войдите в него
 в приложении: тогда скрипт привяжет приложения к правильному id автоматически.
 

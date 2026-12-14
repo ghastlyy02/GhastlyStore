@@ -334,6 +334,42 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         code in 200..299
     }
 
+    /**
+     * Меняет вид уведомления — так заявка в разработчики помечается
+     * решённой и кнопки «Сделать разработчиком» больше не показываются.
+     */
+    suspend fun updateNotificationKind(id: String, kind: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (id.isBlank()) return@withContext false
+            val payload = JSONObject()
+                .put("kind", kind)
+                .put("is_read", true)
+                .toString()
+            val (code, _) = request("/rest/v1/notifications?id=eq.${enc(id)}", "PATCH", payload)
+            code in 200..299
+        }
+
+    /**
+     * Закрывает заявку сразу у всех модераторов: все ещё не решённые
+     * уведомления этого заявителя получают итоговый вид и больше не
+     * показывают кнопки одобрения/отклонения.
+     */
+    suspend fun resolveDevApplications(applicantId: String, kind: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (applicantId.isBlank()) return@withContext false
+            val payload = JSONObject()
+                .put("kind", kind)
+                .put("is_read", true)
+                .toString()
+            val (code, _) = request(
+                "/rest/v1/notifications?kind=eq.${NotificationKinds.DEV_APPLY}" +
+                    "&app_id=eq.${enc(applicantId)}",
+                "PATCH",
+                payload
+            )
+            code in 200..299
+        }
+
     suspend fun markAllNotificationsRead(userId: String): Boolean =
         withContext(Dispatchers.IO) {
             if (userId.isBlank()) return@withContext false

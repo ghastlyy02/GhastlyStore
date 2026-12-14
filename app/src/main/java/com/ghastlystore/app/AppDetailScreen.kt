@@ -728,12 +728,12 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                         .springClick { state.openUserProfile(review.author) }
                 )
                 if (isOwnerName(review.author)) {
-                    Spacer(Modifier.width(3.dp))
+                    Spacer(Modifier.width(5.dp))
                     VerifiedBadge(size = 13.dp, onClick = { state.showOwnerBadge = true })
                 }
                 val badges = author?.visibleBadges ?: emptyList()
                 if (badges.isNotEmpty()) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     BadgesRow(
                         badges = badges,
                         size = 13.dp,

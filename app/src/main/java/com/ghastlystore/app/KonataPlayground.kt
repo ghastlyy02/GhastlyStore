@@ -125,6 +125,15 @@ fun KonataOverlay() {
                 } else {
                     // Держим на пальце: мягко наклоняем, как будто тянем за руку.
                     body.tilt += (-8f - body.tilt) * 0.22f
+                    // Волна бежит и под пальцем: ниже неё спрайт не уходит.
+                    val ground = konataWaveY(
+                        body.x,
+                        body.phase,
+                        ampPx,
+                        waveLenPx,
+                        body.baseline
+                    )
+                    if (body.y > ground) body.y = ground
                 }
 
                 posX = body.x
@@ -170,9 +179,10 @@ fun KonataOverlay() {
         }
 
         if (ready) {
-            Image(
-                painter = painterResource(R.drawable.konata_chibi),
-                contentDescription = "Коната Изуми гуляет по экрану",
+            // Внешний Box НЕ разворачивается: его система координат всегда
+            // «как на экране», поэтому палец влево — Коната влево.
+            // Зеркальный scaleX = -1f живёт только на внутренней картинке.
+            Box(
                 modifier = Modifier
                     .size(spriteDp)
                     .offset {
@@ -180,12 +190,6 @@ fun KonataOverlay() {
                             (posX - spritePx / 2f).roundToInt(),
                             (posY - spritePx).roundToInt()
                         )
-                    }
-                    .graphicsLayer {
-                        scaleX = facing
-                        rotationZ = tilt
-                        // На лету чуть вытягиваемся — эффект «подброса».
-                        scaleY = if (airborne) 1.04f else 1f
                     }
                     .pointerInput(Unit) {
                         val edge = spritePx * 0.42f
@@ -200,8 +204,16 @@ fun KonataOverlay() {
                                 change.consume()
                                 body.x = (body.x + drag.x)
                                     .coerceIn(edge, (body.widthPx - edge).coerceAtLeast(edge))
+                                // Полоска — твёрдый пол: ниже неё не пускаем даже пальцем.
+                                val ground = konataWaveY(
+                                    body.x,
+                                    body.phase,
+                                    ampPx,
+                                    waveLenPx,
+                                    body.baseline
+                                )
                                 body.y = (body.y + drag.y)
-                                    .coerceIn(spritePx, body.heightPx.coerceAtLeast(spritePx))
+                                    .coerceIn(spritePx, ground.coerceAtLeast(spritePx))
                                 // Грубая оценка скорости пальца для броска.
                                 body.vx = (drag.x * 42f).coerceIn(-2400f, 2400f)
                                 body.vy = (drag.y * 42f).coerceIn(-2400f, 2400f)
@@ -218,10 +230,28 @@ fun KonataOverlay() {
                             }
                         )
                     }
-            )
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.konata_chibi),
+                    contentDescription = "Коната Изуми гуляет по экрану",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // Зеркалим только саму картинку, вместе с наклоном.
+                            scaleX = facing
+                            rotationZ = tilt
+                            // На лету чуть вытягиваемся — эффект «подброса».
+                            scaleY = if (airborne) 1.04f else 1f
+                        }
+                )
+            }
         }
     }
 }
+
+/** Гравитация и упругость пола: 0.55 — заметный, но не бесконечный отскок. */
+private const val GRAVITY = 2300f
+private const val BOUNCE_FACTOR = 0.55f
 
 private class KonataBody {
     var widthPx = 0f
@@ -274,7 +304,12 @@ private fun walkStep(
     body.tilt = sin(body.x / stepPx) * 6f * body.facing
 }
 
-/** Полёт после броска: гравитация + пружина обратно к волне. */
+/**
+ * Полёт после броска: настоящая гравитация и удар о волну, которая
+ * работает как твёрдый пол. Ниже groundY Коната не опускается никогда:
+ * при касании Y прижимается к линии, а скоростьY инвертируется с
+ * затуханием — так она честно отпрыгивает от полосочки.
+ */
 private fun flyStep(
     body: KonataBody,
     dt: Float,
@@ -284,19 +319,14 @@ private fun flyStep(
     wavelength: Float
 ) {
     val edge = spritePx * 0.42f
-    val target = konataWaveY(body.x, body.phase, amp, wavelength, body.baseline)
-    val dy = target - body.y
-
     body.flightTime += dt
-    // Гравитация тянет вниз, пока Коната далеко от линии.
-    if (abs(dy) > 8f) body.vy += 2300f * dt
-    // Пружина возвращает на волну и даёт мягкий отскок.
-    body.vy += dy * 92f * dt
-    body.vy *= (1f - 3.4f * dt).coerceIn(0.55f, 1f)
+
+    // Гравитация тянет вниз, пока Коната в воздухе.
+    body.vy += GRAVITY * dt
     body.y += body.vy * dt
 
     body.x += body.vx * dt
-    body.vx *= (1f - 1.7f * dt).coerceIn(0.55f, 1f)
+    body.vx *= (1f - 1.4f * dt).coerceIn(0.55f, 1f)
     if (body.x < edge) {
         body.x = edge
         body.vx = abs(body.vx) * 0.55f
@@ -309,13 +339,22 @@ private fun flyStep(
     body.facing = if (body.vx >= 0.01f) 1f else if (body.vx <= -0.01f) -1f else body.facing
     body.tilt = (body.vx / walkSpeed * 22f).coerceIn(-26f, 26f)
 
-    val settled = abs(target - body.y) < 1.6f && abs(body.vy) < 32f
-    if (settled || body.flightTime > 7f) {
-        body.y = target
-        body.vy = 0f
-        body.walking = true
-        body.flightTime = 0f
-        body.vx = if (body.facing >= 0f) walkSpeed else -walkSpeed
+    // Волна под текущей точкой — это groundY, твёрдый пол.
+    val ground = konataWaveY(body.x, body.phase, amp, wavelength, body.baseline)
+    if (body.y >= ground) {
+        body.y = ground
+        if (body.vy > 0f) {
+            // Удар: прижимаем к линии и отбрасываем вверх с затуханием.
+            body.vy = -abs(body.vy) * BOUNCE_FACTOR
+        }
+        body.vx *= 0.90f
+        if (abs(body.vy) < 46f || body.flightTime > 8f) {
+            body.y = ground
+            body.vy = 0f
+            body.walking = true
+            body.flightTime = 0f
+            body.vx = if (body.facing >= 0f) walkSpeed else -walkSpeed
+        }
     }
 }
 

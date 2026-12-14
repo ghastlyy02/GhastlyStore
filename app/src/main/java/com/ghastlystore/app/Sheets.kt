@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Image
@@ -897,9 +898,14 @@ fun NotificationsSheet(state: StoreState) {
 @Composable
 private fun NotificationRow(state: StoreState, note: AppNotification) {
     val accent = when (note.kind) {
-        "approved" -> Color(0xFF2E7D32)
-        "rejected" -> MaterialTheme.colorScheme.error
+        "approved", NotificationKinds.DEV_APPROVED,
+        NotificationKinds.DEV_APPLY_APPROVED -> Color(0xFF2E7D32)
+
+        "rejected", NotificationKinds.DEV_REJECTED,
+        NotificationKinds.DEV_APPLY_REJECTED -> MaterialTheme.colorScheme.error
+
         "warning" -> Color(0xFFB26A00)
+        NotificationKinds.DEV_APPLY -> Color(0xFF3F5BD8)
         else -> MaterialTheme.colorScheme.primary
     }
     Surface(
@@ -926,8 +932,13 @@ private fun NotificationRow(state: StoreState, note: AppNotification) {
             ) {
                 Icon(
                     imageVector = when (note.kind) {
-                        "approved" -> Icons.Rounded.Check
-                        "rejected", "warning" -> Icons.Rounded.Close
+                        "approved", NotificationKinds.DEV_APPROVED,
+                        NotificationKinds.DEV_APPLY_APPROVED -> Icons.Rounded.Check
+
+                        "rejected", "warning", NotificationKinds.DEV_REJECTED,
+                        NotificationKinds.DEV_APPLY_REJECTED -> Icons.Rounded.Close
+
+                        NotificationKinds.DEV_APPLY -> Icons.Rounded.Code
                         else -> Icons.Rounded.Notifications
                     },
                     contentDescription = null,
@@ -947,10 +958,22 @@ private fun NotificationRow(state: StoreState, note: AppNotification) {
                     Text(
                         text = note.body,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // Заявку в списке показываем кратко: полный текст —
+                        // в развёрнутом письме.
+                        maxLines = if (note.devApplicationPending) 2 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (note.appName.isNotBlank()) {
+                if (note.isDevApplication) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "Заявитель: @" + note.applicantName.ifBlank { "неизвестный" },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                } else if (note.appName.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
                     Text(
                         text = "Приложение: ${note.appName}",
@@ -965,6 +988,39 @@ private fun NotificationRow(state: StoreState, note: AppNotification) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (note.isDevApplication) {
+                    Spacer(Modifier.height(6.dp))
+                    if (note.devApplicationPending) {
+                        TextButton(
+                            onClick = { state.openDevLetter(note) },
+                            shape = PillShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Code,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Развернуть письмо",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (note.kind == NotificationKinds.DEV_APPLY_APPROVED) {
+                                "Заявка одобрена"
+                            } else {
+                                "Заявка отклонена"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                    }
+                }
             }
             if (!note.isRead) {
                 Spacer(Modifier.width(8.dp))
@@ -1021,7 +1077,7 @@ fun PublishNewsSheet(state: StoreState) {
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 VerifiedBadge(size = 17.dp)
                 Spacer(Modifier.weight(1f))
                 DevBadge()
@@ -1582,7 +1638,7 @@ fun OwnerBadgeDialog(onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     VerifiedBadge(size = 20.dp)
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1677,6 +1733,19 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                     isOwnerName(peer?.username ?: username)
             )
             Spacer(Modifier.height(10.dp))
+            // Все бейджи профиля — над ником, как и в полноэкранных профилях.
+            val allBadges = peer?.let { p ->
+                BadgeKind.values().filter { p.badges.contains(it) }
+            } ?: emptyList()
+            if (allBadges.isNotEmpty()) {
+                BadgesRow(
+                    badges = allBadges,
+                    size = 21.dp,
+                    max = Int.MAX_VALUE,
+                    onBadgeClick = { state.openBadge(it) }
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = peer?.displayName ?: username,
@@ -1687,18 +1756,9 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (isOwnerName(peer?.username ?: username)) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     VerifiedBadge(size = 19.dp, onClick = { state.showOwnerBadge = true })
                 }
-            }
-            val badges = peer?.visibleBadges ?: emptyList()
-            if (badges.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                BadgesRow(
-                    badges = badges,
-                    size = 21.dp,
-                    onBadgeClick = { state.openBadge(it) }
-                )
             }
             Spacer(Modifier.height(6.dp))
             Text(

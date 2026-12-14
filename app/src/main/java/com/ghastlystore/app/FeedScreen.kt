@@ -208,7 +208,7 @@ fun PostCard(
                                 }
                         )
                         if (isOwnerName(post.username)) {
-                            Spacer(Modifier.width(2.dp))
+                            Spacer(Modifier.width(5.dp))
                             VerifiedBadge(
                                 size = 16.dp,
                                 onClick = { state.showOwnerBadge = true }
@@ -498,12 +498,12 @@ fun RepostTile(
                             .springClick { state.openUserProfile(reposterName) }
                     )
                     if (isOwnerName(reposterName)) {
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(5.dp))
                         VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
                     }
                     val reposterBadges = reposter?.visibleBadges ?: emptyList()
                     if (reposterBadges.isNotEmpty()) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(5.dp))
                         BadgesRow(
                             badges = reposterBadges,
                             size = 14.dp,
@@ -649,12 +649,12 @@ fun ReviewTile(
                             .springClick { state.openUserProfile(review.author) }
                     )
                     if (isOwnerName(review.author)) {
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(5.dp))
                         VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
                     }
                     val reviewBadges = author?.visibleBadges ?: emptyList()
                     if (reviewBadges.isNotEmpty()) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(5.dp))
                         BadgesRow(
                             badges = reviewBadges,
                             size = 14.dp,

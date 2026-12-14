@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.StarHalf
@@ -40,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -124,17 +129,35 @@ fun Stars(
     }
 }
 
+/**
+ * Капсула DEV: тот же градиент, что у круглого бейджа разработчика,
+ * с иконкой кода и тонкой светлой обводкой.
+ */
 @Composable
 fun DevBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+    val capsule = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .clip(capsule)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFFB3C6FF), Color(0xFF6D8BF5), Color(0xFF3F52C4))
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.34f), capsule)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = Icons.Rounded.Code,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(11.dp)
+        )
+        Spacer(Modifier.width(4.dp))
         Text(
             text = "DEV",
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            color = Color.White,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
@@ -149,14 +172,32 @@ fun VerifiedBadge(
     size: Dp = 18.dp,
     onClick: (() -> Unit)? = null
 ) {
-    val green = Color(0xFF1E9E55)
+    // Премиальная печать: зелёный градиент, светлая обводка и белая галочка.
+    val sealShape = CircleShape
     val icon: @Composable (Modifier) -> Unit = { m ->
-        Icon(
-            imageVector = Icons.Rounded.Verified,
-            contentDescription = "Владелец и создатель GhastlyStore",
-            tint = green,
-            modifier = m.size(size)
-        )
+        Box(
+            modifier = m
+                .size(size)
+                .clip(sealShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF63E394),
+                            Color(0xFF1E9E55),
+                            Color(0xFF0E6B3A)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.38f), sealShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Verified,
+                contentDescription = "Владелец и создатель GhastlyStore",
+                tint = Color.White,
+                modifier = Modifier.size(size * 0.66f)
+            )
+        }
     }
     if (onClick != null) {
         Box(

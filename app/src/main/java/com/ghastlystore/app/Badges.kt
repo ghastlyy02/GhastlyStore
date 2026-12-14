@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -58,37 +59,55 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val CreatorGoldA = Color(0xFFFFD772)
-private val CreatorGoldB = Color(0xFFFFA43B)
-private val CreatorInk = Color(0xFF3A2400)
+private val CreatorGold = Color(0xFFFFC94D)
 
-private fun badgeShape(kind: BadgeKind): Shape =
-    if (kind == BadgeKind.BRO) RoundedCornerShape(8.dp) else CircleShape
+/**
+ * Палитра бейджа в стиле Material 3 Expressive: мягкий верх, насыщенная
+ * середина и глубокий низ — капсула выглядит как маленький стеклянный чип.
+ */
+private data class BadgePalette(
+    val top: Color,
+    val middle: Color,
+    val bottom: Color,
+    val content: Color
+)
 
-private fun badgeBrush(kind: BadgeKind): Brush = when (kind) {
-    BadgeKind.CREATOR -> Brush.linearGradient(listOf(CreatorGoldA, CreatorGoldB))
-    BadgeKind.MODERATOR -> Brush.linearGradient(
-        listOf(Color(0xFFFF7A7A), Color(0xFFD32F2F))
+private fun badgePalette(kind: BadgeKind): BadgePalette = when (kind) {
+    BadgeKind.CREATOR -> BadgePalette(
+        top = Color(0xFFFFE9A8),
+        middle = Color(0xFFFFC94D),
+        bottom = Color(0xFFE09A12),
+        content = Color(0xFF3A2400)
     )
-    BadgeKind.DEVELOPER -> Brush.linearGradient(
-        listOf(Color(0xFF6E8BFF), Color(0xFF3F5BD8))
+    BadgeKind.MODERATOR -> BadgePalette(
+        top = Color(0xFFFFB4A6),
+        middle = Color(0xFFF4716B),
+        bottom = Color(0xFFC6362E),
+        content = Color.White
     )
-    BadgeKind.TESTER -> Brush.linearGradient(
-        listOf(Color(0xFF67D6A8), Color(0xFF2B9E72))
+    BadgeKind.DEVELOPER -> BadgePalette(
+        top = Color(0xFFB3C6FF),
+        middle = Color(0xFF6D8BF5),
+        bottom = Color(0xFF3F52C4),
+        content = Color.White
     )
-    BadgeKind.BRO -> Brush.linearGradient(
-        listOf(Color(0xFFFFA86B), Color(0xFFFF7043))
+    BadgeKind.TESTER -> BadgePalette(
+        top = Color(0xFFB0F5DD),
+        middle = Color(0xFF4FD0A4),
+        bottom = Color(0xFF167F5C),
+        content = Color.White
     )
-}
-
-private fun badgeContentColor(kind: BadgeKind): Color = when (kind) {
-    BadgeKind.CREATOR -> CreatorInk
-    else -> Color.White
+    BadgeKind.BRO -> BadgePalette(
+        top = Color(0xFFFFD9B0),
+        middle = Color(0xFFFF9A55),
+        bottom = Color(0xFFD9561B),
+        content = Color.White
+    )
 }
 
 /**
- * Бейдж профиля. Круглый у всех, кроме BRO — единственный скруглённый квадрат.
- * Нажатие всегда открывает описание бейджа.
+ * Бейдж профиля: премиальная капсула с градиентом, тонкой полупрозрачной
+ * обводкой 1.dp и мягким бликом сверху. Нажатие открывает описание бейджа.
  */
 @Composable
 fun BadgeChip(
@@ -96,25 +115,59 @@ fun BadgeChip(
     size: Dp = 22.dp,
     onClick: (() -> Unit)? = null
 ) {
-    val shape = badgeShape(kind)
-    val brush = badgeBrush(kind)
-    val tint = badgeContentColor(kind)
+    val palette = badgePalette(kind)
     val clickModifier = if (onClick != null) Modifier.springClick(onClick) else Modifier
 
     Box(
         modifier = Modifier
             .size(size)
             .then(clickModifier)
-            .clip(shape)
-            .background(brush),
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(palette.top, palette.middle, palette.bottom)
+                )
+            )
+            // Тонкая светлая обводка — «стеклянный» край капсулы.
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.36f),
+                shape = CircleShape
+            ),
         contentAlignment = Alignment.Center
     ) {
+        // Блик сверху и мягкая тень снизу: объём без тяжёлых эффектов.
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val shine = Offset(w * 0.33f, h * 0.24f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.40f), Color.Transparent),
+                    center = shine,
+                    radius = w * 0.56f
+                ),
+                radius = w * 0.56f,
+                center = shine
+            )
+            val base = Offset(w * 0.62f, h * 1.05f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent),
+                    center = base,
+                    radius = w * 0.72f
+                ),
+                radius = w * 0.72f,
+                center = base
+            )
+        }
+
         when (kind) {
             BadgeKind.BRO -> {
-                val textSize = with(LocalDensity.current) { (size * 0.32f).toSp() }
+                val textSize = with(LocalDensity.current) { (size * 0.30f).toSp() }
                 Text(
                     text = "BRO",
-                    color = tint,
+                    color = palette.content,
                     fontSize = textSize,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.2.sp
@@ -124,29 +177,29 @@ fun BadgeChip(
             BadgeKind.CREATOR -> Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = kind.label,
-                tint = tint,
-                modifier = Modifier.size(size * 0.62f)
+                tint = palette.content,
+                modifier = Modifier.size(size * 0.60f)
             )
 
             BadgeKind.DEVELOPER -> Icon(
                 imageVector = Icons.Rounded.Code,
                 contentDescription = kind.label,
-                tint = tint,
-                modifier = Modifier.size(size * 0.62f)
+                tint = palette.content,
+                modifier = Modifier.size(size * 0.58f)
             )
 
             BadgeKind.TESTER -> Icon(
                 imageVector = Icons.Rounded.Science,
                 contentDescription = kind.label,
-                tint = tint,
-                modifier = Modifier.size(size * 0.62f)
+                tint = palette.content,
+                modifier = Modifier.size(size * 0.58f)
             )
 
             BadgeKind.MODERATOR -> Icon(
                 imageVector = Icons.Rounded.VerifiedUser,
                 contentDescription = kind.label,
-                tint = tint,
-                modifier = Modifier.size(size * 0.62f)
+                tint = palette.content,
+                modifier = Modifier.size(size * 0.58f)
             )
         }
     }
@@ -164,7 +217,7 @@ fun BadgesRow(
     if (badges.isEmpty()) return
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         badges.take(max.coerceAtLeast(1)).forEach { kind ->
@@ -389,7 +442,7 @@ fun BannerBox(
                     Color.White.copy(alpha = 0.38f),
                     accentA.copy(alpha = 0.5f),
                     accentB.copy(alpha = 0.45f),
-                    CreatorGoldA.copy(alpha = 0.55f)
+                    CreatorGold.copy(alpha = 0.55f)
                 )
                 for (i in 0 until 44) {
                     val fx = ((i * 37) % 100) / 100f
