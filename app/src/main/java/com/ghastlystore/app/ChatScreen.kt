@@ -2,6 +2,12 @@ package com.ghastlystore.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,18 +247,54 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (state.messagesLoading && state.messages.isEmpty()) {
-                        "загружаем переписку…"
-                    } else {
-                        "личный диалог"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (state.messagesLoading && state.messages.isEmpty()) {
+                            "загружаем переписку…"
+                        } else {
+                            "личный диалог"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.streakDays > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        StreakChip(days = state.streakDays) { state.openStreak() }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StreakChip(days: Int, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .height(19.dp)
+            .springClick(onClick),
+        shape = PillShape,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Rounded.LocalFireDepartment,
+                contentDescription = "Серия",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(11.dp)
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = "$days",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Black
+            )
         }
     }
 }
@@ -288,77 +332,136 @@ private fun ChatMessageRow(
     peer: Profile,
     lastInSeries: Boolean
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+    // Плавное появление новых сообщений: лёгкий подъём, масштаб и фейд.
+    val appears = remember(message.id) {
+        MutableTransitionState(false).apply { targetState = true }
+    }
+    AnimatedVisibility(
+        visibleState = appears,
+        enter = fadeIn(tween(180)) +
+            slideInVertically(tween(240)) { it / 3 } +
+            scaleIn(tween(220), initialScale = 0.94f),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        if (!mine) {
-            if (lastInSeries) {
-                UserAvatar(
-                    avatarUrl = peer.avatarUrl,
-                    name = peer.displayName,
-                    size = 28.dp,
-                    shape = peer.shape,
-                    spin = peer.rotateAvatarShape == true,
-                    onClick = { state.openUserProfile(peer.username, peer.id) }
-                )
-            } else {
-                Spacer(Modifier.size(28.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+        ) {
+            if (!mine) {
+                if (lastInSeries) {
+                    UserAvatar(
+                        avatarUrl = peer.avatarUrl,
+                        name = peer.displayName,
+                        size = 28.dp,
+                        shape = peer.shape,
+                        spin = peer.rotateAvatarShape == true,
+                        onClick = { state.openUserProfile(peer.username, peer.id) }
+                    )
+                } else {
+                    Spacer(Modifier.size(28.dp))
+                }
+                Spacer(Modifier.width(6.dp))
             }
-            Spacer(Modifier.width(6.dp))
-        }
 
-        Surface(
-            shape = if (mine) {
-                RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+            // Асимметричные баблы: большой внешний радиус, аккуратный хвостик
+            // со стороны отправителя. Формы и прозрачность следуют стилю UI.
+            val corner = when (state.uiStyle) {
+                UiStyle.MD3 -> 22.dp
+                UiStyle.GLASS -> 20.dp
+                UiStyle.EXPRESSIVE -> 28.dp
+            }
+            val tail = when (state.uiStyle) {
+                UiStyle.MD3 -> 7.dp
+                UiStyle.GLASS -> 6.dp
+                UiStyle.EXPRESSIVE -> 11.dp
+            }
+            val shape = if (mine) {
+                RoundedCornerShape(corner, corner, tail, corner)
             } else {
-                RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
-            },
-            color = if (mine) {
+                RoundedCornerShape(corner, corner, corner, tail)
+            }
+            val container = if (mine) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
                 MaterialTheme.colorScheme.secondaryContainer
-            },
-            contentColor = if (mine) {
-                MaterialTheme.colorScheme.onPrimaryContainer
+            }
+            val accent = if (mine) {
+                MaterialTheme.colorScheme.tertiaryContainer
             } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            },
-            modifier = Modifier.widthIn(max = 300.dp)
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (message.hasMedia) {
-                    AsyncImage(
-                        model = message.mediaUrl,
-                        contentDescription = "Фото в сообщении",
-                        modifier = Modifier
-                            .widthIn(max = 230.dp)
-                            .heightIn(max = 260.dp)
-                            .clip(RoundedCornerShape(14.dp)),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                    )
-                    if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
-                }
-                if (message.body.isNotBlank()) {
-                    Text(
-                        text = message.body,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = timeLabel(message),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (mine) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                    },
-                    modifier = Modifier.align(Alignment.End)
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+            val brush = when (state.uiStyle) {
+                UiStyle.MD3 -> Brush.linearGradient(
+                    listOf(container, container.copy(alpha = 0.88f))
                 )
+                UiStyle.GLASS -> Brush.linearGradient(
+                    listOf(
+                        container.copy(alpha = 0.76f),
+                        accent.copy(alpha = 0.52f)
+                    )
+                )
+                UiStyle.EXPRESSIVE -> Brush.linearGradient(
+                    listOf(container, accent.copy(alpha = 0.78f))
+                )
+            }
+
+            Surface(
+                shape = shape,
+                color = Color.Transparent,
+                contentColor = if (mine) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+                border = if (state.uiStyle == UiStyle.GLASS) {
+                    BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                } else {
+                    null
+                },
+                modifier = Modifier.widthIn(max = 300.dp)
+            ) {
+                Box(modifier = Modifier.background(brush)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                    ) {
+                        if (message.hasMedia) {
+                            AsyncImage(
+                                model = message.mediaUrl,
+                                contentDescription = "Фото в сообщении",
+                                modifier = Modifier
+                                    .widthIn(max = 230.dp)
+                                    .heightIn(max = 260.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                            if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
+                        }
+                        if (message.body.isNotBlank()) {
+                            Text(
+                                text = message.body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                letterSpacing = 0.1.sp
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = timeLabel(message),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (mine) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        )
+                    }
+                }
             }
         }
     }

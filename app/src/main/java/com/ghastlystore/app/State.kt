@@ -115,6 +115,13 @@ class StoreState(
     // Тема
     var theme by mutableStateOf(LocalPrefs.theme(context))
     var uiMode by mutableStateOf(LocalPrefs.uiMode(context))
+    var uiStyle by mutableStateOf(LocalPrefs.uiStyle(context))
+
+    // Серии (огоньки) и сезонные оверлеи
+    var streakDays by mutableIntStateOf(LocalPrefs.streakDays(context))
+    var streakOpen by mutableStateOf(false)
+    var nyEventOpen by mutableStateOf(false)
+    var funZoneOpen by mutableStateOf(false)
 
     // Аккаунт и сессия
     var sessionId by mutableStateOf<String?>(LocalPrefs.sessionId(context))
@@ -398,6 +405,9 @@ class StoreState(
         mySocialStats = SocialStats()
         appSettingsOpen = false
         profileSettingsOpen = false
+        streakOpen = false
+        nyEventOpen = false
+        funZoneOpen = false
         authMode = AuthMode.LOGIN
         authError = null
         authPrefillUser = ""
@@ -408,6 +418,8 @@ class StoreState(
     }
 
     fun bootstrap() {
+        // Серия заходов: считается один раз за запуск, до любых сетевых дел.
+        streakDays = LocalPrefs.touchStreak(context)
         if (sessionId == null) {
             refreshBadgeNotice()
             return
@@ -1007,6 +1019,25 @@ class StoreState(
         uiMode = value
         LocalPrefs.setUiMode(context, value)
         toast("Тема: ${value.label.lowercase()}")
+    }
+
+    fun selectUiStyle(value: UiStyle) {
+        uiStyle = value
+        LocalPrefs.setUiStyle(context, value)
+        toast("Стиль интерфейса: ${value.label}")
+    }
+
+    fun openStreak() {
+        streakDays = LocalPrefs.touchStreak(context)
+        streakOpen = true
+    }
+
+    fun openNyEvent() {
+        nyEventOpen = true
+    }
+
+    fun openFunZone() {
+        funZoneOpen = true
     }
 
     fun toggleAvatarRotation(value: Boolean) {

@@ -268,6 +268,22 @@ enum class UiMode(val label: String, val id: String) {
     }
 }
 
+/**
+ * Стиль интерфейса в духе Material 3 Expressive:
+ * MD3 — спокойные карточки, Glass — полупрозрачное стекло с обводкой,
+ * Expressive — крупные асимметричные формы и мягкие градиенты.
+ */
+enum class UiStyle(val label: String, val id: String, val subtitle: String) {
+    MD3("MD3", "md3", "Спокойный Material 3"),
+    GLASS("Glass", "glass", "Прозрачное стекло"),
+    EXPRESSIVE("Expressive", "expressive", "Крупные живые формы");
+
+    companion object {
+        fun from(raw: String): UiStyle =
+            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: MD3
+    }
+}
+
 /** Профиль (таблица profiles, id = уникальный device id). */
 data class Profile(
     val id: String,

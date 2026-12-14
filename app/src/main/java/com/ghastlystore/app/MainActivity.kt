@@ -176,6 +176,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.repostTarget != null ||
         state.appSettingsOpen ||
         state.profileSettingsOpen ||
+        state.streakOpen ||
+        state.nyEventOpen ||
+        state.funZoneOpen ||
         state.showOwnerBadge ||
         state.tab != AppTab.APPS
 
@@ -189,6 +192,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.editingApp != null -> state.closeEditApp()
             state.postComposerOpen -> state.postComposerOpen = false
             state.repostTarget != null -> state.repostTarget = null
+            state.streakOpen -> state.streakOpen = false
+            state.nyEventOpen -> state.nyEventOpen = false
+            state.funZoneOpen -> state.funZoneOpen = false
             state.appSettingsOpen -> state.appSettingsOpen = false
             state.profileSettingsOpen -> state.profileSettingsOpen = false
             state.showOwnerBadge -> state.showOwnerBadge = false
@@ -363,6 +369,18 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     if (state.appSettingsOpen) {
         AppSettingsSheet(state)
+    }
+
+    if (state.streakOpen) {
+        StreakSheet(state)
+    }
+
+    if (state.nyEventOpen) {
+        NyEventSheet(state)
+    }
+
+    if (state.funZoneOpen) {
+        FunZoneScreen(state)
     }
 
     state.authorTarget?.let { name ->

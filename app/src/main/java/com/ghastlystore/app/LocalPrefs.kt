@@ -3,6 +3,7 @@ package com.ghastlystore.app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -16,6 +17,9 @@ object LocalPrefs {
     private const val KEY_PROFILE = "profile_json"
     private const val KEY_THEME = "ui_theme"
     private const val KEY_UI_MODE = "ui_mode"
+    private const val KEY_UI_STYLE = "ui_style"
+    private const val KEY_STREAK_DAY = "streak_day"
+    private const val KEY_STREAK_COUNT = "streak_count"
     private const val KEY_DEV = "dev_unlocked"
     private const val KEY_BADGES = "unlocked_badges"
     private const val KEY_SELECTED_BADGES = "selected_badges"
@@ -65,6 +69,46 @@ object LocalPrefs {
 
     fun setUiMode(context: Context, mode: UiMode) {
         prefs(context).edit().putString(KEY_UI_MODE, mode.id).apply()
+    }
+
+    fun uiStyle(context: Context): UiStyle =
+        UiStyle.from(prefs(context).getString(KEY_UI_STYLE, UiStyle.MD3.id) ?: UiStyle.MD3.id)
+
+    fun setUiStyle(context: Context, style: UiStyle) {
+        prefs(context).edit().putString(KEY_UI_STYLE, style.id).apply()
+    }
+
+    // ---------- Серии (огоньки) ----------
+
+    fun streakDays(context: Context): Int =
+        prefs(context).getInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0)
+
+    /**
+     * Отмечает заход сегодня и считает серию: вчера + 1, сегодня — без
+     * изменений, пропуск дня — начинаем заново с единицы. Локальные даты
+     * (LocalDate) не зависят от часового пояса сервера.
+     */
+    fun touchStreak(context: Context): Int {
+        val p = prefs(context)
+        val today = LocalDate.now()
+        val last = try {
+            p.getString(KEY_STREAK_DAY, null)?.let { LocalDate.parse(it) }
+        } catch (e: Exception) {
+            null
+        }
+        val count = p.getInt(KEY_STREAK_COUNT, 0).coerceAtLeast(0)
+        val next = when {
+            last == null -> 1
+            last == today -> count.coerceAtLeast(1)
+            last.isAfter(today) -> 1
+            last == today.minusDays(1) -> (count + 1).coerceAtMost(9_999)
+            else -> 1
+        }
+        p.edit()
+            .putString(KEY_STREAK_DAY, today.toString())
+            .putInt(KEY_STREAK_COUNT, next)
+            .apply()
+        return next
     }
 
     // ---------- Dev-режим ----------
