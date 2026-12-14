@@ -90,11 +90,11 @@ object LocalPrefs {
 
     fun selectedBadges(context: Context): List<BadgeKind> {
         val raw = prefs(context).getString(KEY_SELECTED_BADGES, null) ?: return emptyList()
-        return BadgeKind.fromList(raw).take(3)
+        return BadgeKind.fromList(raw).take(2)
     }
 
     fun setSelectedBadges(context: Context, badges: List<BadgeKind>) {
-        val joined = badges.distinct().take(3).joinToString(",") { it.id() }
+        val joined = badges.distinct().take(2).joinToString(",") { it.id() }
         prefs(context).edit().putString(KEY_SELECTED_BADGES, joined).apply()
     }
 
@@ -230,7 +230,7 @@ object LocalPrefs {
                 banner = BannerStyle.from(json.optString("banner")),
                 bannerColor = json.optLong("banner_color", 0L),
                 badges = badges,
-                selectedBadges = selected.take(3)
+                selectedBadges = selected.take(2)
             )
         } catch (e: Exception) {
             null

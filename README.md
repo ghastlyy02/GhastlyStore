@@ -256,7 +256,6 @@ Dev-режим, бейджи, три темы и лента сообщества
 | `GHASTLYDEV26` | Бейдж Developer + Dev-режим |
 | `GHASTLYTESTER26` | Бейдж Tester (колба) |
 | `GHASTLYBRO26` | Бейдж BRO (скруглённый квадрат) |
-| `GHASTLYG26` | Бейдж G с вращающейся печенькой |
 | `GHASTLYAURORA26` | Фон панельки Aurora |
 | `GHASTLYGRID26` | Фон панельки Grid |
 | `GHASTLYWAVES26` | Фон панельки Waves |

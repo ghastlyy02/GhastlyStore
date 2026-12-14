@@ -243,6 +243,21 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         code in 200..299
     }
 
+    /**
+     * Удаление публикации из каталога: автор или !Ghastly. Сначала убираем
+     * отзывы, чтобы не оставлять сирот, затем саму запись apps.
+     */
+    suspend fun deleteApp(appId: String): Boolean = withContext(Dispatchers.IO) {
+        if (appId.isBlank()) return@withContext false
+        try {
+            request("/rest/v1/reviews?app_id=eq.${enc(appId)}", "DELETE")
+        } catch (ignored: Throwable) {
+            // Отзывы могли не создаваться — главное удалить приложение.
+        }
+        val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "DELETE")
+        code in 200..299
+    }
+
     suspend fun deleteNews(newsId: String): Boolean = withContext(Dispatchers.IO) {
         val (code, _) = request("/rest/v1/news?id=eq.${enc(newsId)}", "DELETE")
         code in 200..299
@@ -947,15 +962,18 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val badgesJson = JSONArray()
         profile.badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
-        profile.selectedBadges.take(3).forEach { selectedJson.put(it.id()) }
+        profile.selectedBadges.take(2).forEach { selectedJson.put(it.id()) }
         return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
             put("bio", profile.bio)
             // Локальный файл нельзя писать в базу: у других людей такого пути
-            // нет. Просто не отправляем avatar_url — значение в базе останется
-            // прежним (on conflict обновляются только переданные колонки).
-            if (!profile.avatarUrl.startsWith("file:")) {
+            // нет. Пустая строка тем более не должна затирать облачную
+            // аватарку. Просто не отправляем avatar_url — значение в базе
+            // останется прежним (on conflict обновляются только переданные
+            // колонки). Это ключевое условие, чтобы смена формы/подложки
+            // не сбрасывала аватарку.
+            if (profile.avatarUrl.isNotBlank() && !profile.avatarUrl.startsWith("file:")) {
                 put("avatar_url", profile.avatarUrl)
             }
             put("avatar_shape", profile.shape.id)
@@ -1050,7 +1068,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val badgesJson = JSONArray()
         badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
-        selected.take(3).forEach { selectedJson.put(it.id()) }
+        selected.take(2).forEach { selectedJson.put(it.id()) }
         val payload = JSONObject()
             .put("badges", badgesJson)
             .put("selected_badges", selectedJson)
@@ -1685,6 +1703,6 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         badges = BadgeKind.fromList(parseStringList(opt("badges")).joinToString(",")).toSet(),
         selectedBadges = BadgeKind.fromList(
             parseStringList(opt("selected_badges")).joinToString(",")
-        ).take(3)
+        ).take(2)
     )
 }

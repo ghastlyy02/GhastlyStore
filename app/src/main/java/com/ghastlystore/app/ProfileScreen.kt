@@ -161,6 +161,19 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     }
 
                     Spacer(Modifier.height(12.dp))
+                    // Все бейджи профиля — аккуратным блоком НАД ником.
+                    val allBadges = profile?.let { p ->
+                        BadgeKind.values().filter { p.badges.contains(it) }
+                    } ?: emptyList()
+                    if (allBadges.isNotEmpty()) {
+                        BadgesRow(
+                            badges = allBadges,
+                            size = 24.dp,
+                            max = Int.MAX_VALUE,
+                            onBadgeClick = { state.openBadge(it) }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = profile?.displayName ?: "Без имени",
@@ -178,18 +191,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             )
                         }
                     }
-                    val badges = profile?.visibleBadges ?: emptyList()
-                    if (badges.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        BadgesRow(
-                            badges = badges,
-                            size = 24.dp,
-                            onBadgeClick = { state.openBadge(it) }
-                        )
-                    } else {
+                    if (allBadges.isEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Бейджи не выбраны · включите до 3 в настройках профиля",
+                            text = "Бейджи не выбраны · включите до 2 в настройках профиля",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -706,8 +711,8 @@ private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Выберите от 0 до 3 бейджей — они показываются рядом с ником везде: " +
-                "в профиле, постах, новостях, комментариях, отзывах и диалогах.",
+            text = "Выберите до 2 бейджей — они показываются рядом с ником в постах, " +
+                "комментариях, отзывах и диалогах. Все остальные бейджи видны в профиле.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -717,7 +722,7 @@ private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
         ) {
             Text(
-                text = "Занято слотов: $selectedCount из 3",
+                text = "Занято слотов: $selectedCount из 2",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)

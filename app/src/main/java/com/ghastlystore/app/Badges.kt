@@ -1,11 +1,7 @@
 package com.ghastlystore.app
 
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -83,7 +79,6 @@ private fun badgeBrush(kind: BadgeKind): Brush = when (kind) {
     BadgeKind.BRO -> Brush.linearGradient(
         listOf(Color(0xFFFFA86B), Color(0xFFFF7043))
     )
-    BadgeKind.G -> Brush.sweepGradient(listOf(GhostBlue, GhostGreen, GhostBlue))
 }
 
 private fun badgeContentColor(kind: BadgeKind): Color = when (kind) {
@@ -126,29 +121,6 @@ fun BadgeChip(
                 )
             }
 
-            BadgeKind.G -> {
-                val transition = rememberInfiniteTransition(label = "badgeCookie")
-                val angle by transition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 5200, easing = LinearEasing)
-                    ),
-                    label = "badgeCookieAngle"
-                )
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cookie = avatarShapePath(this.size, AvatarShapeKind.COOKIE, angle * PI.toFloat() / 180f)
-                    drawPath(cookie, Color.White.copy(alpha = 0.28f))
-                }
-                val letterSize = with(LocalDensity.current) { (size * 0.56f).toSp() }
-                Text(
-                    text = "G",
-                    color = tint,
-                    fontSize = letterSize,
-                    fontWeight = FontWeight.Black
-                )
-            }
-
             BadgeKind.CREATOR -> Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = kind.label,
@@ -180,12 +152,13 @@ fun BadgeChip(
     }
 }
 
-/** Ряд бейджей рядом с ником (до трёх). */
+/** Ряд бейджей рядом с ником: по умолчанию максимум два. */
 @Composable
 fun BadgesRow(
     badges: List<BadgeKind>,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
+    max: Int = 2,
     onBadgeClick: (BadgeKind) -> Unit = {}
 ) {
     if (badges.isEmpty()) return
@@ -194,7 +167,7 @@ fun BadgesRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        badges.take(3).forEach { kind ->
+        badges.take(max.coerceAtLeast(1)).forEach { kind ->
             BadgeChip(kind = kind, size = size, onClick = { onBadgeClick(kind) })
         }
     }
@@ -335,7 +308,7 @@ fun BannerBox(
         when (style) {
             BannerStyle.PLAIN -> Unit
 
-            BannerStyle.AURORA -> Canvas(modifier = Modifier.fillMaxSize()) {
+            BannerStyle.AURORA -> Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
                 drawCircle(
@@ -367,7 +340,7 @@ fun BannerBox(
                 )
             }
 
-            BannerStyle.GRID -> Canvas(modifier = Modifier.fillMaxSize()) {
+            BannerStyle.GRID -> Canvas(modifier = Modifier.matchParentSize()) {
                 val step = 18.dp.toPx()
                 val line = Color.White.copy(alpha = 0.16f)
                 val stroke = 1.dp.toPx()
@@ -383,7 +356,7 @@ fun BannerBox(
                 }
             }
 
-            BannerStyle.WAVES -> Canvas(modifier = Modifier.fillMaxSize()) {
+            BannerStyle.WAVES -> Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
                 val waves = listOf(
@@ -409,7 +382,7 @@ fun BannerBox(
                 }
             }
 
-            BannerStyle.CONFETTI -> Canvas(modifier = Modifier.fillMaxSize()) {
+            BannerStyle.CONFETTI -> Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
                 val palette = listOf(
@@ -430,7 +403,10 @@ fun BannerBox(
                 }
             }
         }
-        MaterialYouMotif(modifier = Modifier.fillMaxSize())
+        // matchParentSize вместо fillMaxSize: панелька часто лежит в
+        // LazyColumn, где высота не ограничена. fillMaxSize в таком случае
+        // получал высоту 0, и узоры просто не рисовались.
+        MaterialYouMotif(modifier = Modifier.matchParentSize())
         content()
     }
 }
@@ -463,7 +439,7 @@ fun BannerSwatch(
                     .padding(0.dp)
             )
         }
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             drawRoundRect(
                 color = outline,
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),

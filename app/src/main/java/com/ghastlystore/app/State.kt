@@ -187,6 +187,7 @@ class StoreState(
     var editingApp by mutableStateOf<StoreApp?>(null)
     var editingSaving by mutableStateOf(false)
     var editingProgress by mutableIntStateOf(0)
+    var deletingApp by mutableStateOf(false)
     var moderationBusyId by mutableStateOf<String?>(null)
 
     // Личные сообщения
@@ -388,6 +389,7 @@ class StoreState(
         notifications = emptyList()
         notificationsOpen = false
         editingApp = null
+        deletingApp = false
         showOwnerBadge = false
         authorTarget = null
         publicProfileTarget = null
@@ -632,7 +634,7 @@ class StoreState(
         val selected = (if (remote.selectedBadges.isNotEmpty()) remote.selectedBadges else local.selectedBadges)
             .filter { badges.contains(it) }
             .distinct()
-            .take(3)
+            .take(2)
         // Локальная копия аватарки (файл или последняя облачная ссылка)
         // важнее серверной: серверный ответ может быть устаревшим и без
         // аватарки, и не должен затирать только что выбранное фото.
@@ -709,7 +711,17 @@ class StoreState(
         scope.launch {
             try {
                 val saved = supabase.upsertProfile(updated)
+                // Аватарка: never-пустое значение. Локальный файл показываем
+                // как есть (он уже на телефоне), а пустой ответ сервера не
+                // должен затирать ранее выбранную аватарку. Это критично при
+                // смене формы/подложки: профиль пересохраняется целиком.
+                val mergedAvatar = when {
+                    updated.avatarUrl.startsWith("file:") -> updated.avatarUrl
+                    saved.avatarUrl.isNotBlank() -> saved.avatarUrl
+                    else -> updated.avatarUrl
+                }
                 val merged = saved.copy(
+                    avatarUrl = mergedAvatar,
                     badges = updated.badges,
                     selectedBadges = updated.selectedBadges,
                     rotateAvatarShape = updated.rotateAvatarShape,
@@ -1027,13 +1039,13 @@ class StoreState(
         if (selected.contains(kind)) {
             selected.remove(kind)
         } else {
-            if (selected.size >= 3) {
-                toast("Рядом с ником помещаются только 3 бейджа")
+            if (selected.size >= 2) {
+                toast("Рядом с ником помещаются только 2 бейджа")
                 return
             }
             selected.add(kind)
         }
-        persistProfile(current.copy(selectedBadges = selected.distinct().take(3)))
+        persistProfile(current.copy(selectedBadges = selected.distinct().take(2)))
     }
 
     // -------------------------------------------------------- индикатор бейджей
@@ -1119,10 +1131,8 @@ class StoreState(
         if (code.isBlank()) return "Введите промокод"
         val current = profile ?: return "Сначала войдите в аккаунт"
 
-        // GHASTLY26 — короткий универсальный код-приветствие: открывает бейдж G.
-        val promo = if (code == "GHASTLY26") BadgeKind.G.promoCode else code
         val badge = BadgeKind.values().firstOrNull {
-            it.promoCode.equals(promo, ignoreCase = true)
+            it.promoCode.equals(code, ignoreCase = true)
         }
         if (badge != null) {
             if (badge == BadgeKind.CREATOR) {
@@ -1619,6 +1629,41 @@ class StoreState(
         if (!editingSaving) editingApp = null
     }
 
+    /**
+     * Удаление публикации из каталога. Доступно автору приложения и
+     * аккаунту !Ghastly. Подтверждение спрашивает UI, здесь — сама запись.
+     */
+    fun deleteApp(app: StoreApp) {
+        if (deletingApp) return
+        if (!canEditApp(app)) {
+            toast("Удалить может только автор")
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Удаление доступно онлайн")
+            return
+        }
+        deletingApp = true
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) { supabase.deleteApp(app.id) }
+                if (!ok) {
+                    toast("Не удалось удалить приложение")
+                    return@launch
+                }
+                apps.removeAll { it.id == app.id }
+                myApps = myApps.filterNot { it.id == app.id }
+                if (detailApp?.id == app.id) closeDetail()
+                if (editingApp?.id == app.id) editingApp = null
+                toast("Приложение удалено")
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось удалить приложение")
+            } finally {
+                deletingApp = false
+            }
+        }
+    }
+
     /** Сохранение своей публикации: новый APK, иконка и остальные поля. */
     fun saveEditedApp(
         app: StoreApp,
@@ -2083,6 +2128,7 @@ class StoreState(
                     toast("Профиль «${name.trim()}» не найден")
                 } else {
                     profilesById[remote.id] = remote
+                    if (remote.username.isNotBlank()) authorProfiles[remote.username] = remote
                     openChat(remote)
                 }
             } catch (e: Exception) {
@@ -2098,9 +2144,24 @@ class StoreState(
         }
         dialogTarget = peer
         profilesById[peer.id] = peer
+        if (peer.username.isNotBlank()) authorProfiles[peer.username] = peer
         messages = emptyList()
         messageError = null
         refreshMessages()
+        // Свежий avatar_url из profiles: в чате не должно быть устаревшего
+        // фото, даже если локальный кэш был заполнен давно.
+        if (supabase.isConfigured && peer.id.isNotBlank()) {
+            scope.launch {
+                try {
+                    val remote = supabase.fetchProfile(peer.id) ?: return@launch
+                    profilesById[remote.id] = remote
+                    if (remote.username.isNotBlank()) authorProfiles[remote.username] = remote
+                    if (dialogTarget?.id == remote.id) dialogTarget = remote
+                } catch (e: Exception) {
+                    // Остаёмся на локальном кэше.
+                }
+            }
+        }
     }
 
     fun closeChat() {
@@ -2233,10 +2294,19 @@ class StoreState(
             if (peerId.isBlank() || peerId == me) return@forEach
             if (!byPeer.containsKey(peerId)) byPeer[peerId] = message
         }
-        val missing = byPeer.keys.filter { profilesById[it] == null }
-        if (missing.isNotEmpty()) {
-            val remote = supabase.fetchProfilesByIds(missing)
-            remote.forEach { (id, loaded) -> profilesById[id] = loaded }
+        val peerIds = byPeer.keys.filter { it.isNotBlank() }
+        if (peerIds.isNotEmpty()) {
+            // Подтягиваем профили диалогов всегда, а не только «недостающие»:
+            // так avatar_url у собеседников обновляется после смены фото.
+            val remote = try {
+                supabase.fetchProfilesByIds(peerIds)
+            } catch (e: Exception) {
+                emptyMap()
+            }
+            remote.forEach { (id, loaded) ->
+                profilesById[id] = loaded
+                if (loaded.username.isNotBlank()) authorProfiles[loaded.username] = loaded
+            }
         }
         dialogs = byPeer.map { (peerId, message) ->
             val peer = profilesById[peerId]
@@ -2375,7 +2445,7 @@ class StoreState(
             target.selectedBadges.filter { it != badge }
         } else {
             (target.selectedBadges + badge).distinct()
-        }.take(3)
+        }.take(2)
         val updated = target.copy(badges = badges, selectedBadges = selected)
 
         fun publish(value: Profile) {

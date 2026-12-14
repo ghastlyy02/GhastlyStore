@@ -541,6 +541,7 @@ fun EditAppSheet(state: StoreState) {
     var iconUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkFileName by remember(app.id) { mutableStateOf("") }
+    var confirmDelete by remember(app.id) { mutableStateOf(false) }
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) iconUri = uri
@@ -721,8 +722,77 @@ fun EditAppSheet(state: StoreState) {
                     Text("Сохранить изменения", fontWeight = FontWeight.SemiBold)
                 }
             }
+            if (state.canEditApp(app)) {
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { confirmDelete = true },
+                    enabled = !state.editingSaving && !state.deletingApp,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SmallShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    if (state.deletingApp) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Удаляем…", fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Удалить приложение", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!state.deletingApp) confirmDelete = false },
+            icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+            title = { Text("Удалить приложение?") },
+            text = {
+                Text(
+                    "«${app.name}» исчезнет из каталога у всех пользователей. " +
+                        "Это действие нельзя отменить."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.deletingApp,
+                    onClick = {
+                        confirmDelete = false
+                        state.deleteApp(app)
+                    }
+                ) {
+                    Text(
+                        text = "Удалить",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !state.deletingApp,
+                    onClick = { confirmDelete = false }
+                ) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }
 

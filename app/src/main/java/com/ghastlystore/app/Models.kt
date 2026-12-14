@@ -173,12 +173,6 @@ enum class BadgeKind(
         "BRO",
         "Единственный скруглённый квадратный бейдж для друзей. Открывается промокодом.",
         "GHASTLYBRO26"
-    ),
-    G(
-        "G",
-        "G",
-        "Фирменный бейдж G: за буквой бесконечно вращается фигура печеньки.",
-        "GHASTLYG26"
     );
 
     companion object {
@@ -291,8 +285,12 @@ data class Profile(
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }
     val isOwner: Boolean get() = isOwnerName(username)
+    /**
+     * Бейджи рядом с ником в постах, комментариях, чатах и списках:
+     * максимум два. Все остальные видны только внутри профиля.
+     */
     val visibleBadges: List<BadgeKind>
-        get() = selectedBadges.filter { badges.contains(it) }.distinct().take(3)
+        get() = selectedBadges.filter { badges.contains(it) }.distinct().take(2)
 }
 
 /** Счётчики и состояние подписки для мини-карточки и профиля. */

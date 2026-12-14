@@ -146,6 +146,18 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                 isOwnerName(profile.username)
                         )
                         Spacer(Modifier.height(10.dp))
+                        // Все бейджи — отдельным блоком над ником (а не
+                        // только два «активных» для списков).
+                        val badges = BadgeKind.values().filter { profile.badges.contains(it) }
+                        if (badges.isNotEmpty()) {
+                            BadgesRow(
+                                badges = badges,
+                                size = 22.dp,
+                                max = Int.MAX_VALUE,
+                                onBadgeClick = { state.openBadge(it) }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = profile.displayName,
@@ -163,15 +175,6 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                     onClick = { state.showOwnerBadge = true }
                                 )
                             }
-                        }
-                        val badges = profile.visibleBadges
-                        if (badges.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            BadgesRow(
-                                badges = badges,
-                                size = 22.dp,
-                                onBadgeClick = { state.openBadge(it) }
-                            )
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
