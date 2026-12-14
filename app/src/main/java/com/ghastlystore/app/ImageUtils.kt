@@ -31,7 +31,8 @@ object ImageUtils {
         context: Context,
         uri: Uri?,
         maxSize: Int = 1280,
-        quality: Int = 82
+        quality: Int = 82,
+        maxBytes: Int = 0
     ): ByteArray {
         if (uri == null || uri.toString().isBlank()) {
             throw IOException("Фото не выбрано")
@@ -60,8 +61,23 @@ object ImageUtils {
             if (!scaled.compress(Bitmap.CompressFormat.JPEG, safeQuality, output)) {
                 throw IOException("Не удалось сжать фото")
             }
-            val bytes = output.toByteArray()
+            var bytes = output.toByteArray()
             if (bytes.isEmpty()) throw IOException("Фото получилось пустым")
+            // Лимит байт (аватарки): подбираем качество, затем сторону.
+            if (maxBytes > 0 && bytes.size > maxBytes) {
+                var current = scaled
+                var qualityNow = safeQuality
+                while (bytes.size > maxBytes && qualityNow > 40) {
+                    qualityNow -= 10
+                    bytes = bitmapToJpeg(current, qualityNow)
+                }
+                var sideNow = side
+                while (bytes.size > maxBytes && sideNow > 128) {
+                    sideNow = (sideNow * 3) / 4
+                    current = scaleByLongSide(current, sideNow)
+                    bytes = bitmapToJpeg(current, 40)
+                }
+            }
             return bytes
         } finally {
             closeQuietly(output)
@@ -109,6 +125,42 @@ object ImageUtils {
             return bytes
         } finally {
             closeQuietly(output)
+        }
+    }
+
+    /** Верхняя граница размера аватарки: 512 px и не больше 700 КБ. */
+    const val AVATAR_MAX_BYTES = 700_000
+
+    /**
+     * Готовит кадрированную аватарку к загрузке в Storage: уменьшает до
+     * [maxSize] по длинной стороне и подбирает качество JPEG так, чтобы
+     * результат гарантированно был не больше [maxBytes]. Это защищает от
+     * ошибок Storage на больших фото и от «тяжёлых» аватарок в ленте.
+     */
+    fun avatarJpeg(
+        bitmap: Bitmap,
+        maxSize: Int = 512,
+        maxBytes: Int = AVATAR_MAX_BYTES
+    ): ByteArray {
+        val side = maxSize.coerceIn(128, 1024)
+        var current = scaleByLongSide(bitmap, side)
+        try {
+            var quality = 90
+            var bytes = bitmapToJpeg(current, quality)
+            while (bytes.size > maxBytes && quality > 40) {
+                quality -= 10
+                bytes = bitmapToJpeg(current, quality)
+            }
+            // Всё ещё велико — плавно уменьшаем сторону и жмём сильнее.
+            var smallSide = side
+            while (bytes.size > maxBytes && smallSide > 128) {
+                smallSide = (smallSide * 3) / 4
+                current = scaleByLongSide(current, smallSide)
+                bytes = bitmapToJpeg(current, 40)
+            }
+            return bytes
+        } finally {
+            if (!current.isRecycled) current.recycle()
         }
     }
 

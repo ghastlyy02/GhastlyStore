@@ -505,6 +505,10 @@ class StoreState(
             official = true,
             authorId = OFFICIAL_DEVELOPER_ID,
             isCreatorApp = true,
+            // Цвет берём строго из apps.card_color. Если в базе пусто/null,
+            // CardColor.from уже вернёт STANDARD — хардкод здесь не нужен
+            // и не должен затирать выбранный создателем пастельный цвет.
+            cardColor = remote.cardColor,
             moderationStatus = ModerationStatus.APPROVED
         )
     }
@@ -563,7 +567,16 @@ class StoreState(
                 val ids = unique.map { it.userId }.filter { it.isNotBlank() }.distinct()
                 if (ids.isNotEmpty()) {
                     val profiles = supabase.fetchProfilesByIds(ids)
-                    profiles.forEach { (id, loaded) -> profilesById[id] = loaded }
+                    profiles.forEach { (id, loaded) ->
+                        profilesById[id] = loaded
+                        // Заодно кладём в кэш по нику: карточки постов и
+                        // комментарии ищут автора через profileForName(),
+                        // поэтому Coil получает avatar_url из profiles для
+                        // всех пользователей, а не только для текущего.
+                        if (loaded.username.isNotBlank()) {
+                            authorProfiles[loaded.username] = loaded
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить ленту")
@@ -745,7 +758,13 @@ class StoreState(
                 val updated = withTimeout(25_000L) {
                     // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
                     val bytes = withContext(Dispatchers.IO) {
-                        ImageUtils.compressToJpeg(context, uri, maxSize = 512, quality = 80)
+                        ImageUtils.compressToJpeg(
+                            context,
+                            uri,
+                            maxSize = 512,
+                            quality = 80,
+                            maxBytes = ImageUtils.AVATAR_MAX_BYTES
+                        )
                     }
                     val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
                     val uploaded = withContext(Dispatchers.IO) {
@@ -811,8 +830,9 @@ class StoreState(
         scope.launch {
             try {
                 // Сжимаем один раз и используем байты и для файла, и для Storage.
+                // avatarJpeg гарантирует 512 px и размер в пределах лимита.
                 val bytes = withContext(Dispatchers.IO) {
-                    ImageUtils.bitmapToJpeg(bitmap, quality = 90)
+                    ImageUtils.avatarJpeg(bitmap)
                 }
                 val localUrl = withContext(Dispatchers.IO) {
                     val dir = context.filesDir
@@ -2317,6 +2337,70 @@ class StoreState(
 
     fun closePublicProfile() {
         publicProfileTarget = null
+    }
+
+    /** Перечитывает чужой профиль из Supabase — свежие avatar_url и бейджи. */
+    fun refreshPublicProfileNow(target: Profile) {
+        if (!supabase.isConfigured || target.id.isBlank()) return
+        scope.launch {
+            try {
+                val remote = supabase.fetchProfile(target.id) ?: return@launch
+                profilesById[remote.id] = remote
+                if (remote.username.isNotBlank()) authorProfiles[remote.username] = remote
+                if (publicProfileTarget?.id == remote.id) publicProfileTarget = remote
+            } catch (e: Exception) {
+                // Некритично: показываем то, что уже есть в кэше.
+            }
+        }
+    }
+
+    /**
+     * Быстрая выдача/снятие бейджа на чужом профиле. Доступно только
+     * аккаунту !Ghastly (проверка без учёта регистра). Изменение сразу
+     * видно в UI, затем сохраняется в profiles.badges / selected_badges.
+     */
+    fun toggleProfileBadge(target: Profile, badge: BadgeKind) {
+        if (!isOwnerName(profile?.username.orEmpty())) {
+            toast("Управление бейджами доступно только $OWNER_USERNAME")
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Для выдачи бейджей нужен Supabase")
+            return
+        }
+        val had = target.badges.contains(badge)
+        val badges = if (had) target.badges - badge else target.badges + badge
+        // selected_badges — до трёх бейджей рядом с ником.
+        val selected = if (had) {
+            target.selectedBadges.filter { it != badge }
+        } else {
+            (target.selectedBadges + badge).distinct()
+        }.take(3)
+        val updated = target.copy(badges = badges, selectedBadges = selected)
+
+        fun publish(value: Profile) {
+            profilesById[value.id] = value
+            if (value.username.isNotBlank()) authorProfiles[value.username] = value
+            if (publicProfileTarget?.id == value.id) publicProfileTarget = value
+        }
+
+        publish(updated)
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    supabase.updateBadges(updated.id, badges, selected)
+                }
+                if (!saved) throw IOException("сервер отклонил запрос")
+                toast(
+                    if (had) "Бейдж «${badge.label}» снят"
+                    else "Бейдж «${badge.label}» выдан"
+                )
+            } catch (e: Exception) {
+                // Откатываем оптимистичное изменение, чтобы UI не врал.
+                publish(target)
+                toast("Не удалось изменить бейджи: ${e.message ?: "ошибка сети"}")
+            }
+        }
     }
 
     // -------------------------------------------------------------- подписки

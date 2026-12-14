@@ -1036,6 +1036,47 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             code in 200..299
         }
 
+    /**
+     * Сохраняет бейджи профиля (быстрая выдача с чужого профиля для !Ghastly).
+     * Пишем сразу badges и selected_badges; если в базе ещё старая схема
+     * без selected_badges, повторяем запрос только с badges.
+     */
+    suspend fun updateBadges(
+        userId: String,
+        badges: Set<BadgeKind>,
+        selected: List<BadgeKind>
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext false
+        val badgesJson = JSONArray()
+        badges.forEach { badgesJson.put(it.id()) }
+        val selectedJson = JSONArray()
+        selected.take(3).forEach { selectedJson.put(it.id()) }
+        val payload = JSONObject()
+            .put("badges", badgesJson)
+            .put("selected_badges", selectedJson)
+        val (code, body) = request(
+            "/rest/v1/profiles?id=eq.${enc(userId)}",
+            "PATCH",
+            payload.toString(),
+            prefer = "return=minimal"
+        )
+        if (code in 200..299) return@withContext true
+        // Старая схема: колонки selected_badges может не быть.
+        val canRetry = code == 400 || code == 404 ||
+            body.contains("PGRST204") ||
+            body.contains("selected_badges") ||
+            body.contains("schema cache")
+        if (!canRetry) return@withContext false
+        val fallback = JSONObject().put("badges", badgesJson).toString()
+        val retry = request(
+            "/rest/v1/profiles?id=eq.${enc(userId)}",
+            "PATCH",
+            fallback,
+            prefer = "return=minimal"
+        )
+        retry.first in 200..299
+    }
+
     // --------------------------------------------------------------- reposts
 
     /** Ключи вида «review:uuid» / «post:uuid» — что я уже репостнул. */

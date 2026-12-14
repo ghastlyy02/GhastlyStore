@@ -69,8 +69,15 @@ enum class CardColor(
     val pastel: Boolean get() = this != STANDARD
 
     companion object {
-        fun from(raw: String): CardColor =
-            values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: STANDARD
+        /**
+         * Цвет строго из apps.card_color. Пусто, null или незнакомое
+         * значение — только тогда стандартный (без хардкода пастели).
+         */
+        fun from(raw: String): CardColor {
+            val clean = raw.trim().lowercase(Locale.US)
+            if (clean.isEmpty() || clean == "null") return STANDARD
+            return values().firstOrNull { it.id == clean } ?: STANDARD
+        }
     }
 }
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +67,9 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
 
     LaunchedEffect(profile.id) {
         state.loadSocial(profile.id)
+        // Свежий avatar_url и бейджи из profiles: чужой профиль не должен
+        // жить только на локальном кэше текущего пользователя.
+        state.refreshPublicProfileNow(profile)
         if (!state.supabase.isConfigured) {
             loading = false
             return@LaunchedEffect
@@ -85,6 +89,9 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
     val stats = if (state.socialStatsId == profile.id) state.socialStats else SocialStats()
     val isMe = profile.id == state.userId ||
         profile.username.equals(state.profile?.username, ignoreCase = true)
+    // Быстрая выдача бейджей: только для залогиненного !Ghastly (без учёта
+    // регистра) и только на чужом профиле.
+    val canManageBadges = !isMe && isOwnerName(state.profile?.username.orEmpty())
 
     Column(
         modifier = Modifier
@@ -258,6 +265,13 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                 }
                             }
                         }
+                        if (canManageBadges) {
+                            Spacer(Modifier.height(14.dp))
+                            BadgeQuickPanel(
+                                badges = profile.badges,
+                                onToggle = { state.toggleProfileBadge(profile, it) }
+                            )
+                        }
                     }
                 }
             }
@@ -391,5 +405,66 @@ private fun EmptyTabText(text: String) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/**
+ * Компактная панель выдачи бейджей Material 3 — видна только аккаунту
+ * !Ghastly на чужом профиле. Каждый чип добавляет или снимает бейдж,
+ * изменения сразу уходят в profiles.badges в Supabase.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BadgeQuickPanel(
+    badges: Set<BadgeKind>,
+    onToggle: (BadgeKind) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Бейджи · быстрая выдача",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BadgeKind.values().forEach { kind ->
+                val selected = badges.contains(kind)
+                FilterChip(
+                    selected = selected,
+                    onClick = { onToggle(kind) },
+                    label = { Text(kind.label) },
+                    leadingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
     }
 }
