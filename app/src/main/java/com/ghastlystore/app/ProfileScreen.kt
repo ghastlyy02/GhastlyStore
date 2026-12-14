@@ -975,51 +975,6 @@ private fun ProfileFormSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // Промо-трейлер доступен только создателю !Ghastly (без учёта регистра).
-        if (profile.isOwner) {
-            Spacer(Modifier.height(22.dp))
-            Surface(
-                shape = CardShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .springClick { state.openPromoTrailer() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(accentGradient()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Запустить промо-трейлер (TikTok)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Вертикальное видео 9:16 · 21 секунда · Material You",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = { state.saveProfile(username, bio, profile.shape) },

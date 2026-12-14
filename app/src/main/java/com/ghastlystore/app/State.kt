@@ -117,6 +117,10 @@ class StoreState(
     var uiMode by mutableStateOf(LocalPrefs.uiMode(context))
     var uiStyle by mutableStateOf(LocalPrefs.uiStyle(context))
 
+    // Смешнявки: Коната на волнистой линии и «Материал Слоп».
+    var konataEnabled by mutableStateOf(LocalPrefs.konataEnabled(context))
+    var materialSlop by mutableStateOf(LocalPrefs.materialSlop(context))
+
     // Серии (огоньки) и сезонные оверлеи
     var streakDays by mutableIntStateOf(LocalPrefs.streakDays(context))
     var streakOpen by mutableStateOf(false)
@@ -166,20 +170,6 @@ class StoreState(
     var profileSettingsOpen by mutableStateOf(false)
     var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
     var appSettingsOpen by mutableStateOf(false)
-
-    // Полноэкранный промо-трейлер (только для !Ghastly): вертикальное
-    // видео-презентация в стиле Google Pixel / Material You для TikTok.
-    var promoTrailerOpen by mutableStateOf(false)
-
-    /** Открыть трейлер может только создатель — ник !Ghastly без учёта регистра. */
-    fun openPromoTrailer(): Boolean {
-        if (!isOwnerName(profile?.username.orEmpty())) return false
-        // Трейлер полноэкранный: закрываем листы настроек, если он открыт из них.
-        profileSettingsOpen = false
-        appSettingsOpen = false
-        promoTrailerOpen = true
-        return true
-    }
 
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
@@ -1038,6 +1028,18 @@ class StoreState(
 
     fun openFunZone() {
         funZoneOpen = true
+    }
+
+    fun toggleKonata(enabled: Boolean) {
+        konataEnabled = enabled
+        LocalPrefs.setKonataEnabled(context, enabled)
+        toast(if (enabled) "Коната вышла погулять 🐾" else "Коната ушла домой")
+    }
+
+    fun toggleMaterialSlop(enabled: Boolean) {
+        materialSlop = enabled
+        LocalPrefs.setMaterialSlop(context, enabled)
+        toast(if (enabled) "Материал Слоп включён 💩" else "Нормальная тема вернулась")
     }
 
     fun toggleAvatarRotation(value: Boolean) {

@@ -22,9 +22,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,9 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,7 +120,11 @@ fun GhastlyStoreApp() {
         UiMode.DARK -> true
         UiMode.SYSTEM -> systemDark
     }
-    GhastlyTheme(theme = state.theme, darkTheme = darkTheme) {
+    GhastlyTheme(
+        theme = state.theme,
+        darkTheme = darkTheme,
+        slop = state.materialSlop
+    ) {
         // Surface задаёт onBackground как цвет текста по умолчанию для ВСЕГО
         // дерева: без него Text вне Surface/Scaffold (оверлеи, диалоги,
         // полноэкранные экраны) рисовался системным чёрным и сливался
@@ -162,8 +162,7 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
 private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
 
-    val backConsumes = state.promoTrailerOpen ||
-        state.publicProfileTarget != null ||
+    val backConsumes = state.publicProfileTarget != null ||
         state.authorTarget != null ||
         state.detailApp != null ||
         state.dialogTarget != null ||
@@ -184,7 +183,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     BackHandler(enabled = backConsumes) {
         when {
-            state.promoTrailerOpen -> state.promoTrailerOpen = false
             state.zoomedBadge != null -> state.closeBadge()
             state.showPublishApp -> state.showPublishApp = false
             state.showPublishNews -> state.showPublishNews = false
@@ -331,11 +329,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             BadgeZoomOverlay(kind = kind, onDismiss = { state.closeBadge() })
         }
 
-        // Пасхалка: полноэкранный промо-трейлер поверх всего интерфейса.
-        // Открывается долгим нажатием на заголовок «GhastlyStore» и только
-        // для создателя — ник !Ghastly без учёта регистра.
-        if (state.promoTrailerOpen) {
-            PromoTrailerScreen(state)
+        // Коната Изуми гуляет по волнистой линии внизу экрана.
+        if (state.konataEnabled) {
+            KonataOverlay()
         }
     }
 
@@ -508,10 +504,8 @@ private fun AppFab(state: StoreState) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppHeader(state: StoreState) {
-    val haptics = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -531,16 +525,6 @@ private fun AppHeader(state: StoreState) {
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                // Пасхалка: долгое нажатие на заголовок запускает промо-трейлер.
-                // Тактильный отклик LongPress, обычный тап ничего не делает.
-                .combinedClickable(
-                    onClick = {},
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        state.openPromoTrailer()
-                    }
-                )
                 .padding(vertical = 2.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

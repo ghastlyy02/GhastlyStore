@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -186,14 +187,65 @@ private fun schemeFor(theme: UiTheme, dark: Boolean): ColorScheme = when (theme)
     UiTheme.MATCHA -> if (dark) MatchaDark else MatchaLight
 }
 
+// ------------------------------------------------------ «Материал Слоп»
+
+/**
+ * Комично-уродливая схема: грязно-болотный, коричневый и ядовито-жёлтый.
+ * Светлая принудительно, чтобы «слоп» было видно на любой системе.
+ */
+private val SlopScheme = lightColorScheme(
+    primary = Color(0xFF7E8E12),
+    onPrimary = Color(0xFF1F2400),
+    primaryContainer = Color(0xFFD2DC4E),
+    onPrimaryContainer = Color(0xFF272B00),
+    secondary = Color(0xFF7A5A2C),
+    onSecondary = Color(0xFFF6E6C4),
+    secondaryContainer = Color(0xFFC9A469),
+    onSecondaryContainer = Color(0xFF33240C),
+    tertiary = Color(0xFFD8BA00),
+    onTertiary = Color(0xFF2B2900),
+    tertiaryContainer = Color(0xFFFFE93B),
+    onTertiaryContainer = Color(0xFF2B2900),
+    background = Color(0xFFEFE9C4),
+    onBackground = Color(0xFF2B290F),
+    surface = Color(0xFFF2ECCB),
+    onSurface = Color(0xFF2B290F),
+    surfaceVariant = Color(0xFFD6D09E),
+    onSurfaceVariant = Color(0xFF4A4723),
+    surfaceContainerLowest = Color(0xFFFAF5D8),
+    surfaceContainerLow = Color(0xFFF2ECCB),
+    surfaceContainer = Color(0xFFEBE4B9),
+    surfaceContainerHigh = Color(0xFFE3DCA9),
+    surfaceContainerHighest = Color(0xFFDCD49A),
+    surfaceDim = Color(0xFFC9C08A),
+    surfaceBright = Color(0xFFFFFBE4),
+    outline = Color(0xFF7B7442),
+    outlineVariant = Color(0xFFB8B183),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B)
+)
+
+/** Кривые скругления: нарочито неровные углы у всех поверхностей. */
+private val SlopShapes = Shapes(
+    extraSmall = RoundedCornerShape(2.dp, 13.dp, 3.dp, 11.dp),
+    small = RoundedCornerShape(3.dp, 17.dp, 2.dp, 15.dp),
+    medium = RoundedCornerShape(21.dp, 4.dp, 17.dp, 6.dp),
+    large = RoundedCornerShape(6.dp, 27.dp, 3.dp, 25.dp),
+    extraLarge = RoundedCornerShape(31.dp, 7.dp, 23.dp, 12.dp)
+)
+
 @Composable
 fun GhastlyTheme(
     theme: UiTheme = UiTheme.OCEAN,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    slop: Boolean = false,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = schemeFor(theme, darkTheme),
+        colorScheme = if (slop) SlopScheme else schemeFor(theme, darkTheme),
+        shapes = if (slop) SlopShapes else Shapes(),
         typography = Typography(),
         content = content
     )

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AlertDialog
@@ -235,26 +234,6 @@ fun AppSettingsSheet(state: StoreState) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (isOwnerName(state.profile?.username.orEmpty())) {
-                        Spacer(Modifier.height(14.dp))
-                        OutlinedButton(
-                            onClick = {
-                                aboutOpen = false
-                                state.appSettingsOpen = false
-                                state.promoTrailerOpen = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = SmallShape
-                        ) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Промо-трейлер", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
                 }
             },
             confirmButton = {

@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -45,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,6 +62,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -428,7 +433,7 @@ private val compliments = listOf(
     "Печенька одобряет твой выбор аватарки.",
     "Ты — тот самый редкий пользователь, который читает правила.",
     "Пусть каждый твой апдейт проходит с первого раза.",
-    "Ты светишься ярче, чем промо-трейлер на главной.",
+    "Ты светишься ярче, чем новогодняя гирлянда на главной.",
     "Хорошего человека видно по бейджам — и по добрым комментариям."
 )
 
@@ -440,7 +445,7 @@ private val funFacts = listOf(
     "Лучшие баг-репорты попадают в список благодарностей."
 )
 
-/** Экран пасхалок и фан-функций: комплименты, печенька дня и примерка фигур. */
+/** Экран пасхалок и фан-функций: тумблеры, комплименты, печенька и рассыпание. */
 @Composable
 fun FunZoneScreen(state: StoreState) {
     val profile = state.profile
@@ -448,6 +453,8 @@ fun FunZoneScreen(state: StoreState) {
     var complimentIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % compliments.size) }
     var factIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % funFacts.size) }
     var hugPulse by remember { mutableStateOf(0) }
+    // Рассыпание живёт только пока экран открыт: закрыли и открыли — всё на месте.
+    var scattered by remember { mutableStateOf(false) }
     val hugScale by animateFloatAsState(
         targetValue = if (hugPulse % 2 == 0) 1f else 0.86f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
@@ -495,136 +502,228 @@ fun FunZoneScreen(state: StoreState) {
                     .padding(horizontal = 18.dp)
                     .padding(bottom = 28.dp)
             ) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.height(6.dp))
+
+                // ---------------- тумблеры фич ----------------
+                ScatterItem(scattered = scattered, index = 0) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        UserAvatar(
-                            avatarUrl = profile?.avatarUrl ?: "",
-                            name = profile?.displayName ?: "Печенька",
-                            shape = chosenShape,
-                            size = 84.dp,
-                            spin = true
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Печенька дня",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        Column(modifier = Modifier.padding(6.dp)) {
+                            FunToggle(
+                                icon = Icons.Rounded.AutoAwesome,
+                                title = "Коната Изуми внизу экрана",
+                                subtitle = "Ходит по волне. Можно схватить и бросить",
+                                checked = state.konataEnabled,
+                                onCheckedChange = { state.toggleKonata(it) }
                             )
-                            Spacer(Modifier.height(4.dp))
+                            FunToggle(
+                                icon = Icons.Rounded.Palette,
+                                title = "Материал Слоп",
+                                subtitle = "Комично-уродливая палитра и кривые углы",
+                                checked = state.materialSlop,
+                                onCheckedChange = { state.toggleMaterialSlop(it) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // ---------------- печенька дня ----------------
+                ScatterItem(scattered = scattered, index = 1) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            UserAvatar(
+                                avatarUrl = profile?.avatarUrl ?: "",
+                                name = profile?.displayName ?: "Печенька",
+                                shape = chosenShape,
+                                size = 84.dp,
+                                spin = true
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Печенька дня",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = compliments[complimentIndex.coerceIn(compliments.indices)],
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // ---------------- комплимент и объятие ----------------
+                ScatterItem(scattered = scattered, index = 2) {
+                    Column {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    complimentIndex = (complimentIndex + 1) % compliments.size
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = SmallShape,
+                                contentPadding = PaddingValues(vertical = 11.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Комплимент", fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = { hugPulse += 1 },
+                                modifier = Modifier.weight(1f),
+                                shape = SmallShape,
+                                contentPadding = PaddingValues(vertical = 11.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(17.dp)
+                                        .graphicsLayer {
+                                            scaleX = hugScale
+                                            scaleY = hugScale
+                                        }
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Обнять", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (hugPulse > 0) {
+                            Spacer(Modifier.height(8.dp))
                             Text(
-                                text = compliments[complimentIndex.coerceIn(compliments.indices)],
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Печенька обнята и очень довольна 🤗",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            complimentIndex = (complimentIndex + 1) % compliments.size
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = SmallShape,
-                        contentPadding = PaddingValues(vertical = 11.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Комплимент", fontWeight = FontWeight.SemiBold)
-                    }
-                    OutlinedButton(
-                        onClick = { hugPulse += 1 },
-                        modifier = Modifier.weight(1f),
-                        shape = SmallShape,
-                        contentPadding = PaddingValues(vertical = 11.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Favorite,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size((17 * hugScale).dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Обнять", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                if (hugPulse > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Печенька обнята и очень довольна 🤗",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
                 Spacer(Modifier.height(18.dp))
-                Text(
-                    text = "Примерь фигуру",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "Пять форм аватарки — выбери настроение дня.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    AvatarShapeKind.values().forEach { kind ->
-                        ShapePreview(
-                            kind = kind,
-                            selected = kind == chosenShape,
-                            size = 44.dp,
-                            modifier = Modifier.springClick { chosenShape = kind }
+
+                // ---------------- примерка фигур ----------------
+                ScatterItem(scattered = scattered, index = 3) {
+                    Column {
+                        Text(
+                            text = "Примерь фигуру",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold
                         )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = {
-                        val current = state.profile
-                        if (current == null) {
-                            state.toast("Сначала войдите в аккаунт")
-                        } else {
-                            state.persistProfile(current.copy(shape = chosenShape))
+                        Text(
+                            text = "Пять форм аватарки — выбери настроение дня.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            AvatarShapeKind.values().forEach { kind ->
+                                ShapePreview(
+                                    kind = kind,
+                                    selected = kind == chosenShape,
+                                    size = 44.dp,
+                                    modifier = Modifier.springClick { chosenShape = kind }
+                                )
+                            }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = SmallShape
-                ) {
-                    Text("Оставить эту форму в профиле", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val current = state.profile
+                                if (current == null) {
+                                    state.toast("Сначала войдите в аккаунт")
+                                } else {
+                                    state.persistProfile(current.copy(shape = chosenShape))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = SmallShape
+                        ) {
+                            Text("Оставить эту форму в профиле", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(18.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+
+                // ---------------- фан-факт ----------------
+                ScatterItem(scattered = scattered, index = 4) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Science,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Фан-факт",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = funFacts[factIndex.coerceIn(funFacts.indices)],
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            TextButton(
+                                onClick = { factIndex = (factIndex + 1) % funFacts.size },
+                                shape = PillShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text("Ещё факт", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                // ---------------- рассыпать интерфейс ----------------
+                ScatterItem(scattered = scattered, index = 5) {
+                    Column {
+                        Button(
+                            onClick = { scattered = true },
+                            enabled = !scattered,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = SmallShape,
+                            contentPadding = PaddingValues(vertical = 13.dp)
+                        ) {
                             Icon(
                                 Icons.Rounded.Science,
                                 contentDescription = null,
@@ -632,37 +731,126 @@ fun FunZoneScreen(state: StoreState) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Фан-факт",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold
+                                text = if (scattered) "Уже рассыпано" else "Рассыпать интерфейс",
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = funFacts[factIndex.coerceIn(funFacts.indices)],
-                            style = MaterialTheme.typography.bodyMedium
+                            text = "Решается перезаходом.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(10.dp))
-                        TextButton(
-                            onClick = { factIndex = (factIndex + 1) % funFacts.size },
-                            shape = PillShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text("Ещё факт", fontWeight = FontWeight.Bold)
-                        }
                     }
                 }
 
                 Spacer(Modifier.height(18.dp))
-                Text(
-                    text = "Пасхалка: долгое нажатие на «GhastlyStore» в шапке " +
-                        "запускает пасхалку создателя.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                ScatterItem(scattered = scattered, index = 6) {
+                    Text(
+                        text = "Пасхалки живут здесь: Коната, «Материал Слоп» и " +
+                            "рассыпающийся интерфейс. Секретов больше, чем кажется.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
+    }
+}
+
+/** Строка-тумблер в стиле MargyT: иконка, подписи и Switch. */
+@Composable
+private fun FunToggle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/**
+ * Ускорение без плавного старта: скорость растёт линейно, как при свободном
+ * падении (t²), поэтому элементы «падают», а не «выезжают».
+ */
+private val GravityEasing = object : Easing {
+    override fun transform(fraction: Float): Float = fraction * fraction
+}
+
+/**
+ * Блок «Смешнявок», который умеет рассыпаться: при scattered = true
+ * падает вниз с ускорением (гравитация), своим наклоном и сносом.
+ * Скорость и задержка зависят от index — элементы падают не синхронно.
+ * graphicsLayer не трогает раскладку, поэтому скролл остаётся рабочим.
+ */
+@Composable
+private fun ScatterItem(
+    scattered: Boolean,
+    index: Int,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val fall = with(density) { 1250.dp.toPx() }
+    val drift = with(density) { (((index % 3) - 1) * 46).dp.toPx() }
+    val spin = if (index % 2 == 0) 13f + index * 3.5f else -11f - index * 3f
+    val progress by animateFloatAsState(
+        targetValue = if (scattered) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = 820 + (index % 4) * 140,
+            delayMillis = (index % 6) * 55,
+            easing = GravityEasing
+        ),
+        label = "scatter$index"
+    )
+    Box(
+        modifier = Modifier.graphicsLayer {
+            translationY = progress * fall
+            translationX = progress * drift
+            rotationZ = progress * spin
+            alpha = 1f - progress * 0.62f
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) { content() }
     }
 }

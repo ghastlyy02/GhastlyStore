@@ -245,10 +245,7 @@ fun CookieAvatar(
     shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
     spin: Boolean = true,
     ghostFrame: Boolean = false,
-    modifier: Modifier = Modifier,
-    // Локальная картинка из res/drawable: нужна промо-трейлеру, чтобы
-    // аватарки были внутри APK и не зависели от сети или галереи.
-    imageRes: Int? = null
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     // Эксклюзивная обводка создателя показывается автоматически везде,
@@ -305,16 +302,9 @@ fun CookieAvatar(
     // и не зависит ни от сети, ни от кэша Coil.
     val localBitmap by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = imageUrl,
-        key2 = imageRes
+        key1 = imageUrl
     ) {
         value = when {
-            imageRes != null -> withContext(Dispatchers.IO) {
-                runCatching {
-                    BitmapFactory.decodeResource(context.resources, imageRes)
-                        ?.asImageBitmap()
-                }.getOrNull()
-            }
             imageUrl.startsWith("file:") -> withContext(Dispatchers.IO) {
                 runCatching {
                     val path = Uri.parse(imageUrl).path
@@ -325,7 +315,7 @@ fun CookieAvatar(
             else -> null
         }
     }
-    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") && imageRes == null }
+    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") }
     val painter = rememberAsyncImagePainter(model = remoteUrl?.ifBlank { null })
     val painterState = painter.state
     val hasPhoto = localBitmap != null ||

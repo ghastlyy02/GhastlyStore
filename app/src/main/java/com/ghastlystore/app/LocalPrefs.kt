@@ -20,6 +20,8 @@ object LocalPrefs {
     private const val KEY_UI_STYLE = "ui_style"
     private const val KEY_STREAK_DAY = "streak_day"
     private const val KEY_STREAK_COUNT = "streak_count"
+    private const val KEY_KONATA = "konata_walk"
+    private const val KEY_MATERIAL_SLOP = "material_slop"
     private const val KEY_DEV = "dev_unlocked"
     private const val KEY_BADGES = "unlocked_badges"
     private const val KEY_SELECTED_BADGES = "selected_badges"
@@ -76,6 +78,22 @@ object LocalPrefs {
 
     fun setUiStyle(context: Context, style: UiStyle) {
         prefs(context).edit().putString(KEY_UI_STYLE, style.id).apply()
+    }
+
+    // ---------- Смешнявки ----------
+
+    fun konataEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_KONATA, false)
+
+    fun setKonataEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_KONATA, enabled).apply()
+    }
+
+    fun materialSlop(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MATERIAL_SLOP, false)
+
+    fun setMaterialSlop(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MATERIAL_SLOP, enabled).apply()
     }
 
     // ---------- Серии (огоньки) ----------
