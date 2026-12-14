@@ -1096,7 +1096,7 @@ private fun SceneFinale(phase: Float) {
             }
 
             Image(
-                painter = painterResource(R.mipmap.ic_launcher),
+                painter = painterResource(R.drawable.ic_launcher),
                 contentDescription = "GhastlyStore",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1167,7 +1167,7 @@ private fun TelegramBadge(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TelegramDot(size = 28)
+            TelegramDot(size = 28.dp)
             Spacer(Modifier.width(12.dp))
             Text(
                 text = buildAnnotatedString {
@@ -1239,7 +1239,7 @@ private fun PromoTelegramPlate(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TelegramDot(size = 26)
+            TelegramDot(size = 26.dp)
             Spacer(Modifier.width(9.dp))
             Text(
                 text = "Подробнее в ТГК: ",
