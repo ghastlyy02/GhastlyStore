@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +88,6 @@ fun AppSettingsSheet(state: StoreState) {
     val context = state.context
     val scope = rememberCoroutineScope()
 
-    var promo by remember { mutableStateOf("") }
     var confirmLogout by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var avatarOpen by remember { mutableStateOf(false) }
@@ -158,48 +157,6 @@ fun AppSettingsSheet(state: StoreState) {
                     state.openNyEvent()
                 }
             )
-
-            Spacer(Modifier.height(20.dp))
-            SectionLabel(
-                title = "Промокоды",
-                subtitle = "Коды проверяются на сервере и открывают бейджи и фоны"
-            )
-            Spacer(Modifier.height(12.dp))
-            FormField(
-                value = promo,
-                onValueChange = { if (it.length <= 32) promo = it.uppercase(Locale.US) },
-                label = "Введите промокод"
-            )
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    state.redeemPromo(promo)
-                    promo = ""
-                },
-                enabled = promo.isNotBlank() && !state.promoBusy,
-                modifier = Modifier.fillMaxWidth(),
-                shape = SmallShape,
-                contentPadding = PaddingValues(vertical = 12.dp)
-            ) {
-                Text(
-                    text = if (state.promoBusy) "Проверяем…" else "Активировать",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            val promoMessage = state.promoMessage
-            if (promoMessage != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = promoMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (promoMessage.startsWith("Поздравляем")) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
 
             Spacer(Modifier.height(22.dp))
             OutlinedButton(
@@ -326,10 +283,13 @@ private fun SettingsHero(state: StoreState) {
                     )
                 )
             )
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     modifier = Modifier
                         .size(40.dp)
@@ -350,39 +310,46 @@ private fun SettingsHero(state: StoreState) {
                 TelegramPill { openUrl(state.context, "https://t.me/ghastlystore") }
             }
 
-            Spacer(Modifier.height(6.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Spacer(Modifier.height(4.dp))
+            CookieAvatar(
+                imageUrl = "",
+                name = "G",
+                size = 64.dp,
+                shape = AvatarShapeKind.COOKIE,
+                spin = false
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                CookieAvatar(
-                    imageUrl = "",
-                    name = "G",
-                    size = 62.dp,
-                    shape = AvatarShapeKind.COOKIE,
-                    spin = false
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "GhastlyStore",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black,
-                        color = c.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (state.canPublishApps) {
-                        Spacer(Modifier.width(6.dp))
-                        DevBadge()
-                    }
-                }
                 Text(
-                    text = "v${BuildConfig.VERSION_NAME} · Material You",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.onPrimaryContainer.copy(alpha = 0.7f)
+                    text = "GhastlyStore",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Black,
+                    color = c.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (state.canPublishApps) {
+                    Spacer(Modifier.width(6.dp))
+                    DevBadge()
+                }
             }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = c.onPrimaryContainer.copy(alpha = 0.82f)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Магазин сообщества · Material You",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onPrimaryContainer.copy(alpha = 0.6f),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

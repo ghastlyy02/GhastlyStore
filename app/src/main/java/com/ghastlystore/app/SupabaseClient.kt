@@ -1572,33 +1572,58 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private fun repostId(userId: String, kind: RepostKind, targetId: String): String =
         UUID.nameUUIDFromBytes("repost|$userId|${kind.id}|$targetId".toByteArray(Charsets.UTF_8)).toString()
 
+    /**
+     * Результат записи репоста. Отдельный BLOCKED нужен, чтобы экран
+     * не ругался ошибкой, когда сервер в принципе не принимает запись
+     * (например, на таблице нет insert-политики RLS).
+     */
+    enum class RepostSave { SAVED, ALREADY, BLOCKED, FAILED }
+
     suspend fun addRepost(
         userId: String,
         kind: RepostKind,
         targetId: String,
         note: String = ""
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): RepostSave = withContext(Dispatchers.IO) {
+        // id считается из (пользователь + цель): второй такой же репост
+        // получает 409 и не создаёт дубль.
         val payload = JSONObject().apply {
             put("id", repostId(userId, kind, targetId))
             put("user_id", userId)
+            // Ровно одна цель в строке: либо отзыв, либо пост.
             if (kind == RepostKind.REVIEW) put("review_id", targetId) else put("post_id", targetId)
             put("note", note)
         }
         val (code, body) = request("/rest/v1/reposts", "POST", payload.toString())
-        if (code == 409) return@withContext true
-        if (code !in 200..299) {
-            // Схема без post_id/note: пробуем минимальный набор полей.
-            val legacy = JSONObject().apply {
-                put("user_id", userId)
-                put("review_id", targetId)
+        when {
+            // 409 — строка уже есть (тот же id), это не ошибка.
+            code in 200..299 || code == 409 -> RepostSave.SAVED
+            // 401/403 и 42501 — RLS: запись запрещена на уровне таблицы.
+            code == 401 || code == 403 || body.contains("42501") -> RepostSave.BLOCKED
+            // 400 — обычно несовпадение схемы: пробуем без новых колонок.
+            code == 400 -> {
+                val minimal = JSONObject().apply {
+                    put("user_id", userId)
+                    if (kind == RepostKind.REVIEW) {
+                        put("review_id", targetId)
+                    } else {
+                        put("post_id", targetId)
+                    }
+                }
+                val (fallbackCode, fallbackBody) = request(
+                    "/rest/v1/reposts",
+                    "POST",
+                    minimal.toString()
+                )
+                when {
+                    fallbackCode in 200..299 || fallbackCode == 409 -> RepostSave.SAVED
+                    fallbackCode == 401 || fallbackCode == 403 ||
+                        fallbackBody.contains("42501") -> RepostSave.BLOCKED
+                    else -> RepostSave.FAILED
+                }
             }
-            if (kind == RepostKind.REVIEW) {
-                val (legacyCode, _) = request("/rest/v1/reposts", "POST", legacy.toString())
-                return@withContext legacyCode in 200..299 || legacyCode == 409
-            }
-            throw IOException("Supabase $code: ${body.take(160)}")
+            else -> RepostSave.FAILED
         }
-        true
     }
 
     suspend fun removeRepost(userId: String, kind: RepostKind, targetId: String): Boolean =

@@ -31,6 +31,7 @@ object LocalPrefs {
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
     private const val APK_PACKAGE_PREFIX = "apk_pkg_"
+    private const val KEY_LOCAL_REPOSTS = "local_reposts"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -120,6 +121,20 @@ object LocalPrefs {
         prefs(context).edit()
             .putString(APK_PACKAGE_PREFIX + appId, packageName)
             .apply()
+    }
+
+    // ---------- Локальные репосты ----------
+
+    /** Ключи «post:uuid» для репостов, которые удалось сохранить только на телефоне. */
+    fun localReposts(context: Context): Set<String> {
+        val raw = prefs(context).getString(KEY_LOCAL_REPOSTS, null) ?: return emptySet()
+        if (raw.isBlank()) return emptySet()
+        return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun setLocalReposts(context: Context, keys: Set<String>) {
+        val joined = keys.filter { it.isNotBlank() }.joinToString("\n")
+        prefs(context).edit().putString(KEY_LOCAL_REPOSTS, joined).apply()
     }
 
     // ---------- Dev-режим ----------

@@ -222,7 +222,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
@@ -231,7 +231,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                 state.profileSettingsOpen = true
                             },
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Box {
                                 Icon(
@@ -244,27 +245,14 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                 }
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text("Профиль", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { if (!state.avatarUploading) pickAvatar.launch("image/*") },
-                            enabled = !state.avatarUploading,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.CameraAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Аватарка", fontWeight = FontWeight.SemiBold)
+                            Text("Профиль", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         if (state.canPublishApps) {
                             Button(
                                 onClick = { state.showPublishApp = true },
                                 shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Icon(
                                     Icons.Rounded.Add,
@@ -272,7 +260,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Публикация", fontWeight = FontWeight.SemiBold)
+                                Text("Публикация", fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                     }

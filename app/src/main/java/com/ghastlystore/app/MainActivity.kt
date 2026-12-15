@@ -325,28 +325,15 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                     if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) AppFab(state)
                 }
             ) { innerPadding ->
-                AnimatedContent(
-                    targetState = state.tab,
-                    transitionSpec = {
-                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        (
-                            fadeIn(animationSpec = tween(220)) +
-                                slideInHorizontally(animationSpec = tween(280)) { it / 9 * direction }
-                            ) togetherWith (
-                            fadeOut(animationSpec = tween(140)) +
-                                slideOutHorizontally(animationSpec = tween(200)) { -it / 14 * direction }
-                            )
-                    },
-                    label = "tabContent"
-                ) { tab ->
-                    when (tab) {
-                        AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
-                        AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
-                        AppTab.NEWS -> NewsScreen(state, innerPadding)
-                        AppTab.FEED -> FeedScreen(state, innerPadding)
-                        AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
-                        AppTab.PROFILE -> ProfileScreen(state, innerPadding)
-                    }
+                // Переключение вкладок мгновенное: без fade/slide-анимации,
+                // которая ощущалась как задержка после тапа.
+                when (state.tab) {
+                    AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
+                    AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
+                    AppTab.NEWS -> NewsScreen(state, innerPadding)
+                    AppTab.FEED -> FeedScreen(state, innerPadding)
+                    AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
+                    AppTab.PROFILE -> ProfileScreen(state, innerPadding)
                 }
             }
 

@@ -214,13 +214,16 @@ fun BadgesRow(
     max: Int = 2,
     onBadgeClick: (BadgeKind) -> Unit = {}
 ) {
-    if (badges.isEmpty()) return
+    // Жёлтый бейдж «Создатель» не дублируем: у !Ghastly уже есть
+    // эксклюзивная сине-зелёная галочка создателя рядом с ником.
+    val visible = badges.filter { it != BadgeKind.CREATOR }
+    if (visible.isEmpty()) return
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        badges.take(max.coerceAtLeast(1)).forEach { kind ->
+        visible.take(max.coerceAtLeast(1)).forEach { kind ->
             BadgeChip(kind = kind, size = size, onClick = { onBadgeClick(kind) })
         }
     }

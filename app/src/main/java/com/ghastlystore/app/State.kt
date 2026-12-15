@@ -176,8 +176,6 @@ class StoreState(
     var profileSettingsOpen by mutableStateOf(false)
     var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
     var appSettingsOpen by mutableStateOf(false)
-    var promoMessage by mutableStateOf<String?>(null)
-    var promoBusy by mutableStateOf(false)
     var passwordBusy by mutableStateOf(false)
         private set
 
@@ -407,6 +405,7 @@ class StoreState(
         myReposts = emptyList()
         myApps = emptyList()
         repostKeys = emptySet()
+        LocalPrefs.setLocalReposts(context, emptySet())
         dialogs = emptyList()
         dialogTarget = null
         messages = emptyList()
@@ -703,8 +702,9 @@ class StoreState(
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
-            repostKeys = supabase.fetchRepostKeys(userId)
+            repostKeys = supabase.fetchRepostKeys(userId) + LocalPrefs.localReposts(context)
             myReposts = supabase.fetchReposts(userId)
+            mergeLocalReposts()
             myPosts = supabase.fetchPostsByUser(userId)
             applyLikedKeys(likedKeys)
             refreshMyApps()
@@ -1553,104 +1553,6 @@ class StoreState(
             title = "Dev-режим включён",
             message = "Публикация приложений доступна. Бейдж Developer выдаётся по заявке"
         )
-    }
-
-    // -------------------------------------------------------------- промокоды
-
-    /** Проверяет код в Supabase и выдаёт бейдж или фон из reward_value. */
-    fun redeemPromo(raw: String) {
-        if (promoBusy) return
-        val code = raw.trim().uppercase()
-        if (code.isBlank()) {
-            promoMessage = "Введите промокод"
-            return
-        }
-        val current = profile
-        if (current == null) {
-            promoMessage = "Сначала войдите в аккаунт"
-            return
-        }
-        if (!supabase.isConfigured) {
-            promoMessage = "Supabase не настроен"
-            return
-        }
-        promoBusy = true
-        promoMessage = "Проверяем промокод…"
-        scope.launch {
-            try {
-                val promo = withContext(Dispatchers.IO) {
-                    supabase.fetchPromoCode(code)
-                }
-                if (promo == null) {
-                    promoMessage = "Промокод не найден или неактивен"
-                    return@launch
-                }
-                val latest = profile?.takeIf { it.id == current.id } ?: current
-                if (promo.creatorOnly && !latest.isOwner) {
-                    promoMessage = "Промокод не найден или неактивен"
-                    return@launch
-                }
-                when (promo.rewardType) {
-                    "badge" -> {
-                        val badge = BadgeKind.from(promo.rewardValue)
-                        if (badge == null) {
-                            promoMessage = "Награда промокода недоступна"
-                            return@launch
-                        }
-                        if (badge == BadgeKind.CREATOR && !latest.isOwner) {
-                            promoMessage = "Промокод не найден или неактивен"
-                            return@launch
-                        }
-                        LocalPrefs.setUnlockedBadges(
-                            context,
-                            LocalPrefs.unlockedBadges(context) + badge
-                        )
-                        if (badge == BadgeKind.CREATOR) {
-                            LocalPrefs.setGhostFrame(context, true)
-                        }
-                        persistProfile(
-                            latest.copy(
-                                ghostFrame = latest.ghostFrame || badge == BadgeKind.CREATOR,
-                                badges = latest.badges + badge
-                            )
-                        )
-                        refreshBadgeNotice()
-                        showReward(
-                            title = "Поздравляем!",
-                            message = "Вы получили бейдж «${badge.label}»",
-                            badge = badge
-                        )
-                        promoMessage = "Поздравляем! Вы получили бейдж «${badge.label}»"
-                    }
-                    "banner" -> {
-                        val banner = BannerStyle.values().firstOrNull {
-                            it != BannerStyle.PLAIN &&
-                                it.id.equals(promo.rewardValue.trim(), ignoreCase = true)
-                        }
-                        if (banner == null) {
-                            promoMessage = "Награда промокода недоступна"
-                            return@launch
-                        }
-                        LocalPrefs.setUnlockedBanners(
-                            context,
-                            LocalPrefs.unlockedBanners(context) + banner
-                        )
-                        persistProfile(latest.copy(banner = banner))
-                        showReward(
-                            title = "Поздравляем!",
-                            message = "Вы получили фон панельки «${banner.label}»"
-                        )
-                        promoMessage = "Поздравляем! Вы получили фон панельки «${banner.label}»"
-                    }
-                    else -> promoMessage = "Награда промокода недоступна"
-                }
-            } catch (t: Throwable) {
-                promoMessage = "Не удалось проверить промокод: " +
-                    (t.message?.takeIf { it.isNotBlank() } ?: "ошибка сети")
-            } finally {
-                promoBusy = false
-            }
-        }
     }
 
     // ------------------------------------------------------------ пароль
@@ -2943,27 +2845,88 @@ class StoreState(
         }
         repostKeys = repostKeys + key
         scope.launch {
-            val ok = try {
-                supabase.addRepost(userId, target.kind, target.targetId)
+            val result = try {
+                supabase.addRepost(userId, target.kind, target.targetId, target.note)
             } catch (e: Exception) {
-                false
+                SupabaseClient.RepostSave.FAILED
             }
-            if (!ok) {
-                repostKeys = repostKeys - key
-                toast("Не удалось сохранить репост")
-                return@launch
+            when (result) {
+                SupabaseClient.RepostSave.SAVED,
+                SupabaseClient.RepostSave.ALREADY -> {
+                    myReposts = try {
+                        supabase.fetchReposts(userId)
+                    } catch (e: Exception) {
+                        myReposts
+                    }
+                    toast("Сохранено в профиль")
+                }
+                // Таблица reposts не принимает вставку (нет insert-политики):
+                // репост всё равно сохраняем, только на этом устройстве.
+                SupabaseClient.RepostSave.BLOCKED -> {
+                    saveLocalRepost(target)
+                    toast("Сохранено на устройстве")
+                }
+                SupabaseClient.RepostSave.FAILED -> {
+                    repostKeys = repostKeys - key
+                    toast("Не удалось сохранить репост")
+                }
             }
-            myReposts = try {
-                supabase.fetchReposts(userId)
-            } catch (e: Exception) {
-                myReposts
-            }
-            toast("Сохранено в профиль")
         }
+    }
+
+    /** Репост, который сервер не принял: держим ключ и карточку локально. */
+    private fun saveLocalRepost(target: RepostTarget) {
+        val key = repostKey(target.kind, target.targetId)
+        LocalPrefs.setLocalReposts(context, LocalPrefs.localReposts(context) + key)
+        val item = localRepostItem(target) ?: return
+        myReposts = listOf(item) + myReposts.filterNot { it.key == key }
+    }
+
+    /** Карточка локального репоста из поста или отзыва, который уже в памяти. */
+    private fun localRepostItem(target: RepostTarget): RepostItem? {
+        val post = target.post ?: feed.firstOrNull { it.id == target.targetId }
+        if (target.kind == RepostKind.POST && post == null) return null
+        return RepostItem(
+            repostId = "local:${repostKey(target.kind, target.targetId)}",
+            kind = target.kind,
+            targetId = target.targetId,
+            review = target.review,
+            post = post,
+            note = target.note,
+            date = "на устройстве",
+            appName = target.appName
+        )
+    }
+
+    /** Добавляет к серверным репостам те, что сохранены только на телефоне. */
+    private fun mergeLocalReposts() {
+        val local = LocalPrefs.localReposts(context)
+        if (local.isEmpty()) return
+        val items = local.mapNotNull { key ->
+            val separator = key.indexOf(':')
+            if (separator <= 0) return@mapNotNull null
+            val kind = RepostKind.values()
+                .firstOrNull { it.id == key.substring(0, separator) }
+                ?: return@mapNotNull null
+            localRepostItem(RepostTarget(kind, key.substring(separator + 1)))
+        }
+        if (items.isEmpty()) return
+        val known = myReposts.map { it.key }.toSet()
+        myReposts = myReposts + items.filterNot { it.key in known }
     }
 
     fun removeRepost(target: RepostTarget) {
         val key = repostKey(target.kind, target.targetId)
+        // Локальный репост удаляем без сети: сервер о нём не знает.
+        val local = LocalPrefs.localReposts(context)
+        if (key in local) {
+            LocalPrefs.setLocalReposts(context, local - key)
+            repostKeys = repostKeys - key
+            myReposts = myReposts.filterNot { it.key == key }
+            repostTarget = null
+            toast("Репост удалён")
+            return
+        }
         scope.launch {
             try {
                 if (supabase.removeRepost(userId, target.kind, target.targetId)) {
@@ -2981,6 +2944,15 @@ class StoreState(
     }
 
     fun saveRepostNote(target: RepostTarget, note: String) {
+        val key = repostKey(target.kind, target.targetId)
+        if (key in LocalPrefs.localReposts(context)) {
+            myReposts = myReposts.map {
+                if (it.key == key) it.copy(note = note.trim()) else it
+            }
+            repostTarget = null
+            toast(if (note.isBlank()) "Подпись убрана" else "Подпись сохранена")
+            return
+        }
         scope.launch {
             try {
                 if (supabase.setRepostNote(userId, target.kind, target.targetId, note.trim())) {
