@@ -246,6 +246,20 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             Spacer(Modifier.width(6.dp))
                             Text("Профиль", fontWeight = FontWeight.SemiBold)
                         }
+                        OutlinedButton(
+                            onClick = { if (!state.avatarUploading) pickAvatar.launch("image/*") },
+                            enabled = !state.avatarUploading,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CameraAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Аватарка", fontWeight = FontWeight.SemiBold)
+                        }
                         if (state.canPublishApps) {
                             Button(
                                 onClick = { state.showPublishApp = true },
@@ -587,6 +601,82 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
 private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
     val profile = state.profile ?: return
     Column {
+        // Главная карточка выбора фото аватарки: всегда сверху раздела,
+        // с крупным превью текущей аватарки и иконкой камеры.
+        Surface(
+            shape = CardShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .springClick {
+                    if (!state.avatarUploading) onPickAvatar()
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    UserAvatar(
+                        avatarUrl = profile.avatarUrl,
+                        name = profile.displayName,
+                        size = 120.dp,
+                        shape = profile.shape,
+                        spin = profile.rotateAvatarShape,
+                        ghostFrame = state.ghostFrameEnabled
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.CameraAlt,
+                                contentDescription = "Выбрать фото аватарки",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                if (state.avatarUploading) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            progress = { state.avatarProgress / 100f },
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Сжимаем и загружаем ${state.avatarProgress}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Выбрать фото аватарки",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Нажмите, чтобы выбрать фото · квадратная рамка как в Telegram · JPEG 512 px (85%) → avatars",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
         Text(
             text = "Форма аватарки",
             style = MaterialTheme.typography.titleMedium,
@@ -655,82 +745,6 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
                 Switch(
                     checked = profile.rotateAvatarShape,
                     onCheckedChange = { state.toggleAvatarRotation(it) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        // Кликабельная карточка выбора фото: превью текущей аватарки,
-        // иконка камеры и подпись. Фото сразу показывается локально.
-        Surface(
-            shape = SmallShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .springClick {
-                    if (!state.avatarUploading) onPickAvatar()
-                }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(contentAlignment = Alignment.BottomEnd) {
-                    UserAvatar(
-                        avatarUrl = profile.avatarUrl,
-                        name = profile.displayName,
-                        size = 120.dp,
-                        shape = profile.shape,
-                        spin = profile.rotateAvatarShape,
-                        ghostFrame = state.ghostFrameEnabled
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = "Выбрать фото аватарки",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-                if (state.avatarUploading) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            progress = { state.avatarProgress / 100f },
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Сжимаем и загружаем ${state.avatarProgress}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Выбрать фото аватарки",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Нажмите, чтобы выбрать фото · квадратная рамка как в Telegram · JPEG 512 px (85%) → avatars",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
                 )
             }
         }

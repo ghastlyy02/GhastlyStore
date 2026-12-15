@@ -3,6 +3,7 @@ package com.ghastlystore.app
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -27,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -41,8 +41,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,10 +49,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImagePainter
-import coil.compose.rememberAsyncImagePainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -152,25 +150,7 @@ class AvatarShape(
     ): Outline = Outline.Generic(avatarShapePath(size, kind, lobesHint))
 }
 
-private fun DrawScope.drawCover(painter: Painter) {
-    val intrinsic = painter.intrinsicSize
-    // У async-картинок (Coil) размер до загрузки — Size.Unspecified,
-    // и любое чтение .width/.height роняет приложение.
-    if (!intrinsic.isSpecified || intrinsic.width <= 0f || intrinsic.height <= 0f) {
-        with(painter) { draw(this@drawCover.size) }
-        return
-    }
-    val factor = ContentScale.Crop.computeScaleFactor(intrinsic, size)
-    val dx = (size.width - intrinsic.width * factor.scaleX) / 2f
-    val dy = (size.height - intrinsic.height * factor.scaleY) / 2f
-    translate(left = dx, top = dy) {
-        scale(scaleX = factor.scaleX, scaleY = factor.scaleY, pivot = Offset.Zero) {
-            with(painter) { draw(intrinsic) }
-        }
-    }
-}
-
-/** То же «cover», но для уже декодированного локального битмапа. */
+/** «Cover» для уже декодированного локального или сетевого битмапа. */
 private fun DrawScope.drawCoverBitmap(image: ImageBitmap) {
     if (image.width <= 0 || image.height <= 0) return
     val factor = maxOf(
@@ -232,36 +212,74 @@ private fun DrawScope.drawGhost(
     )
 }
 
-/** Декодирует локальное фото (file:// или content://) с разумным downscale. */
+private val avatarMemoryCache = object : LruCache<String, ImageBitmap>(64) {}
+
+private fun decodeSampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    while (width / sample > 1024 || height / sample > 1024) sample *= 2
+    return sample
+}
+
+/** Декодирует локальное фото (file://, content:// или полный путь) с downscale. */
 private fun decodeLocalAvatar(context: Context, raw: String): ImageBitmap? {
     return runCatching {
-        val uri = Uri.parse(raw)
-    val resolver = context.contentResolver
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    when (uri.scheme?.lowercase()) {
-        "file" -> {
-            val path = uri.path ?: return null
-            BitmapFactory.decodeFile(path, bounds)
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return@runCatching null
+        val uri = Uri.parse(trimmed)
+        val scheme = uri.scheme?.lowercase()
+        val filePath: String? = when {
+            scheme == "file" -> uri.path?.takeIf { it.isNotBlank() }
+                ?: trimmed.removePrefix("file://").takeIf { it.isNotBlank() }
+            scheme == null && trimmed.startsWith("/") -> trimmed
+            else -> null
         }
-        "content" -> resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        when {
+            filePath != null -> BitmapFactory.decodeFile(filePath, bounds)
+            scheme == "content" -> context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            else -> return@runCatching null
         }
-        else -> return null
-    }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) {
-        sample *= 2
-    }
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    val bitmap = when (uri.scheme?.lowercase()) {
-        "file" -> uri.path?.let { BitmapFactory.decodeFile(it, options) }
-        "content" -> resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight)
         }
-        else -> null
-    }
+        val bitmap = when {
+            filePath != null -> BitmapFactory.decodeFile(filePath, options)
+            scheme == "content" -> context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            }
+            else -> null
+        }
         bitmap?.asImageBitmap()
+    }.getOrNull()
+}
+
+/** Скачивает сетевой avatarUrl в фоне через HttpURLConnection и декодирует в Bitmap. */
+private fun loadRemoteAvatar(raw: String): ImageBitmap? {
+    return runCatching {
+        val connection = URL(raw).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Accept", "image/*")
+            val code = connection.responseCode
+            if (code !in 200..299) return@runCatching null
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return@runCatching null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight)
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+        } finally {
+            connection.disconnect()
+        }
     }.getOrNull()
 }
 
@@ -330,30 +348,42 @@ fun CookieAvatar(
         Pair(0f, 0f)
     }
 
-    // Картинку грузим всегда одной и той же веткой композиции: условный
-    // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
-    // Локальный URI (file:// или content://) декодируем сами: так аватарка
-    // появляется сразу и не зависит ни от сети, ни от кэша Coil.
-    val isLocalImage = imageUrl.startsWith("file:") || imageUrl.startsWith("content:")
-    val localBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
-        key1 = imageUrl
-    ) {
-        value = if (isLocalImage) {
-            withContext(Dispatchers.IO) { decodeLocalAvatar(context, imageUrl) }
-        } else {
-            null
-        }
-    }
-    // Удалённо грузим только валидные http:// и https:// ссылки.
-    val remoteUrl = imageUrl.trim().takeIf {
+    // Локальный файл (filesDir/avatar_... через file://, content:// или путь)
+    // декодируем через BitmapFactory сразу, без сети и Coil. Сетевой
+    // avatarUrl (http/https) скачиваем в фоне через HttpURLConnection.
+    // Если ссылка пустая/битая или декодирование не удалось — рисуем букву.
+    val requestKey = imageUrl.trim()
+    val isLocalImage = requestKey.startsWith("file:", ignoreCase = true) ||
+        requestKey.startsWith("content:", ignoreCase = true) ||
+        requestKey.startsWith("/")
+    val remoteUrl = requestKey.takeIf {
         it.startsWith("http://", ignoreCase = true) ||
             it.startsWith("https://", ignoreCase = true)
     }
-    val painter = rememberAsyncImagePainter(model = remoteUrl?.ifBlank { null })
-    val painterState = painter.state
-    val hasPhoto = localBitmap != null ||
-        (remoteUrl != null && remoteUrl.isNotBlank() && painterState is AsyncImagePainter.State.Success)
+    val imageBitmap by produceState<ImageBitmap?>(
+        initialValue = if (requestKey.isEmpty()) null else avatarMemoryCache.get(requestKey),
+        key1 = requestKey
+    ) {
+        if (requestKey.isEmpty()) {
+            value = null
+            return@produceState
+        }
+        val cached = avatarMemoryCache.get(requestKey)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        val loaded = withContext(Dispatchers.IO) {
+            when {
+                isLocalImage -> decodeLocalAvatar(context, requestKey)
+                remoteUrl != null -> loadRemoteAvatar(remoteUrl)
+                else -> null
+            }
+        }
+        if (loaded != null) avatarMemoryCache.put(requestKey, loaded)
+        value = loaded
+    }
+    val hasPhoto = imageBitmap != null
     // Пока фото грузится или ссылка битая — показываем букву, а не пустоту.
     val showLetter = !hasPhoto
 
@@ -373,15 +403,13 @@ fun CookieAvatar(
             rotate(degrees = rotationDeg, pivot = center) {
                 clipPath(shellPath) {
                     if (hasPhoto) {
-                        // Страховка: даже если провайдер картинки отдаст странный
-                        // размер, рисуем градиент вместо падения на весь экран.
+                        // Страховка: даже если битмап окажется странным,
+                        // рисуем градиент вместо падения на весь экран.
                         try {
                             rotate(degrees = -rotationDeg, pivot = center) {
-                                val local = localBitmap
-                                if (local != null) {
-                                    drawCoverBitmap(local)
-                                } else {
-                                    drawCover(painter)
+                                val bitmap = imageBitmap
+                                if (bitmap != null) {
+                                    drawCoverBitmap(bitmap)
                                 }
                             }
                         } catch (ignored: Throwable) {

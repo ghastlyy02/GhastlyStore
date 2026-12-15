@@ -358,6 +358,26 @@ where id <> 'a1a1a1a1-0000-4000-8000-000000000001'
       or coalesce(developer_id, '') = ''
   );
 
+-- 2b. Совместимость со старой схемой: card_color = 'default' ломал
+--     check-ограничение apps_card_color_check при повторном запуске.
+do $$
+begin
+    if exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'apps' and column_name = 'card_color'
+    ) then
+        execute 'alter table public.apps alter column card_color set default ''standard''';
+        execute 'update public.apps set card_color = ''standard'' where card_color is null or lower(trim(card_color)) not in (''standard'', ''cream'', ''green'', ''blue'')';
+    end if;
+    if exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'apps' and column_name = 'moderation_status'
+    ) then
+        execute 'alter table public.apps alter column moderation_status set default ''approved''';
+        execute 'update public.apps set moderation_status = ''approved'' where moderation_status is null or lower(trim(moderation_status)) not in (''pending'', ''approved'', ''rejected'')';
+    end if;
+end $$;
+
 -- 3. Официальная карточка Ghastly Tok (в разработке) -----------------------
 insert into public.apps (
     id, name, category, kind, status, version, description,
@@ -660,6 +680,8 @@ alter table public.apps add column if not exists author_id text not null default
 alter table public.apps add column if not exists is_creator_app boolean not null default false;
 alter table public.apps add column if not exists card_color text not null default 'standard';
 alter table public.apps add column if not exists moderation_status text not null default 'approved';
+alter table public.apps alter column card_color set default 'standard';
+alter table public.apps alter column moderation_status set default 'approved';
 
 update public.apps set moderation_status = 'approved'
 where moderation_status is null or moderation_status = '';
