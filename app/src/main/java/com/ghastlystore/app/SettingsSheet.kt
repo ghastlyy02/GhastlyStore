@@ -1,12 +1,12 @@
 package com.ghastlystore.app
 
+import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,89 +27,142 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 /**
- * Настройки приложения в эстетике MargyT: бенто-сетка из пастельных плиток,
- * шапка с версией и Telegram-каналом, блок оформления с палитрами и
- * переключателем стиля интерфейса (MD3 / Glass / Expressive).
+ * Настройки в эстетике Google Pixel / Material You Expressive:
+ * пастельная шапка с логотипом-печенькой, блок оформления с палитрами
+ * и плотная бенто-сетка из шести реальных настроек приложения.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsSheet(state: StoreState) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = state.context
+    val scope = rememberCoroutineScope()
+
     var promo by remember { mutableStateOf("") }
     var confirmLogout by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var avatarOpen by remember { mutableStateOf(false) }
+    var passwordOpen by remember { mutableStateOf(false) }
+
+    var autoplay by remember { mutableStateOf(LocalPrefs.videoAutoplay(context)) }
+    var cacheBytes by remember { mutableStateOf(-1L) }
+    var cacheBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        cacheBytes = withContext(Dispatchers.IO) { cacheSizeBytes(context) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = { state.appSettingsOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 34.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 30.dp)
         ) {
             SettingsHero(state)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             AppearanceBento(state)
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
             SectionLabel(
-                title = "Разделы",
-                subtitle = "Всё важное — в одной сетке"
+                title = "Полезные настройки",
+                subtitle = "Только то, что действительно что-то меняет"
             )
             Spacer(Modifier.height(12.dp))
-            SectionsBento(
+            SettingsGrid(
                 state = state,
+                autoplay = autoplay,
+                cacheLabel = if (cacheBytes < 0) "Считаем…" else formatSize(cacheBytes),
+                cacheBusy = cacheBusy,
+                onAvatar = { avatarOpen = true },
+                onPassword = { passwordOpen = true },
+                onClearCache = {
+                    if (!cacheBusy) {
+                        cacheBusy = true
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) { clearAppCache(context) }
+                            cacheBytes = withContext(Dispatchers.IO) { cacheSizeBytes(context) }
+                            cacheBusy = false
+                            state.toast("Очищено ${formatSize(freed)}")
+                        }
+                    }
+                },
+                onToggleAutoplay = {
+                    autoplay = !autoplay
+                    LocalPrefs.setVideoAutoplay(context, autoplay)
+                    state.toast(
+                        if (autoplay) "Видео запускается автоматически" else "Автозапуск видео выключен"
+                    )
+                },
                 onAbout = { aboutOpen = true }
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
+            EventTeaser(
+                onClick = {
+                    state.appSettingsOpen = false
+                    state.openNyEvent()
+                }
+            )
+
+            Spacer(Modifier.height(20.dp))
             SectionLabel(
                 title = "Промокоды",
-                subtitle = "Коды проверяются на сервере и открывают бейджи и фоны панельки"
+                subtitle = "Коды проверяются на сервере и открывают бейджи и фоны"
             )
             Spacer(Modifier.height(12.dp))
             FormField(
@@ -139,16 +192,16 @@ fun AppSettingsSheet(state: StoreState) {
                 Text(
                     text = promoMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (promoMessage.startsWith("Поздравляем")) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
             Spacer(Modifier.height(22.dp))
-            SectionLabel(title = "Аккаунт", subtitle = "Сессия на этом телефоне")
-            Spacer(Modifier.height(10.dp))
-            AccountCard(state)
-            Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { confirmLogout = true },
                 modifier = Modifier.fillMaxWidth(),
@@ -176,6 +229,48 @@ fun AppSettingsSheet(state: StoreState) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (avatarOpen) {
+        AvatarStyleDialog(state = state, onClose = { avatarOpen = false })
+    }
+
+    if (passwordOpen) {
+        PasswordDialog(state = state, onClose = { passwordOpen = false })
+    }
+
+    if (aboutOpen) {
+        AlertDialog(
+            onDismissRequest = { aboutOpen = false },
+            icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
+            title = { Text("GhastlyStore", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column {
+                    Text(
+                        text = "Магазин приложений и игр сообщества: публикации, " +
+                            "отзывы, лента, репосты и личные чаты.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Версия v${BuildConfig.VERSION_NAME} · сборка " +
+                            "${BuildConfig.VERSION_CODE}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Автор и разработка — !Ghastly. Спасибо сообществу, " +
+                            "тестерам и всем, кто присылает идеи и баг-репорты.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") }
+            }
+        )
     }
 
     if (confirmLogout) {
@@ -211,127 +306,84 @@ fun AppSettingsSheet(state: StoreState) {
             }
         )
     }
-
-    if (aboutOpen) {
-        AlertDialog(
-            onDismissRequest = { aboutOpen = false },
-            icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
-            title = { Text("GhastlyStore", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column {
-                    Text(
-                        text = "Магазин приложений и игр сообщества: публикации, " +
-                            "отзывы, лента, репосты и личные чаты.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Версия ${BuildConfig.VERSION_NAME} · сборка " +
-                            "${BuildConfig.VERSION_CODE}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Спасибо сообществу, тестерам и всем, кто присылает " +
-                            "идеи, баг-репорты и просто поддерживает проект.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") }
-            }
-        )
-    }
 }
 
-// ------------------------------------------------------------- шапка
+// ---------------------------------------------------------------- шапка
 
 @Composable
 private fun SettingsHero(state: StoreState) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(17.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "G",
-                color = MaterialTheme.colorScheme.onPrimary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Black
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "GhastlyStore",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (state.canPublishApps) {
-                    Spacer(Modifier.width(6.dp))
-                    DevBadge()
-                }
-            }
-            Text(
-                text = "v${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        TelegramPill { openUrl(state.context, "https://t.me/ghastlystore") }
-    }
-
-    Spacer(Modifier.height(12.dp))
-    Row(
+    val c = MaterialTheme.colorScheme
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        c.primaryContainer,
+                        c.secondaryContainer,
+                        c.tertiaryContainer
+                    )
+                )
+            )
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        QuickLink(
-            icon = Icons.Rounded.Person,
-            label = "Профиль",
-            onClick = {
-                state.appSettingsOpen = false
-                state.tab = AppTab.PROFILE
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .springClick { state.appSettingsOpen = false },
+                    shape = CircleShape,
+                    color = c.surface.copy(alpha = 0.6f),
+                    contentColor = c.onSurface
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.ArrowBack,
+                            contentDescription = "Назад",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TelegramPill { openUrl(state.context, "https://t.me/ghastlystore") }
             }
-        )
-        QuickLink(
-            icon = Icons.Rounded.AutoAwesome,
-            label = "Лента",
-            onClick = {
-                state.appSettingsOpen = false
-                state.tab = AppTab.FEED
+
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CookieAvatar(
+                    imageUrl = "",
+                    name = "G",
+                    size = 62.dp,
+                    shape = AvatarShapeKind.COOKIE,
+                    spin = false
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "GhastlyStore",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
+                        color = c.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.canPublishApps) {
+                        Spacer(Modifier.width(6.dp))
+                        DevBadge()
+                    }
+                }
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME} · Material You",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.onPrimaryContainer.copy(alpha = 0.7f)
+                )
             }
-        )
-        QuickLink(
-            icon = Icons.Rounded.Notifications,
-            label = "Уведомления",
-            onClick = {
-                state.appSettingsOpen = false
-                state.openNotifications()
-            }
-        )
+        }
     }
 }
 
@@ -340,8 +392,8 @@ private fun TelegramPill(onClick: () -> Unit) {
     Surface(
         modifier = Modifier.springClick(onClick),
         shape = PillShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -362,43 +414,37 @@ private fun TelegramPill(onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun QuickLink(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.springClick(onClick),
-        shape = PillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-// --------------------------------------------------------- оформление
+// ----------------------------------------------------------- оформление
 
 @Composable
 private fun AppearanceBento(state: StoreState) {
+    val c = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = c.surfaceContainerHigh
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AaMonogram(style = state.uiStyle)
-                Spacer(Modifier.width(16.dp))
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(AvatarShape(AvatarShapeKind.COOKIE))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(c.primaryContainer, c.tertiaryContainer)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Aa",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        color = c.onPrimaryContainer
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Оформление",
@@ -406,9 +452,9 @@ private fun AppearanceBento(state: StoreState) {
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Палитра и стиль интерфейса",
+                        text = "Палитра Pixel и стиль интерфейса",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = c.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -422,90 +468,43 @@ private fun AppearanceBento(state: StoreState) {
                     }
                 }
             }
+
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 UiStyle.values().forEach { style ->
-                    StylePill(
+                    StyleChip(
                         style = style,
-                        selected = state.uiStyle == style,
-                        onClick = { state.selectUiStyle(style) },
+                        active = style == UiStyle.MD3,
+                        locked = style != UiStyle.MD3,
+                        onClick = {
+                            if (style == UiStyle.MD3) {
+                                state.selectUiStyle(UiStyle.MD3)
+                            } else {
+                                state.toast("Стиль «${style.label}» скоро появится")
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = when (state.uiStyle) {
-                    UiStyle.MD3 -> "Спокойные карточки и классические скругления."
-                    UiStyle.GLASS -> "Полупрозрачные поверхности с тонкой обводкой."
-                    UiStyle.EXPRESSIVE -> "Крупные живые формы и мягкие градиенты."
-                },
+                text = "Material You уже включён. Glass и Expressive готовим к следующему обновлению.",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = c.onSurfaceVariant
             )
         }
     }
 }
 
 @Composable
-private fun AaMonogram(style: UiStyle) {
-    val tilt = when (style) {
-        UiStyle.MD3 -> 0f
-        UiStyle.GLASS -> -3f
-        UiStyle.EXPRESSIVE -> -7f
-    }
-    val radius = when (style) {
-        UiStyle.MD3 -> 24.dp
-        UiStyle.GLASS -> 20.dp
-        UiStyle.EXPRESSIVE -> 30.dp
-    }
-    val alpha = if (style == UiStyle.GLASS) 0.72f else 1f
-    Box(
-        modifier = Modifier
-            .size(92.dp)
-            .rotate(tilt)
-            .clip(RoundedCornerShape(radius))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = alpha),
-                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = alpha)
-                    )
-                )
-            )
-            .border(
-                width = if (style == UiStyle.GLASS) 1.dp else 0.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(radius)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "Aa",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Black,
-            color = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        Icon(
-            Icons.Rounded.AutoAwesome,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(8.dp)
-                .size(18.dp)
-        )
-    }
-}
-
-@Composable
 private fun PaletteDot(theme: UiTheme, selected: Boolean, onClick: () -> Unit) {
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
+        targetValue = if (selected) 1.1f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -553,27 +552,28 @@ private fun paletteColors(theme: UiTheme): List<Color> = when (theme) {
 }
 
 @Composable
-private fun StylePill(
+private fun StyleChip(
     style: UiStyle,
-    selected: Boolean,
+    active: Boolean,
+    locked: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val background by animateColorAsState(
-        targetValue = if (selected) {
+        targetValue = if (active) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceContainerLowest
         },
-        label = "stylePillBackground"
+        label = "styleChipBackground"
     )
     val foreground by animateColorAsState(
-        targetValue = if (selected) {
+        targetValue = if (active) {
             MaterialTheme.colorScheme.onPrimary
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        label = "stylePillContent"
+        label = "styleChipContent"
     )
     Surface(
         modifier = modifier.springClick(onClick),
@@ -581,231 +581,618 @@ private fun StylePill(
         color = background,
         contentColor = foreground
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = foreground,
-                    modifier = Modifier.size(14.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (active) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = foreground,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                } else if (locked) {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = foreground,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = if (style == UiStyle.MD3) "Material You" else style.label,
+                    color = foreground,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
-                Spacer(Modifier.width(4.dp))
             }
-            Text(
-                text = style.label,
-                color = foreground,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            if (locked) {
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    contentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = "Скоро появится",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
 
-// ------------------------------------------------------------- сетка
+// -------------------------------------------------------------- плитки
 
 @Composable
-private fun SectionsBento(state: StoreState, onAbout: () -> Unit) {
+private fun SettingsGrid(
+    state: StoreState,
+    autoplay: Boolean,
+    cacheLabel: String,
+    cacheBusy: Boolean,
+    onAvatar: () -> Unit,
+    onPassword: () -> Unit,
+    onClearCache: () -> Unit,
+    onToggleAutoplay: () -> Unit,
+    onAbout: () -> Unit
+) {
     val c = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            BentoTile(
-                title = "Профиль",
-                subtitle = "Аватарка, бейджи, подложка",
-                icon = Icons.Rounded.Person,
+            SettingsTile(
+                title = "Стиль аватарки",
+                subtitle = "Форма, вращение и панелька",
+                icon = Icons.Rounded.Face,
                 container = c.primaryContainer,
                 contentColor = c.onPrimaryContainer,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                onClick = {
-                    state.appSettingsOpen = false
-                    state.tab = AppTab.PROFILE
-                }
+                    .weight(1f)
+                    .height(136.dp),
+                onClick = onAvatar
             )
-            BentoTile(
-                title = "Уведомления",
-                subtitle = "Ящик сообщений",
-                icon = Icons.Rounded.Notifications,
-                container = c.tertiaryContainer,
-                contentColor = c.onTertiaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(112.dp),
-                iconSize = 78.dp,
-                onClick = {
-                    state.appSettingsOpen = false
-                    state.openNotifications()
-                }
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            BentoTile(
-                title = "Лента и визуал",
-                subtitle = "Посты, репосты, комментарии",
-                icon = Icons.Rounded.AutoAwesome,
+            SettingsTile(
+                title = "Пароль и аккаунт",
+                subtitle = "Смена пароля по SHA-256",
+                icon = Icons.Rounded.Lock,
                 container = c.secondaryContainer,
                 contentColor = c.onSecondaryContainer,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                iconSize = 78.dp,
+                    .weight(1f)
+                    .height(136.dp),
+                onClick = onPassword
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SettingsTile(
+                title = "Кэш и память",
+                subtitle = when {
+                    cacheBusy -> "Очищаем временные файлы…"
+                    cacheLabel == "Считаем…" -> "Считаем размер кэша…"
+                    else -> "Сейчас занято $cacheLabel"
+                },
+                icon = Icons.Rounded.Delete,
+                container = c.tertiaryContainer,
+                contentColor = c.onTertiaryContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(136.dp),
+                badge = if (cacheBusy) null else "Очистить",
+                onClick = onClearCache
+            )
+            SettingsTile(
+                title = "Медиа и видео",
+                subtitle = "Автозапуск видео в ленте",
+                icon = Icons.Rounded.PlayCircle,
+                container = c.surfaceContainerHigh,
+                contentColor = c.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(136.dp),
+                trailing = {
+                    Switch(
+                        checked = autoplay,
+                        onCheckedChange = null,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = c.onPrimary,
+                            checkedTrackColor = c.primary,
+                            uncheckedThumbColor = c.onSurfaceVariant,
+                            uncheckedTrackColor = c.surfaceVariant
+                        )
+                    )
+                },
+                onClick = onToggleAutoplay
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SettingsTile(
+                title = "Смешнявки",
+                subtitle = "Коната, Материал Слоп и физика",
+                icon = Icons.Rounded.Science,
+                container = c.primaryContainer.copy(alpha = 0.75f),
+                contentColor = c.onPrimaryContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(136.dp),
                 onClick = {
                     state.appSettingsOpen = false
-                    state.tab = AppTab.FEED
+                    state.openFunZone()
                 }
+            )
+            SettingsTile(
+                title = "О GhastlyStore",
+                subtitle = "Версия, автор и сообщество",
+                icon = Icons.Rounded.Apps,
+                container = c.secondaryContainer.copy(alpha = 0.75f),
+                contentColor = c.onSecondaryContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(136.dp),
+                onClick = onAbout
             )
         }
     }
-
-    Spacer(Modifier.height(10.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        BentoTile(
-            title = "Смешнявки",
-            subtitle = "Пасхалки и фан",
-            icon = Icons.Rounded.Science,
-            container = c.surfaceContainerHigh,
-            contentColor = c.onSurface,
-            modifier = Modifier
-                .weight(1f)
-                .height(118.dp),
-            iconSize = 72.dp,
-            onClick = {
-                state.appSettingsOpen = false
-                state.openFunZone()
-            }
-        )
-        BentoTile(
-            title = "О приложении",
-            subtitle = "Версия и спасибо",
-            icon = Icons.Rounded.Apps,
-            container = c.surfaceContainerHigh,
-            contentColor = c.onSurface,
-            modifier = Modifier
-                .weight(1f)
-                .height(118.dp),
-            iconSize = 72.dp,
-            onClick = onAbout
-        )
-    }
-
-    Spacer(Modifier.height(10.dp))
-    BentoTile(
-        title = "Новогодний ивент",
-        subtitle = "Зимнее обновление уже на подходе",
-        icon = Icons.Rounded.AcUnit,
-        container = Color(0xFF25395F),
-        contentColor = Color(0xFFECF3FF),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(134.dp),
-        iconSize = 108.dp,
-        badge = "Скоро появится ❄️",
-        onClick = {
-            state.appSettingsOpen = false
-            state.openNyEvent()
-        }
-    )
 }
 
 @Composable
-private fun BentoTile(
+private fun SettingsTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
     container: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 96.dp,
     badge: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    // Каждая плитка настроек — отдельный «осколок» глобального рассыпания.
+    // Каждая плитка — отдельный «осколок» глобального рассыпания.
     ShatterPiece(seed = title.hashCode(), modifier = modifier) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(container, container.copy(alpha = 0.82f))
-                )
-            )
-            .springClick(onClick)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = contentColor.copy(alpha = 0.16f),
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 12.dp, y = 14.dp)
-                .size(iconSize)
-        )
-        Column(modifier = Modifier.padding(15.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = contentColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                .fillMaxSize()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(container, container.copy(alpha = 0.86f))
+                    )
+                )
+                .clipToBounds()
+                .springClick(onClick)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 14.dp, y = 16.dp)
+                    .size(92.dp)
             )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.78f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (badge != null) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = PillShape,
-                    color = contentColor.copy(alpha = 0.14f),
-                    contentColor = contentColor
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = contentColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (badge != null) {
+                        Surface(
+                            shape = PillShape,
+                            color = contentColor.copy(alpha = 0.14f),
+                            contentColor = contentColor
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (trailing != null) {
+                        trailing()
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EventTeaser(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(112.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF25395F), Color(0xFF3C5A86))
+                )
+            )
+            .clipToBounds()
+            .springClick(onClick)
+    ) {
+        Icon(
+            Icons.Rounded.AcUnit,
+            contentDescription = null,
+            tint = Color(0xFFECF3FF).copy(alpha = 0.14f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 16.dp, y = 18.dp)
+                .size(104.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            Text(
+                text = "Новогодний ивент",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFECF3FF)
+            )
+            Text(
+                text = "Зимнее обновление уже на подходе",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFECF3FF).copy(alpha = 0.78f)
+            )
+            Spacer(Modifier.weight(1f))
+            Surface(
+                shape = PillShape,
+                color = Color(0xFFECF3FF).copy(alpha = 0.16f),
+                contentColor = Color(0xFFECF3FF)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Скоро появится ❄️",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 }
 
-// ------------------------------------------------------------ аккаунт
+// ------------------------------------------------------------ диалоги
+
+@Composable
+private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
+    val profile = state.profile
+    val c = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onClose,
+        icon = { Icon(Icons.Rounded.Face, contentDescription = null) },
+        title = { Text("Стиль аватарки", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column {
+                Text(
+                    text = "Форма маски",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AvatarShapeKind.values().forEach { kind ->
+                        val selected = profile?.shape == kind
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(SmallShape)
+                                .springClick {
+                                    profile?.let { state.persistProfile(it.copy(shape = kind)) }
+                                }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ShapePreview(kind = kind, selected = selected, size = 30.dp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = kind.label,
+                                fontSize = 9.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) c.primary else c.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = SmallShape,
+                    color = c.surfaceVariant.copy(alpha = 0.35f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Вращение формы",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Маска крутится, фото остаётся ровным",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = profile?.rotateAvatarShape == true,
+                            onCheckedChange = { state.toggleAvatarRotation(it) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Фон панельки профиля",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BannerStyle.values().forEach { banner ->
+                        val selected = profile?.banner == banner
+                        val locked = banner.exclusive &&
+                            !LocalPrefs.unlockedBanners(state.context).contains(banner)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(SmallShape)
+                                .springClick { state.setBanner(banner) }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        Brush.linearGradient(bannerSwatchColors(banner))
+                                    )
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) c.onSurface else c.outlineVariant,
+                                        shape = RoundedCornerShape(9.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    selected -> Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = banner.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    locked -> Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = banner.label,
+                                fontSize = 8.sp,
+                                color = if (selected) c.primary else c.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text("Готово") }
+        }
+    )
+}
+
+private fun bannerSwatchColors(style: BannerStyle): List<Color> = when (style) {
+    BannerStyle.PLAIN -> listOf(Color(0xFFB8C0CC), Color(0xFFE2E8F0))
+    BannerStyle.AURORA -> listOf(Color(0xFF2E7D8F), Color(0xFF7DE3C3))
+    BannerStyle.GRID -> listOf(Color(0xFF4A5A8A), Color(0xFFA9B6E8))
+    BannerStyle.WAVES -> listOf(Color(0xFF2563EB), Color(0xFF60C7F5))
+    BannerStyle.CONFETTI -> listOf(Color(0xFFB34A8F), Color(0xFFFFC66B))
+}
+
+@Composable
+private fun PasswordDialog(state: StoreState, onClose: () -> Unit) {
+    var oldPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var repeatPassword by remember { mutableStateOf("") }
+    val mismatch = repeatPassword.isNotBlank() && newPassword != repeatPassword
+    val canSave = oldPassword.isNotBlank() &&
+        newPassword.length >= 6 &&
+        newPassword == repeatPassword &&
+        !state.passwordBusy
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+        title = { Text("Пароль и аккаунт", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column {
+                FormField(
+                    value = oldPassword,
+                    onValueChange = { oldPassword = it },
+                    label = "Старый пароль",
+                    keyboardType = KeyboardType.Password
+                )
+                Spacer(Modifier.height(8.dp))
+                FormField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = "Новый пароль (от 6 символов)",
+                    keyboardType = KeyboardType.Password
+                )
+                Spacer(Modifier.height(8.dp))
+                FormField(
+                    value = repeatPassword,
+                    onValueChange = { repeatPassword = it },
+                    label = "Повторите новый пароль",
+                    isError = mismatch,
+                    keyboardType = KeyboardType.Password
+                )
+                if (mismatch) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Пароли не совпадают",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "На сервер уходит только SHA-256 хеш — сам пароль " +
+                        "никуда не сохраняется.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    state.changePassword(oldPassword, newPassword)
+                    onClose()
+                }
+            ) {
+                Text(if (state.passwordBusy) "Сохраняем…" else "Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("Отмена") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------- кэш
+
+private fun cacheSizeBytes(context: Context): Long {
+    var total = sizeOf(context.cacheDir)
+    val apkCache = File(context.cacheDir, "apk")
+    if (apkCache.exists()) total += sizeOf(apkCache)
+    return total
+}
+
+private fun sizeOf(file: File?): Long {
+    if (file == null || !file.exists()) return 0L
+    if (file.isFile) return file.length()
+    val children = file.listFiles() ?: return 0L
+    var total = 0L
+    children.forEach { total += sizeOf(it) }
+    return total
+}
+
+private fun clearAppCache(context: Context): Long {
+    val targets = listOf(
+        context.cacheDir,
+        File(context.cacheDir, "apk"),
+        File(context.cacheDir, "image_cache")
+    )
+    var freed = 0L
+    targets.forEach { dir ->
+        val children = dir.listFiles() ?: return@forEach
+        children.forEach { child ->
+            freed += sizeOf(child)
+            runCatching { child.deleteRecursively() }
+        }
+    }
+    return freed
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 МБ"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) {
+        String.format(Locale.US, "%.1f МБ", mb)
+    } else {
+        String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
+    }
+}
+
+// ------------------------------------------------------------ подписи
 
 @Composable
 private fun SectionLabel(title: String, subtitle: String) {
@@ -820,66 +1207,4 @@ private fun SectionLabel(title: String, subtitle: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-}
-
-@Composable
-private fun AccountCard(state: StoreState) {
-    val profile = state.profile
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            UserAvatar(
-                avatarUrl = profile?.avatarUrl ?: "",
-                name = profile?.displayName ?: "?",
-                size = 52.dp,
-                shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                spin = profile?.rotateAvatarShape == true,
-                ghostFrame = state.ghostFrameEnabled
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = profile?.displayName ?: "Аккаунт",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (profile?.isOwner == true) {
-                        Spacer(Modifier.width(5.dp))
-                        VerifiedBadge(size = 16.dp)
-                    }
-                }
-                Text(
-                    text = "Вы вошли в аккаунт · сессия сохранена",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (state.avatarUploading) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            progress = { state.avatarProgress / 100f },
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Загружаем аватарку ${state.avatarProgress}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
 }

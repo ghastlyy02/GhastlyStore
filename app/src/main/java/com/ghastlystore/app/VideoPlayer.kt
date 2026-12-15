@@ -66,12 +66,14 @@ fun InlineVideoPlayer(
     }
 
     val context = LocalContext.current
+    // Настройка «Медиа и видео»: автозапуск сохраняется в LocalPrefs.
+    val autoplay = autoPlay || LocalPrefs.videoAutoplay(context)
     var fullscreen by remember(url) { mutableStateOf(false) }
     val player = remember(context, url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
-            playWhenReady = autoPlay
+            playWhenReady = autoplay
         }
     }
 

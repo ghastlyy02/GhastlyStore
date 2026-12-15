@@ -29,6 +29,7 @@ object LocalPrefs {
     private const val KEY_SESSION = "session_user_id"
     private const val KEY_SEEN_BADGES = "seen_badges"
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
+    private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -91,6 +92,16 @@ object LocalPrefs {
 
     fun setMaterialSlop(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_MATERIAL_SLOP, enabled).apply()
+    }
+
+    // ---------- Медиа ----------
+
+    /** Автозапуск видео в ленте и новостях. По умолчанию выключен — экономит трафик. */
+    fun videoAutoplay(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VIDEO_AUTOPLAY, false)
+
+    fun setVideoAutoplay(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VIDEO_AUTOPLAY, enabled).apply()
     }
 
     // ---------- Dev-режим ----------

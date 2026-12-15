@@ -178,6 +178,8 @@ class StoreState(
     var appSettingsOpen by mutableStateOf(false)
     var promoMessage by mutableStateOf<String?>(null)
     var promoBusy by mutableStateOf(false)
+    var passwordBusy by mutableStateOf(false)
+        private set
 
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
@@ -1639,6 +1641,55 @@ class StoreState(
                     (t.message?.takeIf { it.isNotBlank() } ?: "ошибка сети")
             } finally {
                 promoBusy = false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ пароль
+
+    /** Меняет пароль: сверяет старый хеш и обновляет password_hash в Supabase. */
+    fun changePassword(oldPassword: String, newPassword: String) {
+        if (passwordBusy) return
+        val current = profile ?: run {
+            toast("Сначала войдите в аккаунт")
+            return
+        }
+        if (oldPassword.isBlank()) {
+            toast("Введите старый пароль")
+            return
+        }
+        if (newPassword.length < 6) {
+            toast("Новый пароль должен быть не короче 6 символов")
+            return
+        }
+        passwordBusy = true
+        scope.launch {
+            try {
+                val account = withContext(Dispatchers.IO) {
+                    if (supabase.isConfigured) {
+                        supabase.findAccount(
+                            current.username,
+                            passwordHash(current.username, oldPassword)
+                        )
+                    } else {
+                        current
+                    }
+                }
+                if (account == null) {
+                    toast("Старый пароль неверный")
+                    return@launch
+                }
+                val newHash = passwordHash(current.username, newPassword)
+                if (supabase.isConfigured) {
+                    withContext(Dispatchers.IO) {
+                        supabase.upsertProfile(current, newHash)
+                    }
+                }
+                toast("Пароль обновлён")
+            } catch (t: Throwable) {
+                toast(t.message?.takeIf { it.isNotBlank() } ?: "Не удалось сменить пароль")
+            } finally {
+                passwordBusy = false
             }
         }
     }
