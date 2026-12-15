@@ -1672,8 +1672,8 @@ class StoreState(
         val value = rawValue.trim().lowercase(Locale.US)
         if (value.isEmpty()) return true
         return roleWords.any { word ->
-            value == word || value.startsWith("$word_") || value.startsWith("$word-") ||
-                value.startsWith("${word}.")
+            value == word || value.startsWith("${word}_") || value.startsWith("$word-") ||
+                value.startsWith("$word.")
         }
     }
 
