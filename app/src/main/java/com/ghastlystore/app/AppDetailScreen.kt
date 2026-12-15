@@ -444,6 +444,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Описание ----------
             item {
+              ShatterPiece(seed = 13) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -501,6 +502,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         }
                     }
                 }
+              }
             }
 
             // ---------- Оцените приложение ----------

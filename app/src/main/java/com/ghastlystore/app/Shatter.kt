@@ -53,12 +53,11 @@ class ShatterController {
     var gravityY by mutableFloatStateOf(9.81f)
         private set
 
-    fun toggle() = activate(!active)
-
-    fun activate(value: Boolean) {
-        if (active == value) return
-        active = value
-        if (value) generation++
+    /** Включить можно только один раз: сброс — исключительно перезаход. */
+    fun enable() {
+        if (active) return
+        active = true
+        generation++
     }
 
     fun updateGravity(x: Float, y: Float) {
@@ -85,8 +84,11 @@ fun GravitySensorEffect(controller: ShatterController) {
             ?: return@DisposableEffect onDispose { }
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                // В сенсорах Android ось Y смотрит вверх, а на экране — вниз.
-                controller.updateGravity(event.values[0], -event.values[1])
+                // Сенсорные оси: Y вверх, X влево. Экранные координаты:
+                // X вправо, Y вниз. Поэтому X инвертируем, Y оставляем как
+                // есть: наклон вниз -> gravityY > 0 (падение вниз), наклон
+                // влево -> gravityX < 0 (падение влево).
+                controller.updateGravity(-event.values[0], event.values[1])
                 val z = event.values[2]
                 // Телефон положили экраном вверх: падать больше некуда.
                 if (z > 8.5f && abs(event.values[0]) < 1f && abs(event.values[1]) < 1f) {

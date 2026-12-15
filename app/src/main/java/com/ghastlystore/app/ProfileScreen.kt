@@ -109,6 +109,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         .padding(horizontal = 20.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Аватарка — отдельный «осколок» глобального рассыпания.
+                    ShatterPiece(seed = 21) {
                     Box(contentAlignment = Alignment.BottomEnd) {
                         UserAvatar(
                             avatarUrl = profile?.avatarUrl ?: "",
@@ -141,6 +143,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                 )
                             }
                         }
+                    }
                     }
 
                     if (state.avatarUploading) {

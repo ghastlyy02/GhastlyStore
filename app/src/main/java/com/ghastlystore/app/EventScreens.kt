@@ -561,7 +561,8 @@ fun FunZoneScreen(state: StoreState) {
                 ShatterPiece(controller = shatter, seed = 5) {
                     Column {
                         Button(
-                            onClick = { shatter.toggle() },
+                            onClick = { shatter.enable() },
+                            enabled = !scattered,
                             modifier = Modifier.fillMaxWidth(),
                             shape = SmallShape,
                             contentPadding = PaddingValues(vertical = 13.dp)
@@ -573,15 +574,20 @@ fun FunZoneScreen(state: StoreState) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (scattered) "Собрать интерфейс" else "Рассыпать интерфейс",
+                                text = if (scattered) {
+                                    "Интерфейс рассыпан"
+                                } else {
+                                    "Рассыпать интерфейс"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Работает на любом экране. Наклоняйте телефон — " +
-                                "элементы падают в сторону наклона, упираются в края " +
-                                "и остаются кликабельными.",
+                            text = "Работает на всех экранах. Наклоняйте телефон — " +
+                                "элементы падают вниз и в сторону наклона, упираются " +
+                                "в края и остаются кликабельными. Вернуть всё можно " +
+                                "только полным перезаходом в приложение.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
