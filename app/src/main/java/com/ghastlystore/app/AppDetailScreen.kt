@@ -82,6 +82,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var rejectReason by remember(app.id) { mutableStateOf("") }
 
     val isDownloading = state.downloadingId == app.id
+    val ownApp = state.isAppOwner(app)
 
     Box(
         modifier = Modifier
@@ -181,6 +182,13 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             text = if (app.official) "Скоро выйдет" else app.kind.label,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LikeButton(
+                            liked = app.liked,
+                            count = app.likes,
+                            onClick = { state.toggleLike(app) },
+                            compact = true
                         )
                     }
                 }
@@ -346,6 +354,19 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+
+            // ---------- Что нового ----------
+            if (app.whatsNew.isNotBlank()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                    ) {
+                        WhatsNewBlock(text = app.whatsNew)
                     }
                 }
             }
@@ -517,6 +538,21 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
+                    if (ownApp) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ) {
+                            Text(
+                                text = "Вы не можете оценивать собственное приложение",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         for (index in 1..5) {
@@ -564,6 +600,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             Text("Опубликовать отзыв", fontWeight = FontWeight.Bold)
                         }
                     }
+                    }
 
                     Spacer(Modifier.height(16.dp))
                     if (app.reviews.isEmpty()) {
@@ -578,6 +615,20 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         }
                     }
                 }
+            }
+
+            // ---------- Комментарии ----------
+            item {
+                CommentSection(
+                    state = state,
+                    targetType = "app",
+                    targetId = app.id,
+                    ownerId = state.appOwnerId(app),
+                    targetTitle = app.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                )
             }
         }
 
@@ -814,6 +865,17 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Spacer(Modifier.height(6.dp))
+            LikeButton(
+                liked = review.liked,
+                count = review.likes,
+                onClick = { state.toggleLikeReview(review) },
+                compact = true
+            )
+            if (review.likedByAuthor) {
+                Spacer(Modifier.height(4.dp))
+                AuthorLikedBadge()
             }
         }
     }

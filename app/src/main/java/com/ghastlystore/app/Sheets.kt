@@ -542,6 +542,7 @@ fun EditAppSheet(state: StoreState) {
     var iconUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkFileName by remember(app.id) { mutableStateOf("") }
+    var whatsNew by remember(app.id) { mutableStateOf(app.whatsNew) }
     var confirmDelete by remember(app.id) { mutableStateOf(false) }
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -675,6 +676,34 @@ fun EditAppSheet(state: StoreState) {
                     Text("Убрать файл")
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                WhatsNewHeader()
+                Spacer(Modifier.height(8.dp))
+                FormField(
+                    value = whatsNew,
+                    onValueChange = { whatsNew = it },
+                    label = "Что нового",
+                    singleLine = false,
+                    minLines = 4,
+                    isError = apkUri != null && whatsNew.isBlank(),
+                    enabled = !state.editingSaving
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (apkUri != null && whatsNew.isBlank()) {
+                        "Для нового APK обязательно опишите изменения"
+                    } else {
+                        "Опишите, что изменилось в новой версии приложения"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (apkUri != null && whatsNew.isBlank()) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
             Spacer(Modifier.height(16.dp))
             CardColorPicker(
                 selected = cardColor,
@@ -694,10 +723,12 @@ fun EditAppSheet(state: StoreState) {
                         cardColor = cardColor,
                         apkUri = apkUri,
                         apkFileName = apkFileName,
-                        iconUri = iconUri
+                        iconUri = iconUri,
+                        whatsNew = whatsNew
                     )
                 },
-                enabled = name.isNotBlank() && !state.editingSaving,
+                enabled = name.isNotBlank() && !state.editingSaving &&
+                    (apkUri == null || whatsNew.isNotBlank()),
                 modifier = Modifier.fillMaxWidth(),
                 shape = SmallShape,
                 contentPadding = PaddingValues(vertical = 14.dp)

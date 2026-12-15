@@ -152,6 +152,12 @@ class StoreState(
     var feedLoading by mutableStateOf(false)
     var feedQuery by mutableStateOf("")
 
+    // Универсальные лайки и комментарии (посты / приложения)
+    var likedKeys by mutableStateOf<Set<String>>(emptySet())
+    val commentsByTarget = mutableStateMapOf<String, List<Comment>>()
+    var commentsLoadingKey by mutableStateOf<String?>(null)
+    var commentSending by mutableStateOf(false)
+
     // Профиль
     var profile by mutableStateOf<Profile?>(null)
     var profileSaving by mutableStateOf(false)
@@ -395,6 +401,9 @@ class StoreState(
         apps.clear()
         news.clear()
         feed.clear()
+        commentsByTarget.clear()
+        likedKeys = emptySet()
+        commentSending = false
         detailApp = null
         notifications = emptyList()
         notificationsOpen = false
@@ -455,6 +464,53 @@ class StoreState(
 
     // ------------------------------------------------------------- загрузка
 
+    /** Раздаёт свежие сердечки из таблицы likes всем загруженным сущностям. */
+    private fun applyLikedKeys(keys: Set<String>) {
+        likedKeys = keys
+        apps.forEach { app ->
+            app.liked = keys.contains(supabase.likedKey("app", app.id))
+            app.reviews.forEach { review ->
+                review.liked = keys.contains(supabase.likedKey("review", review.id))
+            }
+        }
+        feed.forEach { post ->
+            post.liked = keys.contains(supabase.likedKey("post", post.id))
+        }
+        myPosts.forEach { post ->
+            post.liked = keys.contains(supabase.likedKey("post", post.id))
+        }
+        myApps.forEach { app ->
+            app.liked = keys.contains(supabase.likedKey("app", app.id))
+            app.reviews.forEach { review ->
+                review.liked = keys.contains(supabase.likedKey("review", review.id))
+            }
+        }
+        myReposts.forEach { item ->
+            item.post?.let { post ->
+                post.liked = keys.contains(supabase.likedKey("post", post.id))
+            }
+            item.review?.let { review ->
+                review.liked = keys.contains(supabase.likedKey("review", review.id))
+            }
+        }
+        commentsByTarget.values.forEach { list ->
+            list.forEach { comment ->
+                comment.liked = keys.contains(supabase.likedKey("comment", comment.id))
+            }
+        }
+    }
+
+    private suspend fun syncLikedKeys(): Set<String> {
+        if (!supabase.isConfigured) return likedKeys
+        val keys = try {
+            supabase.fetchLikedKeys(userId)
+        } catch (e: Exception) {
+            return likedKeys
+        }
+        applyLikedKeys(keys)
+        return keys
+    }
+
     fun refreshCatalog() {
         if (!supabase.isConfigured) {
             catalogLoading = false
@@ -489,7 +545,9 @@ class StoreState(
                 apps.add(official)
                 apps.addAll(others)
                 lastError = null
+                applyLikedKeys(likedKeys)
                 refreshAuthorProfiles(reviews)
+                syncLikedKeys()
             } catch (e: Exception) {
                 lastError = e.message ?: "Не удалось загрузить каталог"
                 toast(lastError ?: "Не удалось загрузить каталог")
@@ -528,7 +586,8 @@ class StoreState(
             // CardColor.from уже вернёт STANDARD — хардкод здесь не нужен
             // и не должен затирать выбранный создателем пастельный цвет.
             cardColor = remote.cardColor,
-            moderationStatus = ModerationStatus.APPROVED
+            moderationStatus = ModerationStatus.APPROVED,
+            whatsNew = remote.whatsNew
         )
     }
 
@@ -583,6 +642,7 @@ class StoreState(
                 }
                 feed.clear()
                 feed.addAll(unique)
+                applyLikedKeys(likedKeys)
                 val ids = unique.map { it.userId }.filter { it.isNotBlank() }.distinct()
                 if (ids.isNotEmpty()) {
                     val profiles = supabase.fetchProfilesByIds(ids)
@@ -597,6 +657,7 @@ class StoreState(
                         }
                     }
                 }
+                syncLikedKeys()
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить ленту")
             } finally {
@@ -632,7 +693,9 @@ class StoreState(
             repostKeys = supabase.fetchRepostKeys(userId)
             myReposts = supabase.fetchReposts(userId)
             myPosts = supabase.fetchPostsByUser(userId)
+            applyLikedKeys(likedKeys)
             refreshMyApps()
+            syncLikedKeys()
         } catch (e: Exception) {
             // работаем с локальным кэшем
         }
@@ -678,6 +741,7 @@ class StoreState(
         scope.launch {
             try {
                 myApps = supabase.fetchAppsByDeveloper(userId)
+                applyLikedKeys(likedKeys)
             } catch (e: Exception) {
                 // оставляем прошлый список
             }
@@ -1504,24 +1568,328 @@ class StoreState(
 
     // ---------------------------------------------------------------- лайки
 
+    /** Id владельца публикации: author_id, а для старых записей — developer_id. */
+    fun appOwnerId(app: StoreApp?): String =
+        app?.authorId?.takeIf { it.isNotBlank() }
+            ?: app?.developerId?.takeIf { it.isNotBlank() }
+            ?: ""
+
+    /** Текущий пользователь — автор этой публикации? */
+    fun isAppOwner(app: StoreApp): Boolean {
+        val owner = appOwnerId(app)
+        return owner.isNotBlank() && owner == userId
+    }
+
+    private fun commitLike(
+        targetType: String,
+        targetId: String,
+        liked: Boolean,
+        count: Int,
+        badgeChanged: Boolean = false,
+        badgeValue: Boolean = false,
+        onRevert: () -> Unit
+    ) {
+        if (!supabase.isConfigured) return
+        val key = supabase.likedKey(targetType, targetId)
+        val me = userId
+        scope.launch {
+            try {
+                if (!supabase.setLikeRecord(me, targetType, targetId, liked)) {
+                    throw IOException("Не удалось сохранить лайк")
+                }
+                if (!supabase.updateLikeCount(targetType, targetId, count)) {
+                    throw IOException("Не удалось обновить счётчик")
+                }
+                if (badgeChanged) {
+                    supabase.updateLikedByAuthor(targetType, targetId, badgeValue)
+                }
+                likedKeys = if (liked) likedKeys + key else likedKeys - key
+            } catch (e: Exception) {
+                onRevert()
+                toast("Не удалось сохранить лайк: ${e.message ?: "нет сети"}")
+            }
+        }
+    }
+
+    private fun applyAppLikeEverywhere(appId: String, liked: Boolean, count: Int) {
+        apps.forEach { app ->
+            if (app.id == appId) {
+                app.liked = liked
+                app.likes = count
+            }
+        }
+        myApps.forEach { app ->
+            if (app.id == appId) {
+                app.liked = liked
+                app.likes = count
+            }
+        }
+    }
+
+    private fun applyPostLikeEverywhere(postId: String, liked: Boolean, count: Int) {
+        feed.forEach { post ->
+            if (post.id == postId) {
+                post.liked = liked
+                post.likes = count
+            }
+        }
+        myPosts.forEach { post ->
+            if (post.id == postId) {
+                post.liked = liked
+                post.likes = count
+            }
+        }
+        myReposts.forEach { item ->
+            item.post?.let { post ->
+                if (post.id == postId) {
+                    post.liked = liked
+                    post.likes = count
+                }
+            }
+        }
+    }
+
+    private fun applyReviewLikeEverywhere(
+        reviewId: String,
+        liked: Boolean,
+        count: Int,
+        likedByAuthor: Boolean?
+    ) {
+        fun apply(review: Review) {
+            if (review.id == reviewId) {
+                review.liked = liked
+                review.likes = count
+                if (likedByAuthor != null) review.likedByAuthor = likedByAuthor
+            }
+        }
+        apps.forEach { app -> app.reviews.forEach(::apply) }
+        myApps.forEach { app -> app.reviews.forEach(::apply) }
+        myReposts.forEach { item -> item.review?.let(::apply) }
+    }
+
     fun toggleLike(app: StoreApp) {
         val wasLiked = app.liked
         val previous = app.likes
-        app.liked = !wasLiked
-        app.likes = (previous + if (app.liked) 1 else -1).coerceAtLeast(0)
-        val optimistic = app.likes
-        if (!supabase.isConfigured) return
-        scope.launch {
-            try {
-                if (!supabase.updateLikes(app.id, optimistic)) {
-                    app.liked = wasLiked
-                    app.likes = previous
-                    toast("Не удалось сохранить лайк")
-                }
-            } catch (e: Exception) {
+        val newLiked = !wasLiked
+        val optimistic = (previous + if (newLiked) 1 else -1).coerceAtLeast(0)
+        app.liked = newLiked
+        app.likes = optimistic
+        applyAppLikeEverywhere(app.id, newLiked, optimistic)
+        commitLike(
+            targetType = "app",
+            targetId = app.id,
+            liked = newLiked,
+            count = optimistic,
+            onRevert = {
                 app.liked = wasLiked
                 app.likes = previous
-                toast("Не удалось сохранить лайк: ${e.message ?: "нет сети"}")
+                applyAppLikeEverywhere(app.id, wasLiked, previous)
+            }
+        )
+    }
+
+    fun toggleLike(post: Post) {
+        val wasLiked = post.liked
+        val previous = post.likes
+        val newLiked = !wasLiked
+        val optimistic = (previous + if (newLiked) 1 else -1).coerceAtLeast(0)
+        post.liked = newLiked
+        post.likes = optimistic
+        applyPostLikeEverywhere(post.id, newLiked, optimistic)
+        commitLike(
+            targetType = "post",
+            targetId = post.id,
+            liked = newLiked,
+            count = optimistic,
+            onRevert = {
+                post.liked = wasLiked
+                post.likes = previous
+                applyPostLikeEverywhere(post.id, wasLiked, previous)
+            }
+        )
+    }
+
+    fun toggleLikeReview(review: Review) {
+        val wasLiked = review.liked
+        val previous = review.likes
+        val wasByAuthor = review.likedByAuthor
+        val newLiked = !wasLiked
+        val optimistic = (previous + if (newLiked) 1 else -1).coerceAtLeast(0)
+        val app = apps.firstOrNull { it.id == review.appId }
+            ?: myApps.firstOrNull { it.id == review.appId }
+        val owner = appOwnerId(app)
+        val byAuthor = owner.isNotBlank() && userId.isNotBlank() && owner == userId
+        review.liked = newLiked
+        review.likes = optimistic
+        if (byAuthor) review.likedByAuthor = newLiked
+        applyReviewLikeEverywhere(
+            review.id,
+            newLiked,
+            optimistic,
+            if (byAuthor) newLiked else null
+        )
+        commitLike(
+            targetType = "review",
+            targetId = review.id,
+            liked = newLiked,
+            count = optimistic,
+            badgeChanged = byAuthor,
+            badgeValue = newLiked,
+            onRevert = {
+                review.liked = wasLiked
+                review.likes = previous
+                review.likedByAuthor = wasByAuthor
+                applyReviewLikeEverywhere(
+                    review.id,
+                    wasLiked,
+                    previous,
+                    if (byAuthor) wasByAuthor else null
+                )
+            }
+        )
+    }
+
+    /**
+     * Лайк комментария. ownerId — автор поста или приложения, под которым
+     * оставлен комментарий: его лайк помечается как «Понравилось автору».
+     */
+    fun toggleLikeComment(comment: Comment, ownerId: String) {
+        val wasLiked = comment.liked
+        val previous = comment.likes
+        val wasByAuthor = comment.likedByAuthor
+        val newLiked = !wasLiked
+        val optimistic = (previous + if (newLiked) 1 else -1).coerceAtLeast(0)
+        val byAuthor = ownerId.isNotBlank() && userId.isNotBlank() && ownerId == userId
+        comment.liked = newLiked
+        comment.likes = optimistic
+        if (byAuthor) comment.likedByAuthor = newLiked
+        commitLike(
+            targetType = "comment",
+            targetId = comment.id,
+            liked = newLiked,
+            count = optimistic,
+            badgeChanged = byAuthor,
+            badgeValue = newLiked,
+            onRevert = {
+                comment.liked = wasLiked
+                comment.likes = previous
+                comment.likedByAuthor = wasByAuthor
+            }
+        )
+    }
+
+    // ----------------------------------------------------------- комментарии
+
+    private suspend fun refreshCommentProfiles(comments: List<Comment>) {
+        val names = comments.map { it.username }.filter { it.isNotBlank() }.distinct().take(60)
+        if (names.isNotEmpty()) {
+            try {
+                supabase.fetchProfilesByUsernames(names).forEach { (key, loaded) ->
+                    authorProfiles[key] = loaded
+                    if (loaded.id.isNotBlank()) profilesById[loaded.id] = loaded
+                }
+            } catch (e: Exception) {
+                // некритично: аватарки комментариев просто не подгрузятся
+            }
+        }
+        val ids = comments.map { it.userId }.filter { it.isNotBlank() }.distinct().take(60)
+        if (ids.isNotEmpty()) {
+            try {
+                supabase.fetchProfilesByIds(ids).forEach { (id, loaded) ->
+                    profilesById[id] = loaded
+                    if (loaded.username.isNotBlank()) {
+                        authorProfiles[loaded.username] = loaded
+                    }
+                }
+            } catch (e: Exception) {
+                // некритично
+            }
+        }
+    }
+
+    fun loadComments(targetType: String, targetId: String, force: Boolean = false) {
+        if (targetId.isBlank()) return
+        val key = "$targetType:$targetId"
+        if (!force && (commentsByTarget.containsKey(key) || commentsLoadingKey == key)) return
+        if (!supabase.isConfigured) {
+            if (!commentsByTarget.containsKey(key)) commentsByTarget[key] = emptyList()
+            return
+        }
+        commentsLoadingKey = key
+        scope.launch {
+            try {
+                val remote = supabase.fetchComments(targetType, targetId)
+                remote.forEach { comment ->
+                    comment.liked = likedKeys.contains(supabase.likedKey("comment", comment.id))
+                }
+                commentsByTarget[key] = remote
+                refreshCommentProfiles(remote)
+                if (remote.isNotEmpty()) syncLikedKeys()
+            } catch (e: Exception) {
+                toast("Не удалось загрузить комментарии: ${e.message ?: "нет сети"}")
+            } finally {
+                if (commentsLoadingKey == key) commentsLoadingKey = null
+            }
+        }
+    }
+
+    fun sendComment(
+        targetType: String,
+        targetId: String,
+        body: String,
+        replyTo: Comment? = null,
+        targetTitle: String = ""
+    ) {
+        val text = body.trim()
+        if (text.isBlank()) {
+            toast("Напишите комментарий")
+            return
+        }
+        if (commentSending) return
+        val me = profile
+        val username = me?.username?.takeIf { it.isNotBlank() }
+        if (username == null) {
+            toast("Войдите в аккаунт, чтобы комментировать")
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Комментарии доступны онлайн")
+            return
+        }
+        val key = "$targetType:$targetId"
+        commentSending = true
+        scope.launch {
+            try {
+                val saved = supabase.postComment(
+                    targetType = targetType,
+                    targetId = targetId,
+                    userId = userId,
+                    username = username,
+                    body = text,
+                    replyToId = replyTo?.id ?: "",
+                    replyToName = replyTo?.username ?: "",
+                    replyToText = replyTo?.body?.take(180) ?: ""
+                )
+                saved.liked = likedKeys.contains(supabase.likedKey("comment", saved.id))
+                commentsByTarget[key] = commentsByTarget[key].orEmpty() + saved
+                val parent = replyTo
+                if (parent != null &&
+                    parent.userId.isNotBlank() &&
+                    parent.userId != userId
+                ) {
+                    supabase.sendNotification(
+                        userId = parent.userId,
+                        title = "Ответ на ваш комментарий",
+                        body = "@$username ответил: ${text.take(140)}",
+                        appId = if (targetType == "app") targetId else "",
+                        appName = if (targetType == "app") targetTitle else "",
+                        kind = NotificationKinds.COMMENT_REPLY
+                    )
+                }
+            } catch (e: Exception) {
+                toast("Не удалось отправить комментарий: ${e.message ?: "нет сети"}")
+            } finally {
+                commentSending = false
             }
         }
     }
@@ -1529,6 +1897,10 @@ class StoreState(
     // ------------------------------------------------------------- отзывы
 
     fun submitReview(app: StoreApp, stars: Int, text: String) {
+        if (isAppOwner(app)) {
+            toast("Вы не можете оценивать собственное приложение")
+            return
+        }
         if (stars <= 0) {
             toast("Поставьте оценку от 1 до 5 звёзд")
             return
@@ -1989,11 +2361,17 @@ class StoreState(
         cardColor: CardColor,
         apkUri: Uri?,
         apkFileName: String,
-        iconUri: Uri?
+        iconUri: Uri?,
+        whatsNew: String
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
             toast("Редактировать может только автор")
+            return
+        }
+        val changes = whatsNew.trim()
+        if (apkUri != null && changes.isBlank()) {
+            toast("Опишите изменения в блоке «• Что нового»")
             return
         }
         if (!supabase.isConfigured) {
@@ -2039,7 +2417,8 @@ class StoreState(
                     sizeMb = sizeMb,
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
-                    cardColor = cardColor
+                    cardColor = cardColor,
+                    whatsNew = changes
                 )
                 if (!ok) {
                     toast("Не удалось сохранить изменения")
@@ -2052,7 +2431,8 @@ class StoreState(
                     sizeMb = sizeMb,
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
-                    cardColor = cardColor
+                    cardColor = cardColor,
+                    whatsNew = changes
                 )
                 // Отклонённую публикацию после правок снова отправляем на проверку.
                 if (app.rejected && !canModerate) {
@@ -2331,6 +2711,10 @@ class StoreState(
             ?.let { return it }
         return authorProfiles.values.firstOrNull { it.username.equals(clean, ignoreCase = true) }
     }
+
+    /** Профиль автора комментария: сначала по id, затем по нику. */
+    fun profileForComment(comment: Comment): Profile? =
+        profileById(comment.userId) ?: profileForName(comment.username)
 
     // -------------------------------------------------------------- репосты
 

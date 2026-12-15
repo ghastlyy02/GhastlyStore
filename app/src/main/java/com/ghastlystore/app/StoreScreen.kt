@@ -290,6 +290,18 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                LikeButton(
+                    liked = app.liked,
+                    count = app.likes,
+                    onClick = { state.toggleLike(app) },
+                    compact = true
+                )
+            }
         }
     }
 }

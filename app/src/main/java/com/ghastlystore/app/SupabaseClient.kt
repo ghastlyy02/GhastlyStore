@@ -103,6 +103,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("apk_url", apkUrl)
             put("discord_url", discordUrl)
             put("likes", 0)
+            put("likes_count", 0)
+            put("whats_new", "")
             put("kind", kind.id)
             put("status", status.id)
             put("screenshots", screenshotsJson)
@@ -119,6 +121,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
 
         val optional = listOf(
+            "whats_new",
+            "likes_count",
             "author_id",
             "is_creator_app",
             "card_color",
@@ -187,9 +191,23 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     }
 
     suspend fun updateLikes(appId: String, likes: Int): Boolean = withContext(Dispatchers.IO) {
-        val payload = JSONObject().put("likes", likes.coerceAtLeast(0)).toString()
-        val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload)
-        code in 200..299
+        val count = likes.coerceAtLeast(0)
+        val payload = JSONObject()
+            .put("likes", count)
+            .put("likes_count", count)
+        val (code, body) = request(
+            "/rest/v1/apps?id=eq.${enc(appId)}",
+            "PATCH",
+            payload.toString()
+        )
+        if (code in 200..299) return@withContext true
+        // Старая схема без likes_count: обновляем только привычную колонку likes.
+        val canRetry = code == 400 || code == 404 ||
+            body.contains("likes_count") || body.contains("PGRST204")
+        if (!canRetry) return@withContext false
+        val fallback = JSONObject().put("likes", count).toString()
+        val (retryCode, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", fallback)
+        retryCode in 200..299
     }
 
     suspend fun updateDownloads(appId: String, downloads: Int): Boolean =
@@ -199,7 +217,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             code in 200..299
         }
 
-    /** Редактирование своей публикации: текст, версия, размер, иконка, APK и цвет. */
+    /** Редактирование своей публикации: текст, версия, размер, иконка, APK, цвет и «Что нового». */
     suspend fun updateApp(
         appId: String,
         name: String,
@@ -208,7 +226,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         sizeMb: Float,
         iconUrl: String,
         apkUrl: String,
-        cardColor: CardColor
+        cardColor: CardColor,
+        whatsNew: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("name", name)
@@ -218,16 +237,26 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("icon_url", iconUrl)
             put("apk_url", apkUrl)
             put("card_color", cardColor.id)
+            put("whats_new", whatsNew.trim())
         }
-        val (code, body) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
-        if (code in 200..299) return@withContext true
-        // Схема без card_color: сохраняем всё остальное.
-        if (body.contains("card_color")) {
-            payload.remove("card_color")
-            val (retryCode, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
-            return@withContext retryCode in 200..299
+        val optional = listOf("whats_new", "card_color", "size_mb", "icon_url", "apk_url")
+        var response = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
+        var removed = 0
+        while (response.first !in 200..299 && removed < optional.size) {
+            val column = optional[removed]
+            removed++
+            if (!payload.has(column)) continue
+            val body = response.second
+            val canRetry = response.first == 400 || response.first == 404 ||
+                body.contains("PGRST204") ||
+                body.contains(column) ||
+                body.contains("column") ||
+                body.contains("schema cache")
+            if (!canRetry) break
+            payload.remove(column)
+            response = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
         }
-        false
+        response.first in 200..299
     }
 
     /** Модерация: pending / approved / rejected. */
@@ -386,12 +415,202 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             code in 200..299
         }
 
+    // ------------------------------------------------------- универсальные лайки
+
+    private fun likeId(userId: String, targetType: String, targetId: String): String =
+        UUID.nameUUIDFromBytes("like|$userId|$targetType|$targetId".toByteArray(Charsets.UTF_8)).toString()
+
+    private fun likeKey(targetType: String, targetId: String): String = "$targetType:$targetId"
+
+    /** Ключи «app:uuid», «post:uuid», «review:uuid», «comment:uuid», которые я лайкнул. */
+    suspend fun fetchLikedKeys(userId: String): Set<String> = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext emptySet()
+        val (code, body) = request(
+            "/rest/v1/likes?user_id=eq.${enc(userId)}&select=target_type,target_id&limit=3000",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptySet()
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = HashSet<String>(array.length())
+        for (index in 0 until array.length()) {
+            val row = array.optJSONObject(index) ?: continue
+            val type = row.optString("target_type")
+            val id = row.optString("target_id")
+            if (type.isNotBlank() && id.isNotBlank()) result.add(likeKey(type, id))
+        }
+        result
+    }
+
+    fun likedKey(targetType: String, targetId: String): String = likeKey(targetType, targetId)
+
+    /** Добавляет/удаляет запись лайка конкретного пользователя. */
+    suspend fun setLikeRecord(
+        userId: String,
+        targetType: String,
+        targetId: String,
+        liked: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (userId.isBlank() || targetId.isBlank()) return@withContext false
+        if (liked) {
+            val payload = JSONObject().apply {
+                put("id", likeId(userId, targetType, targetId))
+                put("user_id", userId)
+                put("target_type", targetType)
+                put("target_id", targetId)
+            }
+            val (code, _) = request(
+                "/rest/v1/likes",
+                "POST",
+                payload.toString(),
+                prefer = "resolution=ignore-duplicates,return=minimal"
+            )
+            code in 200..299 || code == 409
+        } else {
+            val (code, _) = request(
+                "/rest/v1/likes?user_id=eq.${enc(userId)}" +
+                    "&target_type=eq.${enc(targetType)}&target_id=eq.${enc(targetId)}",
+                "DELETE",
+                prefer = "return=minimal"
+            )
+            code in 200..299
+        }
+    }
+
+    /** Счётчик likes_count в таблице-цели; для apps дублируем в старое поле likes. */
+    suspend fun updateLikeCount(targetType: String, targetId: String, count: Int): Boolean =
+        withContext(Dispatchers.IO) {
+            val safe = count.coerceAtLeast(0)
+            val payload = JSONObject().put("likes_count", safe).toString()
+            val path = when (targetType) {
+                "app" -> "/rest/v1/apps?id=eq.${enc(targetId)}"
+                "post" -> "/rest/v1/posts?id=eq.${enc(targetId)}"
+                "review" -> "/rest/v1/reviews?id=eq.${enc(targetId)}"
+                "comment" -> "/rest/v1/comments?id=eq.${enc(targetId)}"
+                else -> return@withContext false
+            }
+            if (targetType == "app") return@withContext updateLikes(targetId, safe)
+            val (code, body) = request(path, "PATCH", payload)
+            if (code in 200..299) return@withContext true
+            val canRetry = code == 400 || code == 404 ||
+                body.contains("PGRST204") || body.contains("likes_count") ||
+                body.contains("column")
+            if (canRetry) {
+                // Нет likes_count — пробуем старое поле likes у постов/отзывов.
+                val legacyColumn = if (targetType == "post" || targetType == "review") "likes" else ""
+                if (legacyColumn.isNotBlank()) {
+                    val legacy = JSONObject().put(legacyColumn, safe).toString()
+                    val (retryCode, _) = request(path, "PATCH", legacy)
+                    return@withContext retryCode in 200..299
+                }
+            }
+            false
+        }
+
+    /** Отметка «Понравилось автору» у отзыва или комментария. */
+    suspend fun updateLikedByAuthor(
+        targetType: String,
+        targetId: String,
+        likedByAuthor: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val path = when (targetType) {
+            "review" -> "/rest/v1/reviews?id=eq.${enc(targetId)}"
+            "comment" -> "/rest/v1/comments?id=eq.${enc(targetId)}"
+            else -> return@withContext false
+        }
+        val payload = JSONObject().put("liked_by_author", likedByAuthor).toString()
+        val (code, _) = request(path, "PATCH", payload)
+        code in 200..299
+    }
+
+    // ------------------------------------------------------------- комментарии
+
+    /** Комментарии к посту или приложению (targetType: post | app). */
+    suspend fun fetchComments(targetType: String, targetId: String): List<Comment> =
+        withContext(Dispatchers.IO) {
+            if (targetId.isBlank()) return@withContext emptyList()
+            val (code, body) = request(
+                "/rest/v1/comments?target_type=eq.${enc(targetType)}" +
+                    "&target_id=eq.${enc(targetId)}" +
+                    "&select=*&order=created_at.asc&limit=400",
+                "GET"
+            )
+            if (code !in 200..299) return@withContext emptyList()
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            val result = ArrayList<Comment>(array.length())
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                result.add(item.toComment())
+            }
+            result
+        }
+
+    suspend fun postComment(
+        targetType: String,
+        targetId: String,
+        userId: String,
+        username: String,
+        body: String,
+        replyToId: String = "",
+        replyToName: String = "",
+        replyToText: String = ""
+    ): Comment = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("target_type", targetType)
+            put("target_id", targetId)
+            put("user_id", userId)
+            put("username", username)
+            put("body", body)
+            put("reply_to_id", replyToId)
+            put("reply_to_name", replyToName)
+            put("reply_to_text", replyToText)
+        }
+        val optional = listOf("reply_to_text", "reply_to_name", "reply_to_id")
+        var response = request("/rest/v1/comments", "POST", payload.toString())
+        var removed = 0
+        while (response.first !in 200..299 && removed < optional.size) {
+            val column = optional[removed]
+            removed++
+            if (!payload.has(column)) continue
+            val canRetry = response.first == 400 || response.first == 404 ||
+                response.second.contains("PGRST204") ||
+                response.second.contains(column) ||
+                response.second.contains("column") ||
+                response.second.contains("schema cache")
+            if (!canRetry) break
+            payload.remove(column)
+            response = request("/rest/v1/comments", "POST", payload.toString())
+        }
+        if (response.first !in 200..299) {
+            if (response.first == 404 || response.second.contains("PGRST205")) {
+                throw IOException("Таблица comments не создана. Выполните SQL из README в Supabase SQL Editor.")
+            }
+            throw IOException("Комментарий ($response.first): ${response.second.take(180)}")
+        }
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
+        if (array.length() == 0) {
+            Comment(
+                id = "local-${System.currentTimeMillis()}",
+                targetType = targetType,
+                targetId = targetId,
+                userId = userId,
+                username = username.ifBlank { "Пользователь" },
+                body = body,
+                replyToId = replyToId,
+                replyToName = replyToName,
+                replyToText = replyToText,
+                createdAt = "",
+                date = todayLabel()
+            )
+        } else {
+            array.getJSONObject(0).toComment()
+        }
+    }
+
     // --------------------------------------------------------------- reviews
 
     suspend fun fetchAllReviews(): List<Review> = withContext(Dispatchers.IO) {
         val (code, body) = request(
-            "/rest/v1/reviews?select=id,app_id,author,rating,comment,created_at" +
-                "&order=created_at.desc&limit=500",
+            "/rest/v1/reviews?select=*&order=created_at.desc&limit=500",
             "GET"
         )
         if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
@@ -400,8 +619,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     suspend fun fetchReviews(appId: String): List<Review> = withContext(Dispatchers.IO) {
         val (code, body) = request(
-            "/rest/v1/reviews?app_id=eq.${enc(appId)}&order=created_at.desc" +
-                "&select=id,app_id,author,rating,comment,created_at",
+            "/rest/v1/reviews?app_id=eq.${enc(appId)}&select=*&order=created_at.desc",
             "GET"
         )
         if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
@@ -510,8 +728,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     suspend fun fetchPosts(limit: Int = 100): List<Post> = withContext(Dispatchers.IO) {
         val (code, body) = request(
-            "/rest/v1/posts?select=id,user_id,username,content,media_url,media_type,created_at" +
-                "&order=created_at.desc&limit=$limit",
+            "/rest/v1/posts?select=*&order=created_at.desc&limit=$limit",
             "GET"
         )
         if (code !in 200..299) return@withContext emptyList()
@@ -520,9 +737,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     suspend fun fetchPostsByUser(userId: String): List<Post> = withContext(Dispatchers.IO) {
         val (code, body) = request(
-            "/rest/v1/posts?user_id=eq.${enc(userId)}" +
-                "&select=id,user_id,username,content,media_url,media_type,created_at" +
-                "&order=created_at.desc&limit=100",
+            "/rest/v1/posts?user_id=eq.${enc(userId)}&select=*&order=created_at.desc&limit=100",
             "GET"
         )
         if (code !in 200..299) return@withContext emptyList()
@@ -1013,12 +1228,9 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             // останется прежним (on conflict обновляются только переданные
             // колонки). Это ключевое условие, чтобы смена формы/подложки
             // не сбрасывала аватарку.
-            val avatar = profile.avatarUrl.trim()
-            // В profiles попадает только настоящий публичный URL. Локальные
-            // file:///content:// пути бесполезны другим людям и запрещены.
-            if (avatar.startsWith("http://") || avatar.startsWith("https://")) {
-                put("avatar_url", avatar)
-            }
+            // В profiles попадает только публичная HTTPS-ссылка с ?t=timestamp:
+            // локальные file:///content:// пути бесполезны другим людям.
+            publicHttpsAvatar(profile.avatarUrl)?.let { put("avatar_url", it) }
             put("avatar_shape", profile.shape.id)
             put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
@@ -1085,14 +1297,20 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
      * новая колонка, RLS). Из-за этого аватарка «не ставилась». Здесь
      * отправляется ровно `avatar_url`, поэтому запрос максимально простой.
      */
+    /** Публичная HTTPS-ссылка Storage с обязательным ?t=timestamp для сброса кэша Coil. */
+    private fun publicHttpsAvatar(raw: String): String? {
+        val clean = raw.trim()
+        if (!clean.startsWith("https://", ignoreCase = true)) return null
+        if (clean.contains("t=")) return clean
+        val separator = if (clean.contains("?")) "&" else "?"
+        return "$clean${separator}t=${System.currentTimeMillis()}"
+    }
+
     suspend fun updateAvatarUrl(userId: String, avatarUrl: String): Boolean =
         withContext(Dispatchers.IO) {
-            val clean = avatarUrl.trim()
             if (userId.isBlank()) return@withContext false
-            // Никаких локальных путей: только публичная ссылка Storage.
-            if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
-                return@withContext false
-            }
+            // Никаких локальных путей: только публичная HTTPS-ссылка Storage.
+            val clean = publicHttpsAvatar(avatarUrl) ?: return@withContext false
             val body = JSONObject().put("avatar_url", clean).toString()
             val (code, _) = request(
                 "/rest/v1/profiles?id=eq.${enc(userId)}",
@@ -1230,7 +1448,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         if (reviewIds.isNotEmpty()) {
             val list = reviewIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
             val (rcode, rbody) = request(
-                "/rest/v1/reviews?id=in.${enc(list)}&select=id,app_id,author,rating,comment,created_at",
+                "/rest/v1/reviews?id=in.${enc(list)}&select=*",
                 "GET"
             )
             if (rcode in 200..299) {
@@ -1246,8 +1464,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         if (postIds.isNotEmpty()) {
             val list = postIds.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
             val (pcode, pbody) = request(
-                "/rest/v1/posts?id=in.${enc(list)}" +
-                    "&select=id,user_id,username,content,media_url,media_type,created_at",
+                "/rest/v1/posts?id=in.${enc(list)}&select=*",
                 "GET"
             )
             if (pcode in 200..299) {
@@ -1639,6 +1856,14 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         else -> emptyList()
     }
 
+    /** likes_count — новый счётчик; likes — старое поле для совместимости. */
+    private fun JSONObject.likeCount(): Int =
+        if (has("likes_count") && optInt("likes_count", 0) > 0) {
+            optInt("likes_count", 0)
+        } else {
+            optInt("likes", optInt("likes_count", 0))
+        }
+
     private fun JSONObject.toReview(appIdFallback: String = ""): Review {
         val rawId = optString("id")
         val createdAt = optString("created_at")
@@ -1651,7 +1876,30 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             author = optString("author").ifBlank { "Аноним" },
             stars = stars,
             text = text,
-            date = prettyDate(createdAt)
+            date = prettyDate(createdAt),
+            initialLikes = likeCount(),
+            initialLikedByAuthor = optBoolean("liked_by_author", false),
+            createdAt = createdAt
+        )
+    }
+
+    private fun JSONObject.toComment(): Comment {
+        val createdAt = optString("created_at")
+        val body = optString("body").ifBlank { optString("text") }
+        return Comment(
+            id = optString("id").ifBlank { "local-${createdAt.hashCode()}-${body.hashCode()}" },
+            targetType = optString("target_type"),
+            targetId = optString("target_id"),
+            userId = optString("user_id"),
+            username = optString("username").ifBlank { "Пользователь" },
+            body = body,
+            replyToId = optString("reply_to_id"),
+            replyToName = optString("reply_to_name"),
+            replyToText = optString("reply_to_text"),
+            createdAt = createdAt,
+            date = prettyDateTime(createdAt),
+            initialLikes = likeCount(),
+            initialLikedByAuthor = optBoolean("liked_by_author", false)
         )
     }
 
@@ -1664,7 +1912,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         iconUrl = optString("icon_url"),
         apkUrl = optString("apk_url"),
         discordUrl = optString("discord_url"),
-        initialLikes = optInt("likes", 0),
+        initialLikes = if (has("likes_count") && optInt("likes_count", 0) > 0) {
+            optInt("likes_count", 0)
+        } else {
+            optInt("likes", optInt("likes_count", 0))
+        },
         status = AppStatus.from(optString("status")),
         screenshots = parseStringList(opt("screenshots")),
         tags = parseStringList(opt("tags")),
@@ -1680,7 +1932,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             optString("id") == OFFICIAL_APP_ID ||
             isOwnerName(optString("developer_name")),
         cardColor = CardColor.from(optString("card_color")),
-        moderationStatus = ModerationStatus.from(optString("moderation_status"))
+        moderationStatus = ModerationStatus.from(optString("moderation_status")),
+        whatsNew = optString("whats_new").ifBlank { optString("whatsNew") }
     )
 
     private fun JSONObject.toNotification(): AppNotification =
@@ -1720,7 +1973,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             mediaUrl = optString("media_url"),
             mediaType = optString("media_type"),
             date = prettyDateTime(createdAt),
-            createdAt = createdAt
+            createdAt = createdAt,
+            initialLikes = likeCount()
         )
     }
 

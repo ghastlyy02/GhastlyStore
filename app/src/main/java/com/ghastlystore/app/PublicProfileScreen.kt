@@ -79,6 +79,35 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
             posts = state.supabase.fetchPostsByUser(profile.id)
             reposts = state.supabase.fetchReposts(profile.id)
             appsByAuthor = state.supabase.fetchAppsByDeveloper(profile.id)
+            val keys = state.likedKeys
+            posts = posts.map { post ->
+                if (keys.contains(state.supabase.likedKey("post", post.id))) {
+                    post.liked = true
+                }
+                post
+            }
+            reposts.forEach { item ->
+                item.post?.let { post ->
+                    if (keys.contains(state.supabase.likedKey("post", post.id))) {
+                        post.liked = true
+                    }
+                }
+                item.review?.let { review ->
+                    if (keys.contains(state.supabase.likedKey("review", review.id))) {
+                        review.liked = true
+                    }
+                }
+            }
+            appsByAuthor.forEach { app ->
+                if (keys.contains(state.supabase.likedKey("app", app.id))) {
+                    app.liked = true
+                }
+                app.reviews.forEach { review ->
+                    if (keys.contains(state.supabase.likedKey("review", review.id))) {
+                        review.liked = true
+                    }
+                }
+            }
         } catch (e: Exception) {
             // Экран остаётся с пустыми вкладками.
         } finally {

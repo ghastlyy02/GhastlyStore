@@ -219,8 +219,16 @@ data class Review(
     val author: String,
     val stars: Int,
     val text: String,
-    val date: String
-)
+    val date: String,
+    val initialLikes: Int = 0,
+    val initialLiked: Boolean = false,
+    val initialLikedByAuthor: Boolean = false,
+    val createdAt: String = ""
+) {
+    var likes by mutableStateOf(initialLikes)
+    var liked by mutableStateOf(initialLiked)
+    var likedByAuthor by mutableStateOf(initialLikedByAuthor)
+}
 
 /** Запись официальной ленты (таблица news). */
 data class NewsItem(
@@ -248,12 +256,42 @@ data class Post(
     val mediaUrl: String,
     val mediaType: String,
     val date: String,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val initialLikes: Int = 0,
+    val initialLiked: Boolean = false
 ) {
+    var likes by mutableStateOf(initialLikes)
+    var liked by mutableStateOf(initialLiked)
     val hasMedia: Boolean get() = mediaUrl.isNotBlank()
     val isVideo: Boolean
         get() = mediaType.equals("video", ignoreCase = true) ||
             mediaUrl.matches(Regex(".*\\.(mp4|webm|mov|mkv|m4v)(\\?.*)?", RegexOption.IGNORE_CASE))
+}
+
+/**
+ * Комментарий к посту или приложению.
+ * targetType: "post" | "app". Ответ хранит ссылку на родительский комментарий
+ * и краткую цитату, чтобы показывать её над текстом ответа.
+ */
+data class Comment(
+    val id: String,
+    val targetType: String,
+    val targetId: String,
+    val userId: String,
+    val username: String,
+    val body: String,
+    val replyToId: String = "",
+    val replyToName: String = "",
+    val replyToText: String = "",
+    val createdAt: String = "",
+    val date: String = "",
+    val initialLikes: Int = 0,
+    val initialLiked: Boolean = false,
+    val initialLikedByAuthor: Boolean = false
+) {
+    var likes by mutableStateOf(initialLikes)
+    var liked by mutableStateOf(initialLiked)
+    var likedByAuthor by mutableStateOf(initialLikedByAuthor)
 }
 
 /** Светлая / тёмная тема или как в системе. */
@@ -372,6 +410,9 @@ object NotificationKinds {
     const val DEV_APPROVED = "dev_approved"
     const val DEV_REJECTED = "dev_rejected"
 
+    /** Ответ на комментарий пользователя. */
+    const val COMMENT_REPLY = "comment_reply"
+
     fun isApplication(kind: String): Boolean =
         kind == DEV_APPLY || kind == DEV_APPLY_APPROVED || kind == DEV_APPLY_REJECTED
 }
@@ -444,7 +485,8 @@ class StoreApp(
     val authorId: String = "",
     val isCreatorApp: Boolean = false,
     val cardColor: CardColor = CardColor.STANDARD,
-    val moderationStatus: ModerationStatus = ModerationStatus.APPROVED
+    val moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
+    val whatsNew: String = ""
 ) {
     var likes by mutableStateOf(initialLikes)
     var liked by mutableStateOf(false)
@@ -483,7 +525,8 @@ class StoreApp(
         iconUrl: String = this.iconUrl,
         apkUrl: String = this.apkUrl,
         cardColor: CardColor = this.cardColor,
-        moderationStatus: ModerationStatus = this.moderationStatus
+        moderationStatus: ModerationStatus = this.moderationStatus,
+        whatsNew: String = this.whatsNew
     ): StoreApp {
         val updated = StoreApp(
             id = id,
@@ -509,7 +552,8 @@ class StoreApp(
             authorId = authorId,
             isCreatorApp = isCreatorApp,
             cardColor = cardColor,
-            moderationStatus = moderationStatus
+            moderationStatus = moderationStatus,
+            whatsNew = whatsNew
         )
         updated.liked = liked
         return updated

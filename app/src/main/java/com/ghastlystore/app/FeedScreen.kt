@@ -171,6 +171,7 @@ fun PostCard(
     var confirmDelete by remember(post.id) { mutableStateOf(false) }
     var warnOpen by remember(post.id) { mutableStateOf(false) }
     var warnText by remember(post.id) { mutableStateOf("") }
+    var commentsOpen by remember(post.id) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -304,6 +305,44 @@ fun PostCard(
 
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            LikeButton(
+                liked = post.liked,
+                count = post.likes,
+                onClick = { state.toggleLike(post) }
+            )
+            Spacer(Modifier.width(2.dp))
+            val commentsCount = state.commentsByTarget["post:${post.id}"]?.size ?: 0
+            TextButton(
+                onClick = { commentsOpen = !commentsOpen },
+                shape = PillShape
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Forum,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = if (commentsOpen) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (commentsOpen) {
+                        "Скрыть"
+                    } else if (commentsCount > 0) {
+                        "Комментарии $commentsCount"
+                    } else {
+                        "Комментарии"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (commentsOpen) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
             val reposted = state.isReposted(RepostKind.POST, post.id)
             TextButton(
                 onClick = {
@@ -338,6 +377,19 @@ fun PostCard(
                     }
                 )
             }
+        }
+        if (commentsOpen) {
+            Spacer(Modifier.height(4.dp))
+            CommentSection(
+                state = state,
+                targetType = "post",
+                targetId = post.id,
+                ownerId = post.userId,
+                targetTitle = "@${post.username}",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+            )
         }
     }
 
@@ -574,6 +626,19 @@ fun RepostTile(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LikeButton(
+                        liked = review.liked,
+                        count = review.likes,
+                        onClick = { state.toggleLikeReview(review) },
+                        compact = true
+                    )
+                    if (review.likedByAuthor) {
+                        Spacer(Modifier.width(6.dp))
+                        AuthorLikedBadge()
+                    }
+                }
             }
             post != null -> {
                 if (post.content.isNotBlank()) {
@@ -589,6 +654,13 @@ fun RepostTile(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
+                LikeButton(
+                    liked = post.liked,
+                    count = post.likes,
+                    onClick = { state.toggleLike(post) },
+                    compact = true
+                )
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "— ${post.username}",
                     style = MaterialTheme.typography.labelSmall,
@@ -674,9 +746,19 @@ fun ReviewTile(
         }
         Spacer(Modifier.height(8.dp))
         Text(text = review.text, style = MaterialTheme.typography.bodySmall)
-        if (onRepost != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
+        if (review.likedByAuthor) {
+            Spacer(Modifier.height(6.dp))
+            AuthorLikedBadge()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LikeButton(
+                liked = review.liked,
+                count = review.likes,
+                onClick = { state.toggleLikeReview(review) },
+                compact = true
+            )
+            Spacer(Modifier.weight(1f))
+            if (onRepost != null) {
                 TextButton(onClick = onRepost, shape = PillShape) {
                     Icon(
                         imageVector = Icons.Rounded.Repeat,

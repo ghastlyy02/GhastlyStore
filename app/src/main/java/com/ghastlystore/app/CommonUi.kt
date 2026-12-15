@@ -24,10 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Reply
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.StarHalf
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,10 +40,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -50,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -344,6 +353,382 @@ fun EmptyHint(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
+        }
+    }
+}
+
+/** Универсальная кнопка лайка: сердечко + счётчик likes_count. */
+@Composable
+fun LikeButton(
+    liked: Boolean,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val tint = if (liked) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val container = if (liked) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+    } else {
+        Color.Transparent
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(container)
+            .springClick(onClick)
+            .padding(
+                horizontal = if (compact) 6.dp else 9.dp,
+                vertical = if (compact) 4.dp else 6.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = if (liked) "Убрать лайк" else "Поставить лайк",
+            tint = tint,
+            modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = count.coerceAtLeast(0).toString(),
+            style = if (compact) {
+                MaterialTheme.typography.labelSmall
+            } else {
+                MaterialTheme.typography.labelMedium
+            },
+            fontWeight = FontWeight.Bold,
+            color = tint
+        )
+    }
+}
+
+/** Мятная Material You капсула «Понравилось автору». */
+@Composable
+fun AuthorLikedBadge(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFFDFF7E8))
+            .border(1.dp, Color(0xFF8FDDB0), shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Favorite,
+            contentDescription = null,
+            tint = Color(0xFF1E9E55),
+            modifier = Modifier.size(12.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "Понравилось автору",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0E6B3A)
+        )
+    }
+}
+
+/** Заголовок в стиле Google Play: зелёный кружочек и «• Что нового». */
+@Composable
+fun WhatsNewHeader(modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1E9E55))
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "• Что нового",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/** Красивый блок «• Что нового» с текстом изменений версии. */
+@Composable
+fun WhatsNewBlock(text: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, Color(0xFF1E9E55).copy(alpha = 0.28f), shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        WhatsNewHeader()
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * Комментарии к посту или приложению с лайками, ответами и плашкой
+ * «Ответ для @ник» над полем ввода. Ответы показывают цитату родителя.
+ */
+@Composable
+fun CommentSection(
+    state: StoreState,
+    targetType: String,
+    targetId: String,
+    ownerId: String,
+    targetTitle: String = "",
+    modifier: Modifier = Modifier
+) {
+    val key = "$targetType:$targetId"
+    val comments = state.commentsByTarget[key].orEmpty()
+    val loading = state.commentsLoadingKey == key
+    var replyTarget by remember(targetType, targetId) { mutableStateOf<Comment?>(null) }
+    var text by remember(targetType, targetId) { mutableStateOf("") }
+
+    LaunchedEffect(targetType, targetId) {
+        state.loadComments(targetType, targetId)
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Комментарии",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+            if (comments.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = comments.size.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        if (loading && comments.isEmpty()) {
+            LoadingRow("Загружаем комментарии…")
+        } else if (comments.isEmpty()) {
+            Text(
+                text = "Комментариев пока нет — напишите первым.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            comments.forEach { comment ->
+                CommentRow(
+                    state = state,
+                    comment = comment,
+                    ownerId = ownerId,
+                    onReply = { replyTarget = comment }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        val reply = replyTarget
+        if (reply != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ответ для @${reply.username}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { replyTarget = null }) {
+                        Text("Отмена")
+                    }
+                }
+            }
+        }
+
+        FormField(
+            value = text,
+            onValueChange = { text = it },
+            label = if (reply != null) "Ответ для @${reply.username}" else "Комментарий",
+            singleLine = false,
+            minLines = 2
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Button(
+                onClick = {
+                    val to = replyTarget
+                    state.sendComment(
+                        targetType = targetType,
+                        targetId = targetId,
+                        body = text,
+                        replyTo = to,
+                        targetTitle = targetTitle
+                    )
+                    text = ""
+                    replyTarget = null
+                },
+                enabled = text.isNotBlank() && !state.commentSending,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = if (state.commentSending) "Отправляем…" else "Отправить",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentRow(
+    state: StoreState,
+    comment: Comment,
+    ownerId: String,
+    onReply: () -> Unit
+) {
+    val author = state.profileForComment(comment)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            UserAvatar(
+                avatarUrl = author?.avatarUrl ?: "",
+                name = comment.username,
+                size = 32.dp,
+                shape = author?.shape ?: AvatarShapeKind.COOKIE,
+                spin = author?.rotateAvatarShape == true,
+                onClick = { state.openUserProfile(comment.username, comment.userId) }
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = comment.username.ifBlank { "Пользователь" },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .springClick {
+                                state.openUserProfile(comment.username, comment.userId)
+                            }
+                    )
+                    if (isOwnerName(comment.username)) {
+                        Spacer(Modifier.width(5.dp))
+                        VerifiedBadge(
+                            size = 14.dp,
+                            onClick = { state.showOwnerBadge = true }
+                        )
+                    }
+                    val badges = author?.visibleBadges ?: emptyList()
+                    if (badges.isNotEmpty()) {
+                        Spacer(Modifier.width(5.dp))
+                        BadgesRow(
+                            badges = badges,
+                            size = 14.dp,
+                            onBadgeClick = { state.openBadge(it) }
+                        )
+                    }
+                }
+                Text(
+                    text = comment.date,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (comment.replyToName.isNotBlank() || comment.replyToText.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SmallShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ) {
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            if (comment.replyToName.isNotBlank()) {
+                                Text(
+                                    text = "Ответ для @${comment.replyToName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (comment.replyToText.isNotBlank()) {
+                                Text(
+                                    text = "«${comment.replyToText}»",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(text = comment.body, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LikeButton(
+                        liked = comment.liked,
+                        count = comment.likes,
+                        onClick = { state.toggleLikeComment(comment, ownerId) },
+                        compact = true
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(
+                        onClick = onReply,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Reply,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ответить", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (comment.likedByAuthor) {
+                    Spacer(Modifier.height(4.dp))
+                    AuthorLikedBadge()
+                }
+            }
         }
     }
 }
