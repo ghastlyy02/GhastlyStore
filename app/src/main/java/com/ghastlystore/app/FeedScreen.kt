@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
@@ -454,7 +453,7 @@ fun PostCard(
     }
 }
 
-/** Медиа поста: фото показывается сразу, видео открывается по нажатию. */
+/** Медиа поста: фото показывается сразу, видео играет прямо в карточке. */
 @Composable
 fun PostMedia(
     url: String,
@@ -463,37 +462,13 @@ fun PostMedia(
     onClick: () -> Unit
 ) {
     if (isVideo) {
-        Box(
+        InlineVideoPlayer(
+            url = url,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
                 .clip(SmallShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
-                        )
-                    )
-                )
-                .springClick(onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = "Смотреть видео",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp)
-                )
-            }
-        }
+        )
     } else {
         AsyncImage(
             model = url,

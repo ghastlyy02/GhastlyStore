@@ -53,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -305,44 +304,12 @@ private fun NewsCard(state: StoreState, item: NewsItem) {
         Column(Modifier.fillMaxWidth()) {
             if (item.hasMedia) {
                 if (item.isVideo) {
-                    Box(
+                    InlineVideoPlayer(
+                        url = item.mediaUrl,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                                    )
-                                )
-                            )
-                            .springClick { openUrl(state.context, item.mediaUrl) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Смотреть видео",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Text(
-                            text = "Видео · нажмите, чтобы открыть",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(14.dp)
-                        )
-                    }
+                            .height(200.dp)
+                    )
                 } else {
                     AsyncImage(
                         model = item.mediaUrl,
@@ -428,7 +395,7 @@ private fun NewsCard(state: StoreState, item: NewsItem) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (item.hasMedia) {
+                if (item.hasMedia && !item.isVideo) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier
@@ -446,7 +413,7 @@ private fun NewsCard(state: StoreState, item: NewsItem) {
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (item.isVideo) "Смотреть видео" else "Открыть фото",
+                            text = "Открыть фото",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )

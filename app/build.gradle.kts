@@ -105,6 +105,10 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil:2.7.0")
 
+    // Встроенный видеоплеер для постов и новостей.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+
     // Корутины для сетевых запросов на Dispatchers.IO (без тяжёлых SDK).
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 

@@ -183,13 +183,6 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(8.dp))
-                        LikeButton(
-                            liked = app.liked,
-                            count = app.likes,
-                            onClick = { state.toggleLike(app) },
-                            compact = true
-                        )
                     }
                 }
               }
@@ -615,20 +608,6 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         }
                     }
                 }
-            }
-
-            // ---------- Комментарии ----------
-            item {
-                CommentSection(
-                    state = state,
-                    targetType = "app",
-                    targetId = app.id,
-                    ownerId = state.appOwnerId(app),
-                    targetTitle = app.name,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                )
             }
         }
 
