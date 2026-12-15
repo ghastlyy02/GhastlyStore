@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -231,6 +232,39 @@ private fun DrawScope.drawGhost(
     )
 }
 
+/** Декодирует локальное фото (file:// или content://) с разумным downscale. */
+private fun decodeLocalAvatar(context: Context, raw: String): ImageBitmap? {
+    return runCatching {
+        val uri = Uri.parse(raw)
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    when (uri.scheme?.lowercase()) {
+        "file" -> {
+            val path = uri.path ?: return null
+            BitmapFactory.decodeFile(path, bounds)
+        }
+        "content" -> resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        else -> return null
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = when (uri.scheme?.lowercase()) {
+        "file" -> uri.path?.let { BitmapFactory.decodeFile(it, options) }
+        "content" -> resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        }
+        else -> null
+    }
+        bitmap?.asImageBitmap()
+    }.getOrNull()
+}
+
 /**
  * Аватарка-фигура: фото внутри обрезается по выбранной форме,
  * вращается только сама маска, сама картинка остаётся ровной.
@@ -298,24 +332,24 @@ fun CookieAvatar(
 
     // Картинку грузим всегда одной и той же веткой композиции: условный
     // вызов rememberAsyncImagePainter ломал состояние при смене аватарки.
-    // Локальный файл (file://) декодируем сами: так аватарка появляется сразу
-    // и не зависит ни от сети, ни от кэша Coil.
+    // Локальный URI (file:// или content://) декодируем сами: так аватарка
+    // появляется сразу и не зависит ни от сети, ни от кэша Coil.
+    val isLocalImage = imageUrl.startsWith("file:") || imageUrl.startsWith("content:")
     val localBitmap by produceState<ImageBitmap?>(
         initialValue = null,
         key1 = imageUrl
     ) {
-        value = when {
-            imageUrl.startsWith("file:") -> withContext(Dispatchers.IO) {
-                runCatching {
-                    val path = Uri.parse(imageUrl).path
-                    if (path.isNullOrBlank()) null
-                    else BitmapFactory.decodeFile(path)?.asImageBitmap()
-                }.getOrNull()
-            }
-            else -> null
+        value = if (isLocalImage) {
+            withContext(Dispatchers.IO) { decodeLocalAvatar(context, imageUrl) }
+        } else {
+            null
         }
     }
-    val remoteUrl = imageUrl.takeIf { !it.startsWith("file:") }
+    // Удалённо грузим только валидные http:// и https:// ссылки.
+    val remoteUrl = imageUrl.trim().takeIf {
+        it.startsWith("http://", ignoreCase = true) ||
+            it.startsWith("https://", ignoreCase = true)
+    }
     val painter = rememberAsyncImagePainter(model = remoteUrl?.ifBlank { null })
     val painterState = painter.state
     val hasPhoto = localBitmap != null ||

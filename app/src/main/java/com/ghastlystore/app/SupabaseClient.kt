@@ -1812,10 +1812,15 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 ?.bufferedReader(Charsets.UTF_8)
                 ?.use { it.readText() }
                 ?: ""
-            if (code == 404) {
-                throw IOException("Bucket $safeBucket не создан: Supabase → Storage → New bucket → $safeBucket → Public")
+            if (code !in 200..299) {
+                val details = text.take(160).ifBlank { "пустой ответ сервера" }
+                val hint = if (code == 404) {
+                    " (проверьте бакет $safeBucket в Supabase Storage и его политики)"
+                } else {
+                    ""
+                }
+                throw IOException("Storage POST $code: $details$hint")
             }
-            if (code !in 200..299) throw IOException("Storage POST $code: ${text.take(160)}")
 
             onProgress(100)
             return downloadUrl

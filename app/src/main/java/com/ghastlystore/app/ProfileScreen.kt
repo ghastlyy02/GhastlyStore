@@ -645,33 +645,80 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
-        OutlinedButton(
-            onClick = onPickAvatar,
-            enabled = !state.avatarUploading,
-            modifier = Modifier.fillMaxWidth(),
+        // Кликабельная карточка выбора фото: превью текущей аватарки,
+        // иконка камеры и подпись. Фото сразу показывается локально.
+        Surface(
             shape = SmallShape,
-            contentPadding = PaddingValues(vertical = 12.dp)
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .springClick {
+                    if (!state.avatarUploading) onPickAvatar()
+                }
         ) {
-            if (state.avatarUploading) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("Загружаем ${state.avatarProgress}%")
-            } else {
-                Icon(
-                    Icons.Rounded.CameraAlt,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    UserAvatar(
+                        avatarUrl = profile.avatarUrl,
+                        name = profile.displayName,
+                        size = 120.dp,
+                        shape = profile.shape,
+                        spin = profile.rotateAvatarShape,
+                        ghostFrame = state.ghostFrameEnabled
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.CameraAlt,
+                                contentDescription = "Выбрать фото аватарки",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                if (state.avatarUploading) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            progress = { state.avatarProgress / 100f },
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Сжимаем и загружаем ${state.avatarProgress}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Выбрать фото аватарки",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.width(8.dp))
-                Text("Загрузить фото аватарки")
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Нажмите, чтобы выбрать фото из галереи · JPEG 512 px (85%) → avatars",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Фото сжимается в JPEG 512 px (качество 85%) и загружается в Supabase Storage → avatars.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
         if (state.ghostFrameEnabled) {
             Spacer(Modifier.height(12.dp))
