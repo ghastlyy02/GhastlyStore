@@ -70,8 +70,8 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.965f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.78f,
+            stiffness = 420f
         ),
         label = "springPress"
     )
@@ -90,8 +90,8 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.965f else 1f,
         animationSpec = spring(
-            dampingRatio = 0.75f,
-            stiffness = 400f
+            dampingRatio = 0.78f,
+            stiffness = 420f
         ),
         label = "pressableMaterialScale"
     )
@@ -314,45 +314,53 @@ fun EmptyHint(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
-        MaterialYouMotif(
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp)
-                .align(Alignment.TopCenter)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 56.dp, start = 24.dp, end = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .height(196.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
         ) {
-            Box(
+            // Лёгкий геометрический узор Google вместо резких рамок.
+            GooglePattern(modifier = Modifier.matchParentSize(), alpha = 0.06f)
+            Column(
                 modifier = Modifier
-                    .size(76.dp)
-                    .background(softGradient(), RoundedCornerShape(28.dp)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(34.dp)
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .background(softGradient(), RoundedCornerShape(26.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
         }
     }
 }

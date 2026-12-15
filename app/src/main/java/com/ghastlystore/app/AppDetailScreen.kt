@@ -1,8 +1,15 @@
 package com.ghastlystore.app
 
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +56,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,18 +67,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Карточка приложения 1-в-1 как в Google Play. */
 @Composable
@@ -81,8 +104,29 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var rejectDialog by remember(app.id) { mutableStateOf(false) }
     var rejectReason by remember(app.id) { mutableStateOf("") }
 
-    val isDownloading = state.downloadingId == app.id
+    val stage = if (state.installingId == app.id) state.installStage else InstallStage.IDLE
+    val isDownloading = stage == InstallStage.DOWNLOADING
+    val isInstalling = stage == InstallStage.INSTALLING
     val ownApp = state.isAppOwner(app)
+    val installed = state.isInstalled(app)
+    val updateAvailable = installed && state.hasUpdate(app)
+
+    LaunchedEffect(app.id) {
+        state.refreshInstalledState(app)
+    }
+
+    // Возврат из системного установщика или удаления: перечитываем пакет,
+    // чтобы кнопки «Удалить» / «Открыть» обновились сразу.
+    val hostActivity = LocalContext.current as? ComponentActivity
+    DisposableEffect(app.id, hostActivity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                state.refreshInstalledState(app)
+            }
+        }
+        hostActivity?.lifecycle?.addObserver(observer)
+        onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
+    }
 
     Box(
         modifier = Modifier
@@ -125,64 +169,126 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
             // ---------- Шапка ----------
             item {
               ShatterPiece(seed = 11) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
-                    StoreAppIcon(app = app, size = 84.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = app.name,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (app.fromCreator) {
-                                Spacer(Modifier.width(6.dp))
+                    GooglePattern(modifier = Modifier.matchParentSize())
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DownloadIconStage(
+                            app = app,
+                            stage = stage,
+                            progress = state.downloadFraction
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = app.name,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (app.fromCreator) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Verified,
+                                        contentDescription = "Официально",
+                                        tint = Color(0xFF1E9E55),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = app.displayDeveloper,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .springClick {
+                                            if (app.displayDeveloper.isNotBlank()) {
+                                                state.authorTarget = app.displayDeveloper
+                                            }
+                                        }
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = Icons.Rounded.Verified,
-                                    contentDescription = "Официально",
-                                    tint = Color(0xFF1E9E55),
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.height(6.dp))
                             Text(
-                                text = app.displayDeveloper,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .springClick {
-                                        if (app.displayDeveloper.isNotBlank()) {
-                                            state.authorTarget = app.displayDeveloper
-                                        }
+                                text = if (app.official) "Скоро выйдет" else app.kind.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (isDownloading || isInstalling) {
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = if (isDownloading) {
+                                            "Загрузка • ${(state.downloadFraction * 100).roundToInt()}%"
+                                        } else {
+                                            "Установка..."
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(
+                                            horizontal = 12.dp,
+                                            vertical = 5.dp
+                                        )
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HeaderChip(
+                                        text = "v${app.version}",
+                                        container = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (updateAvailable) {
+                                        HeaderChip(
+                                            text = "Обновление",
+                                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    } else if (installed) {
+                                        HeaderChip(
+                                            text = "Установлено",
+                                            container = MaterialTheme.colorScheme.primary.copy(
+                                                alpha = 0.12f
+                                            ),
+                                            contentColor = MaterialTheme.colorScheme.primary
+                                        )
                                     }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (app.official) "Скоро выйдет" else app.kind.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
               }
@@ -285,68 +391,76 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Статистика ----------
             item {
-                Row(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
-                    StatColumn(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatColumn(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = app.ratingLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = StarAmber,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                             Text(
-                                text = app.ratingLabel,
+                                text = if (app.reviews.isEmpty()) "нет оценок" else "${app.reviews.size} отзывов",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        StatDivider()
+                        StatColumn(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = app.ageRating.removeSuffix("+"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "возраст",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        StatDivider()
+                        StatColumn(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.displaySize,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(Modifier.width(3.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = StarAmber,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                        Text(
-                            text = if (app.reviews.isEmpty()) "нет оценок" else "${app.reviews.size} отзывов",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    StatDivider()
-                    StatColumn(modifier = Modifier.weight(1f)) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
                             Text(
-                                text = app.ageRating.removeSuffix("+"),
+                                text = app.displayDownloads,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = "возраст",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    StatDivider()
-                    StatColumn(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = app.displaySize,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = app.displayDownloads,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -368,59 +482,122 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
             item {
               ShatterPiece(seed = 12) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    if (app.inDevelopment) {
-                        Button(
-                            onClick = { state.toast("Приложение ещё в разработке") },
-                            enabled = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        ) {
-                            Text(
-                                text = "В разработке (скачивание пока недоступно)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2
-                            )
+                    when {
+                        app.inDevelopment -> {
+                            Button(
+                                onClick = { state.toast("Приложение ещё в разработке") },
+                                enabled = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Text(
+                                    text = "В разработке (скачивание пока недоступно)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
+                                )
+                            }
                         }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (isDownloading) {
-                                    state.toast("Загрузка ${state.downloadProgress}%")
-                                } else {
-                                    state.requestDownload(app)
+                        isDownloading -> {
+                            OutlinedButton(
+                                onClick = { state.cancelDownload(app) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = "Отмена",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        isInstalling -> {
+                            OutlinedButton(
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = "Установка...",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        installed -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { state.uninstallApp(app) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(54.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "Удалить",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (isDownloading) {
-                                    "Загрузка ${state.downloadProgress}%"
-                                } else {
-                                    "Установить"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                                Button(
+                                    onClick = {
+                                        if (updateAvailable) {
+                                            state.requestDownload(app)
+                                        } else {
+                                            state.openInstalledApp(app)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(54.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = if (updateAvailable) "Обновить" else "Открыть",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Button(
+                                onClick = { state.requestDownload(app) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Установить",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -440,7 +617,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 modifier = Modifier
                                     .width(210.dp)
                                     .aspectRatio(9f / 16f)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .springClick { previewUrl = url }
                             ) {
@@ -507,11 +684,21 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(app.tags) { tag ->
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(tag) },
-                                    shape = RoundedCornerShape(50)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(
+                                            horizontal = 14.dp,
+                                            vertical = 8.dp
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -682,8 +869,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 private fun StatColumn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
-) {
-    Column(
+) {    Column(
         modifier = modifier.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -737,21 +923,28 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
     var warnOpen by remember { mutableStateOf(false) }
     var warnText by remember { mutableStateOf("") }
 
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
+            .padding(vertical = 5.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        UserAvatar(
-            avatarUrl = author?.avatarUrl ?: "",
-            name = review.author,
-            size = 36.dp,
-            shape = author?.shape ?: AvatarShapeKind.COOKIE,
-            spin = author?.rotateAvatarShape == true,
-            onClick = { state.openUserProfile(review.author) }
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            UserAvatar(
+                avatarUrl = author?.avatarUrl ?: "",
+                name = review.author,
+                size = 36.dp,
+                shape = author?.shape ?: AvatarShapeKind.COOKIE,
+                spin = author?.rotateAvatarShape == true,
+                onClick = { state.openUserProfile(review.author) }
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = review.author,
@@ -857,6 +1050,7 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                 AuthorLikedBadge()
             }
         }
+        }
     }
 
     if (warnOpen) {
@@ -897,5 +1091,194 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                 }
             }
         )
+    }
+}
+
+// -------------------------------------------------- анимация скачивания
+
+/** Маленький тональный чип в шапке: версия, «Установлено», «Обновление». */
+@Composable
+private fun HeaderChip(text: String, container: Color, contentColor: Color) {
+    Surface(shape = PillShape, color = container, contentColor = contentColor) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Иконка приложения с анимацией как в Google Play: в покое ровно 72.dp,
+ * при загрузке уменьшается и обрастает волнистой дугой прогресса,
+ * при установке волна плавно гаснет и превращается во вращающееся кольцо,
+ * после установки кольцо исчезает, а иконка пружинно возвращается к 72.dp.
+ */
+@Composable
+private fun DownloadIconStage(
+    app: StoreApp,
+    stage: InstallStage,
+    progress: Float
+) {
+    val c = MaterialTheme.colorScheme
+    val isDownloading = stage == InstallStage.DOWNLOADING
+    val isInstalling = stage == InstallStage.INSTALLING
+
+    val scale by animateFloatAsState(
+        targetValue = if (stage == InstallStage.IDLE) 1f else 0.68f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 350f),
+        label = "appIconDownloadScale"
+    )
+    // Волна плавно гаснет, когда загрузка сменяется установкой.
+    val waveAmount by animateFloatAsState(
+        targetValue = if (isDownloading) 1f else 0f,
+        animationSpec = tween(durationMillis = 520),
+        label = "downloadWaveAmount"
+    )
+    val ringAlpha by animateFloatAsState(
+        targetValue = if (isInstalling) 1f else 0f,
+        animationSpec = tween(durationMillis = 420),
+        label = "installRingAlpha"
+    )
+    val ringVisibility by animateFloatAsState(
+        targetValue = if (stage == InstallStage.IDLE) 0f else 1f,
+        animationSpec = tween(durationMillis = 240),
+        label = "installRingVisibility"
+    )
+
+    val transition = rememberInfiniteTransition(label = "installRingSpin")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
+        label = "installRingRotation"
+    )
+
+    Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+        if (ringVisibility > 0.01f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 3.5.dp.toPx()
+                val maxAmplitude = 4.dp.toPx()
+                val inset = stroke / 2f + maxAmplitude
+                val arcSize = Size(
+                    width = size.width - inset * 2f,
+                    height = size.height - inset * 2f
+                )
+                val topLeft = Offset(inset, inset)
+                drawArc(
+                    color = c.surfaceVariant.copy(alpha = ringVisibility),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+                if (waveAmount > 0.01f) {
+                    drawWavyArc(
+                        // При установке волна дорисовывается до полного круга
+                        // и растворяется, уступая место ровному кольцу.
+                        progress = if (isDownloading) progress else 1f,
+                        color = c.primary.copy(alpha = ringVisibility * waveAmount),
+                        topLeft = topLeft,
+                        arcSize = arcSize,
+                        stroke = stroke,
+                        amplitude = maxAmplitude * waveAmount
+                    )
+                }
+                if (ringAlpha > 0.01f) {
+                    drawArc(
+                        color = c.primary.copy(alpha = ringAlpha),
+                        startAngle = rotation - 90f,
+                        sweepAngle = 96f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(20.dp))
+        ) {
+            StoreAppIcon(app = app, size = 72.dp)
+        }
+    }
+}
+
+/** Синусоидальная дуга прогресса Material 3 Expressive. */
+private fun DrawScope.drawWavyArc(
+    progress: Float,
+    color: Color,
+    topLeft: Offset,
+    arcSize: Size,
+    stroke: Float,
+    amplitude: Float
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0f) return
+    val sweep = 360f * clamped
+    val radius = arcSize.minDimension / 2f
+    val center = Offset(topLeft.x + arcSize.width / 2f, topLeft.y + arcSize.height / 2f)
+    val steps = 220
+    val path = Path()
+    for (index in 0..steps) {
+        val t = index / steps.toFloat()
+        val radians = Math.toRadians((-90f + sweep * t).toDouble())
+        val taper = sin(t * PI).toFloat()
+        val wave = sin(t * PI * 14f) * amplitude * taper
+        val r = radius + wave
+        val x = center.x + (r * cos(radians)).toFloat()
+        val y = center.y + (r * sin(radians)).toFloat()
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path = path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+}
+
+/** Лёгкий геометрический узор Google для шапок и пустых экранов. */
+@Composable
+fun GooglePattern(
+    modifier: Modifier = Modifier,
+    alpha: Float = 0.06f
+) {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
+    Canvas(modifier = modifier) {
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.62f,
+            center = Offset(size.width * 0.92f, -size.height * 0.12f)
+        )
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.34f,
+            center = Offset(size.width * 0.04f, size.height * 1.08f)
+        )
+        val triangle = Path().apply {
+            moveTo(size.width * 0.28f, size.height)
+            lineTo(size.width * 0.50f, 0f)
+            lineTo(size.width * 0.72f, size.height)
+            close()
+        }
+        drawPath(triangle, color)
+        val step = 26.dp.toPx()
+        val dot = 1.3.dp.toPx()
+        var x = step / 2f
+        while (x < size.width) {
+            var y = step / 2f
+            while (y < size.height) {
+                drawCircle(color = color, radius = dot, center = Offset(x, y))
+                y += step
+            }
+            x += step
+        }
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -231,20 +233,36 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         val app = downloadTarget ?: return@LaunchedEffect
         state.pendingDownload = null
         state.downloadingId = app.id
+        state.installingId = app.id
+        state.installStage = InstallStage.DOWNLOADING
         state.downloadProgress = 0
+        state.downloadFraction = 0f
+        state.cancelDownloadId = null
+        var installerLaunched = false
         try {
             val file = ApkInstaller.download(
                 context = context,
                 url = app.apkUrl,
                 fileName = ApkInstaller.fileNameFor(app.name, app.version),
-                onProgress = { state.downloadProgress = it }
+                appId = app.id,
+                onProgress = { fraction ->
+                    if (state.cancelDownloadId == app.id) {
+                        throw RuntimeException("Загрузка отменена")
+                    }
+                    state.downloadFraction = fraction
+                    state.downloadProgress = (fraction * 100).toInt()
+                }
             )
+            state.downloadingId = null
+            state.installStage = InstallStage.INSTALLING
             if (ApkInstaller.canInstall(context)) {
-                if (!ApkInstaller.install(context, file)) {
+                installerLaunched = ApkInstaller.install(context, file)
+                if (!installerLaunched) {
                     state.toast("Не удалось открыть установщик")
                 }
             } else {
                 pendingInstall = file
+                installerLaunched = true
                 state.toast("Разрешите установку из GhastlyStore")
                 try {
                     settingsLauncher.launch(ApkInstaller.permissionIntent(context))
@@ -255,9 +273,33 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         } catch (e: Exception) {
             state.toast(e.message ?: "Не удалось скачать APK")
         } finally {
-            state.downloadingId = null
-            state.downloadProgress = 0
+            state.cancelDownloadId = null
+            if (!installerLaunched) {
+                state.installStage = InstallStage.IDLE
+                state.installingId = null
+                state.downloadingId = null
+                state.downloadFraction = 0f
+                state.downloadProgress = 0
+            }
         }
+    }
+
+    // Возврат из системного установщика: кольцо исчезает, иконка
+    // пружинно возвращается к 72.dp, наличие пакета перепроверяется.
+    val hostActivity = context as? ComponentActivity
+    DisposableEffect(hostActivity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.installStage != InstallStage.IDLE) {
+                state.installStage = InstallStage.IDLE
+                state.installingId = null
+                state.downloadingId = null
+                state.downloadFraction = 0f
+                state.downloadProgress = 0
+                state.detailApp?.let { state.refreshInstalledState(it) }
+            }
+        }
+        hostActivity?.lifecycle?.addObserver(observer)
+        onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
     }
 
     val overlayOpen = state.dialogTarget != null ||
@@ -651,10 +693,9 @@ private fun AppBottomBar(state: StoreState) {
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)),
-            shadowElevation = 10.dp,
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shadowElevation = 8.dp,
             tonalElevation = 0.dp
         ) {
             Row(
@@ -697,8 +738,8 @@ private fun BottomTab(
     val scale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.93f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.78f,
+            stiffness = 420f
         ),
         label = "bottomTabScale"
     )
@@ -709,8 +750,8 @@ private fun BottomTab(
             Color.Transparent
         },
         animationSpec = spring(
-            dampingRatio = 0.75f,
-            stiffness = 400f
+            dampingRatio = 0.78f,
+            stiffness = 420f
         ),
         label = "bottomTabBg"
     )
@@ -721,8 +762,8 @@ private fun BottomTab(
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = spring(
-            dampingRatio = 0.75f,
-            stiffness = 400f
+            dampingRatio = 0.78f,
+            stiffness = 420f
         ),
         label = "bottomTabFg"
     )

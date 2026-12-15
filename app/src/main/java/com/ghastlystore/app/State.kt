@@ -247,6 +247,14 @@ class StoreState(
     var pendingDownload by mutableStateOf<StoreApp?>(null)
     var downloadingId by mutableStateOf<String?>(null)
     var downloadProgress by mutableIntStateOf(0)
+    var downloadFraction by mutableStateOf(0f)
+
+    /** IDLE / DOWNLOADING / INSTALLING — управляет анимацией вокруг иконки. */
+    var installStage by mutableStateOf(InstallStage.IDLE)
+    var installingId by mutableStateOf<String?>(null)
+
+    /** Пакеты, найденные на телефоне: appId -> packageName. */
+    val installedPackages = mutableStateMapOf<String, String>()
 
     // Публикация
     var publishing by mutableStateOf(false)
@@ -1694,8 +1702,74 @@ class StoreState(
         }
     }
 
-    // ---------------------------------------------------------------- лайки
+    // ------------------------------------------------------- установка APK
 
+    /** id приложения, чью загрузку пользователь отменил. */
+    var cancelDownloadId by mutableStateOf<String?>(null)
+
+    fun cancelDownload(app: StoreApp) {
+        if (downloadingId == app.id) {
+            cancelDownloadId = app.id
+            toast("Отменяем загрузку…")
+        }
+    }
+
+    /** packageName приложения: из памяти сессии или из LocalPrefs. */
+    fun packageNameFor(app: StoreApp): String? =
+        installedPackages[app.id]?.takeIf { it.isNotBlank() }
+            ?: LocalPrefs.apkPackage(context, app.id)
+
+    fun isInstalled(app: StoreApp): Boolean =
+        ApkInstaller.isPackageInstalled(context, packageNameFor(app))
+
+    fun installedVersionOf(app: StoreApp): String? =
+        ApkInstaller.installedVersion(context, packageNameFor(app))
+
+    /** true, если на сервере версия новее установленной. */
+    fun hasUpdate(app: StoreApp): Boolean {
+        val installed = installedVersionOf(app) ?: return false
+        return compareVersions(app.version, installed) > 0
+    }
+
+    /** Перечитывает наличие пакета на телефоне после установщика/удаления. */
+    fun refreshInstalledState(app: StoreApp) {
+        val pkg = packageNameFor(app) ?: return
+        if (ApkInstaller.isPackageInstalled(context, pkg)) {
+            installedPackages[app.id] = pkg
+        } else {
+            installedPackages.remove(app.id)
+        }
+    }
+
+    fun openInstalledApp(app: StoreApp) {
+        if (!ApkInstaller.launch(context, packageNameFor(app))) {
+            toast("Приложение ещё не установлено")
+        }
+    }
+
+    fun uninstallApp(app: StoreApp) {
+        if (!ApkInstaller.uninstall(context, packageNameFor(app))) {
+            toast("Не удалось открыть удаление")
+        }
+    }
+
+    private fun compareVersions(remote: String, local: String): Int {
+        val a = versionParts(remote)
+        val b = versionParts(local)
+        val size = maxOf(a.size, b.size)
+        for (index in 0 until size) {
+            val left = a.getOrElse(index) { 0 }
+            val right = b.getOrElse(index) { 0 }
+            if (left != right) return left.compareTo(right)
+        }
+        return 0
+    }
+
+    private fun versionParts(raw: String): List<Int> =
+        raw.split('.', '-', '_', ' ')
+            .mapNotNull { part -> part.takeWhile { it.isDigit() }.toIntOrNull() }
+
+    // ---------------------------------------------------------------- лайки
     /** Id владельца публикации: author_id, а для старых записей — developer_id. */
     fun appOwnerId(app: StoreApp?): String =
         app?.authorId?.takeIf { it.isNotBlank() }

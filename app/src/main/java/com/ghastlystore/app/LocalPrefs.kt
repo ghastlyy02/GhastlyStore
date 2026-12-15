@@ -30,6 +30,7 @@ object LocalPrefs {
     private const val KEY_SEEN_BADGES = "seen_badges"
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
+    private const val APK_PACKAGE_PREFIX = "apk_pkg_"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -102,6 +103,23 @@ object LocalPrefs {
 
     fun setVideoAutoplay(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_VIDEO_AUTOPLAY, enabled).apply()
+    }
+
+    // ---------- APK ----------
+
+    /** packageName скачанного APK, запомненный по id приложения в каталоге. */
+    fun apkPackage(context: Context, appId: String): String? {
+        if (appId.isBlank()) return null
+        return prefs(context)
+            .getString(APK_PACKAGE_PREFIX + appId, null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setApkPackage(context: Context, appId: String, packageName: String) {
+        if (appId.isBlank() || packageName.isBlank()) return
+        prefs(context).edit()
+            .putString(APK_PACKAGE_PREFIX + appId, packageName)
+            .apply()
     }
 
     // ---------- Dev-режим ----------

@@ -7,15 +7,21 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.coroutines.coroutineContext
+
+/** Этап установки APK: нужен экрану приложения для анимации вокруг иконки. */
+enum class InstallStage { IDLE, DOWNLOADING, INSTALLING }
 
 /**
- * Скачивание APK в cache/apk и запуск системного установщика через FileProvider.
+ * Скачивание APK в cache/apk, чтение packageName из архива и запуск
+ * системного установщика через FileProvider.
  */
 object ApkInstaller {
 
@@ -40,6 +46,80 @@ object ApkInstaller {
         return if (safeVersion.isBlank()) "$safeName.apk" else "$safeName-$safeVersion.apk"
     }
 
+    // ------------------------------------------------------ пакеты и запуск
+
+    /** packageName прямо из скачанного APK, без установки. */
+    fun packageNameOf(context: Context, file: File): String? = try {
+        context.packageManager
+            .getPackageArchiveInfo(file.path, 0)
+            ?.packageName
+            ?.takeIf { it.isNotBlank() }
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** Установлена ли версия пакета на телефоне. */
+    fun isPackageInstalled(context: Context, packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return try {
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** Версия установленного пакета (versionName), если он есть на устройстве. */
+    fun installedVersion(context: Context, packageName: String?): String? {
+        if (packageName.isNullOrBlank()) return null
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, 0)?.versionName
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    /** Intent запуска установленного приложения. */
+    fun launchIntent(context: Context, packageName: String?): Intent? {
+        if (packageName.isNullOrBlank()) return null
+        return try {
+            context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    fun launch(context: Context, packageName: String?): Boolean {
+        val intent = launchIntent(context, packageName) ?: return false
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** Системный диалог удаления приложения. */
+    fun uninstallIntent(packageName: String?): Intent? {
+        if (packageName.isNullOrBlank()) return null
+        return Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun uninstall(context: Context, packageName: String?): Boolean {
+        val intent = uninstallIntent(packageName) ?: return false
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
     fun install(context: Context, file: File): Boolean {
         return try {
             val uri = FileProvider.getUriForFile(
@@ -59,16 +139,30 @@ object ApkInstaller {
         }
     }
 
+    // --------------------------------------------------------------- загрузка
+
+    /**
+     * Качает APK и отдаёт точный прогресс 0f..1f. После скачивания читает
+     * packageName из архива и запоминает его в LocalPrefs по id приложения.
+     */
     suspend fun download(
         context: Context,
         url: String,
         fileName: String,
-        onProgress: (Int) -> Unit
+        appId: String? = null,
+        onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir, "apk").apply { mkdirs() }
         val target = File(directory, fileName)
+
+        fun rememberPackage(file: File) {
+            val pkg = packageNameOf(context, file) ?: return
+            if (!appId.isNullOrBlank()) LocalPrefs.setApkPackage(context, appId, pkg)
+        }
+
         if (target.exists() && target.length() > 0) {
-            onProgress(100)
+            onProgress(1f)
+            rememberPackage(target)
             return@withContext target
         }
 
@@ -85,21 +179,27 @@ object ApkInstaller {
 
             val total = connection.contentLengthLong
             var downloaded = 0L
-            var lastPercent = -1
+            var lastFraction = -1
 
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        // Кнопка «Отмена» на экране приложения отменяет корутину:
+                        // проверяем это на каждом блоке и сразу выходим.
+                        coroutineContext.ensureActive()
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
                         downloaded += read
                         if (total > 0) {
-                            val percent = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent)
+                            val fraction = (downloaded.toFloat() / total.toFloat())
+                                .coerceIn(0f, 1f)
+                            // Отдаём шаг не чаще 0.5%, чтобы не дёргать UI.
+                            val step = (fraction * 200).toInt()
+                            if (step != lastFraction) {
+                                lastFraction = step
+                                onProgress(fraction)
                             }
                         }
                     }
@@ -116,7 +216,8 @@ object ApkInstaller {
                 throw IOException("Ссылка не ведёт на APK")
             }
 
-            onProgress(100)
+            onProgress(1f)
+            rememberPackage(target)
             target
         } catch (e: Exception) {
             target.delete()

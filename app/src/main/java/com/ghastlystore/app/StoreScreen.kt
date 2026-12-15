@@ -1,8 +1,6 @@
 package com.ghastlystore.app
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +26,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,26 +80,52 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                 },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(22.dp)
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    disabledBorderColor = Color.Transparent
+                )
             )
         }
 
         item {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 14.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                Text(
-                    text = if (kind == StoreKind.GAME) "Игры" else "Приложения",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(Modifier.weight(1f))
-                if (state.canPublishApps) {
-                    TextButton(onClick = { state.showPublishApp = true }) {
-                        Text("Опубликовать")
+                GooglePattern(modifier = Modifier.matchParentSize(), alpha = 0.06f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (kind == StoreKind.GAME) "Игры" else "Приложения",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (kind == StoreKind.GAME) {
+                                "Игры сообщества в одном месте"
+                            } else {
+                                "Приложения сообщества в одном месте"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (state.canPublishApps) {
+                        TextButton(onClick = { state.showPublishApp = true }) {
+                            Text("Опубликовать")
+                        }
                     }
                 }
             }
@@ -181,15 +206,6 @@ fun StoreRow(state: StoreState, app: StoreApp) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(container)
-            .border(
-                width = 1.dp,
-                color = if (pastel) {
-                    Color.Black.copy(alpha = 0.08f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                },
-                shape = RoundedCornerShape(24.dp)
-            )
             .springClick { state.openDetail(app) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
@@ -310,7 +326,7 @@ fun StoreAppIcon(app: StoreApp, size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(if (size >= 72.dp) 22.dp else 14.dp))
+            .clip(RoundedCornerShape(if (size >= 72.dp) 20.dp else 14.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(
