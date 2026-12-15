@@ -86,8 +86,13 @@ data class RepostTarget(
     val appName: String = ""
 )
 
-/** Разделы настроек профиля (только внешний вид аккаунта). */
-enum class SettingsSection(val label: String) {
+/** Сводка комментариев поста для ленты: счётчик и до трёх последних авторов. */
+data class CommentPreview(
+    val count: Int = 0,
+    val latest: List<Comment> = emptyList()
+)
+
+/** Разделы настроек профиля (только внешний вид аккаунта). */enum class SettingsSection(val label: String) {
     PROFILE("Профиль"),
     AVATAR("Аватарка"),
     BADGES("Бейджи"),
@@ -156,6 +161,9 @@ class StoreState(
     // Универсальные лайки и комментарии (посты / приложения)
     var likedKeys by mutableStateOf<Set<String>>(emptySet())
     val commentsByTarget = mutableStateMapOf<String, List<Comment>>()
+
+    /** Лента: счётчик и последние комментаторы постов — грузятся вместе с постами. */
+    val commentPreviews = mutableStateMapOf<String, CommentPreview>()
     var commentsLoadingKey by mutableStateOf<String?>(null)
     var commentSending by mutableStateOf(false)
 
@@ -416,6 +424,7 @@ class StoreState(
         news.clear()
         feed.clear()
         commentsByTarget.clear()
+        commentPreviews.clear()
         likedKeys = emptySet()
         commentSending = false
         detailApp = null
@@ -671,12 +680,29 @@ class StoreState(
                         }
                     }
                 }
+                // Комментарии едут сразу с лентой: счётчик и последние авторы
+                // для плашки под постом, без открытия комментариев.
+                loadCommentPreviews(unique.map { it.id })
                 syncLikedKeys()
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить ленту")
             } finally {
                 feedLoading = false
             }
+        }
+    }
+
+    /** Один запрос на всю ленту: счётчики и до трёх последних комментаторов. */
+    private suspend fun loadCommentPreviews(postIds: List<String>) {
+        if (postIds.isEmpty()) return
+        try {
+            supabase.fetchCommentPreviews(postIds).forEach { (id, data) ->
+                val latest = data.second
+                commentPreviews[id] = CommentPreview(count = data.first, latest = latest)
+                refreshCommentProfiles(latest)
+            }
+        } catch (e: Exception) {
+            // Лента работает и без аватарок комментаторов.
         }
     }
 
@@ -2049,6 +2075,12 @@ class StoreState(
                     comment.liked = likedKeys.contains(supabase.likedKey("comment", comment.id))
                 }
                 commentsByTarget[key] = remote
+                if (targetType == "post") {
+                    commentPreviews[targetId] = CommentPreview(
+                        count = remote.size,
+                        latest = remote.takeLast(3).reversed()
+                    )
+                }
                 refreshCommentProfiles(remote)
                 if (remote.isNotEmpty()) syncLikedKeys()
             } catch (e: Exception) {
@@ -2098,6 +2130,13 @@ class StoreState(
                 )
                 saved.liked = likedKeys.contains(supabase.likedKey("comment", saved.id))
                 commentsByTarget[key] = commentsByTarget[key].orEmpty() + saved
+                if (targetType == "post") {
+                    val preview = commentPreviews[targetId] ?: CommentPreview()
+                    commentPreviews[targetId] = preview.copy(
+                        count = preview.count + 1,
+                        latest = (listOf(saved) + preview.latest).take(3)
+                    )
+                }
                 val parent = replyTo
                 if (parent != null &&
                     parent.userId.isNotBlank() &&

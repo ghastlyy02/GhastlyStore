@@ -585,8 +585,39 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             result
         }
 
-    suspend fun postComment(
-        targetType: String,
+    /**
+     * Сводка комментариев сразу для всей ленты: сколько всего и до трёх
+     * последних авторов (для мини-аватарок в карточке поста).
+     */
+    suspend fun fetchCommentPreviews(
+        postIds: List<String>
+    ): Map<String, Pair<Int, List<Comment>>> = withContext(Dispatchers.IO) {
+        val ids = postIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val list = ids.joinToString(",", prefix = "(", postfix = ")") { "\"$it\"" }
+        val (code, body) = request(
+            "/rest/v1/comments?target_type=eq.post" +
+                "&target_id=in.${enc(list)}" +
+                "&select=*&order=created_at.desc&limit=1000",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptyMap()
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val counters = HashMap<String, Int>(ids.size)
+        val latest = HashMap<String, ArrayList<Comment>>(ids.size)
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val target = item.optString("target_id")
+            if (target.isBlank()) continue
+            counters[target] = (counters[target] ?: 0) + 1
+            // Порядок desc: первые три строки и есть последние комментаторы.
+            val bucket = latest.getOrPut(target) { ArrayList(3) }
+            if (bucket.size < 3) bucket.add(item.toComment())
+        }
+        ids.associateWith { id -> (counters[id] ?: 0) to (latest[id] ?: emptyList()) }
+    }
+
+    suspend fun postComment(        targetType: String,
         targetId: String,
         userId: String,
         username: String,

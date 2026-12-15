@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Article
@@ -49,9 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
@@ -303,47 +307,26 @@ fun PostCard(
         }
 
         Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             LikeButton(
                 liked = post.liked,
                 count = post.likes,
-                onClick = { state.toggleLike(post) }
+                onClick = { state.toggleLike(post) },
+                compact = true
             )
-            Spacer(Modifier.width(2.dp))
-            val commentsCount = state.commentsByTarget["post:${post.id}"]?.size ?: 0
-            TextButton(
-                onClick = { commentsOpen = !commentsOpen },
-                shape = PillShape
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Forum,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = if (commentsOpen) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = if (commentsOpen) {
-                        "Скрыть"
-                    } else if (commentsCount > 0) {
-                        "Комментарии $commentsCount"
-                    } else {
-                        "Комментарии"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (commentsOpen) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+            CommentPill(
+                state = state,
+                postId = post.id,
+                open = commentsOpen,
+                onClick = { commentsOpen = !commentsOpen }
+            )
             val reposted = state.isReposted(RepostKind.POST, post.id)
-            TextButton(
+            RepostPill(
+                reposted = reposted,
                 onClick = {
                     state.toggleRepost(
                         RepostTarget(
@@ -352,30 +335,8 @@ fun PostCard(
                             post = post
                         )
                     )
-                },
-                shape = PillShape
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Repeat,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = if (reposted) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (reposted) "В профиле" else "Репост",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (reposted) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+                }
+            )
         }
         if (commentsOpen) {
             Spacer(Modifier.height(4.dp))
@@ -748,5 +709,128 @@ fun ReviewTile(
                 }
             }
         }
+    }
+}
+
+// ------------------------------------------- комментарии в карточке поста
+
+/**
+ * Плашка комментариев как в Telegram: иконка, счётчик и до трёх
+ * мини-аватарок последних комментаторов. Данные приходят вместе с лентой.
+ */
+@Composable
+private fun CommentPill(
+    state: StoreState,
+    postId: String,
+    open: Boolean,
+    onClick: () -> Unit
+) {
+    val preview = state.commentPreviews[postId]
+    val count = preview?.count ?: (state.commentsByTarget["post:$postId"]?.size ?: 0)
+    val people = if (open) emptyList() else preview?.latest.orEmpty()
+    val accent = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier
+            .clip(PillShape)
+            .background(if (open) accent.copy(alpha = 0.12f) else Color.Transparent)
+            .springClick(onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Forum,
+            contentDescription = "Комментарии",
+            modifier = Modifier.size(17.dp),
+            tint = if (open) accent else idle
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = when {
+                open -> "Скрыть"
+                count > 0 -> count.toString()
+                else -> "Комментарии"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (open) accent else idle
+        )
+        if (people.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            CommenterStack(state = state, people = people)
+        }
+    }
+}
+
+/** Мини-аватарки: 20.dp, нахлёст 6.dp, кольцо цвета карточки. */
+@Composable
+private fun CommenterStack(
+    state: StoreState,
+    people: List<Comment>,
+    size: Dp = 20.dp,
+    overlap: Dp = 6.dp
+) {
+    val shown = people.take(3)
+    if (shown.isEmpty()) return
+    val step = size - overlap
+    val ring = MaterialTheme.colorScheme.surfaceContainerLow
+
+    Box(
+        modifier = Modifier
+            .width(step * (shown.size - 1) + size)
+            .height(size)
+    ) {
+        // Справа налево: левая аватарка перекрывает соседнюю, как в Telegram.
+        for (index in shown.lastIndex downTo 0) {
+            val comment = shown[index]
+            val author = state.profileForName(comment.username)
+            Box(
+                modifier = Modifier
+                    .offset(x = step * index)
+                    .size(size)
+                    .background(ring, CircleShape)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+            ) {
+                UserAvatar(
+                    avatarUrl = author?.avatarUrl ?: "",
+                    name = comment.username.ifBlank { "?" },
+                    size = size - 3.dp,
+                    shape = author?.shape ?: AvatarShapeKind.COOKIE,
+                    spin = false
+                )
+            }
+        }
+    }
+}
+
+/** Компактная кнопка репоста: в одну линию с лайком и комментариями. */
+@Composable
+private fun RepostPill(reposted: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier
+            .clip(PillShape)
+            .background(if (reposted) accent.copy(alpha = 0.12f) else Color.Transparent)
+            .springClick(onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Repeat,
+            contentDescription = "Репост",
+            modifier = Modifier.size(17.dp),
+            tint = if (reposted) accent else idle
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = if (reposted) "В профиле" else "Репост",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (reposted) accent else idle
+        )
     }
 }
