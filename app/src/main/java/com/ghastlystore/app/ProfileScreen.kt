@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -69,15 +70,16 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val profile = state.profile
     val shape = profile?.shape ?: AvatarShapeKind.COOKIE
 
-    // Выбранное фото сразу читается через contentResolver.openInputStream(uri),
-    // сжимается в JPEG 85% (макс. сторона 512 px) и уходит в бакет avatars.
+    // После выбора фото открывается квадратный кроппер как в Telegram:
+    // можно двигать и масштабировать снимок, а «Готово» отдаёт Bitmap 512×512.
+    var cropUri by remember { mutableStateOf<Uri?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) {
             state.toast("Фото не выбрано")
         } else {
-            state.uploadAvatar(uri)
+            cropUri = uri
         }
     }
 
@@ -423,6 +425,19 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
         )
     }
+
+    // Квадратный кроппер поверх экрана: выбранное место и масштаб сразу
+    // превращаются в аватарку 512×512, локальное превью — мгновенно.
+    cropUri?.let { uri ->
+        AvatarCropperDialog(
+            uri = uri,
+            onCancel = { cropUri = null },
+            onConfirm = { bitmap ->
+                cropUri = null
+                state.uploadAvatarBitmap(bitmap)
+            }
+        )
+    }
 }
 
 /** Маленький восклицательный знак «есть новинки». */
@@ -712,7 +727,7 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Нажмите, чтобы выбрать фото из галереи · JPEG 512 px (85%) → avatars",
+                    text = "Нажмите, чтобы выбрать фото · квадратная рамка как в Telegram · JPEG 512 px (85%) → avatars",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

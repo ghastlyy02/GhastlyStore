@@ -686,6 +686,7 @@ class StoreState(
                 profile = merged
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
+                if (merged.username.isNotBlank()) authorProfiles[merged.username] = merged
                 refreshBadgeNotice()
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
@@ -931,10 +932,14 @@ class StoreState(
                         onProgress = { avatarProgress = it }
                     ) ?: return@withTimeout null
                 } ?: return@launch
+                if (publicUrl.isBlank()) return@launch
                 LocalPrefs.setAvatarSynced(context, localFileUrl)
                 val latest = profile?.takeIf { it.id == me.id } ?: me
+                // На телефоне оставляем локальную копию: она рисуется мгновенно
+                // и не пропадает, если Coil не смог показать облачную ссылку.
+                // publicUrl уже записан в profiles.avatar_url для остальных.
                 applyAvatar(
-                    latest.copy(avatarUrl = publicUrl),
+                    latest.copy(avatarUrl = localFileUrl),
                     successMessage = "Аватарка обновлена"
                 )
             } catch (t: Throwable) {
@@ -1018,10 +1023,16 @@ class StoreState(
                         onProgress = { avatarProgress = it }
                     ) ?: return@withTimeout null
                 } ?: return@launch
-                // Облачная копия готова — везде показываем публичный avatar_url
-                // из profiles (с ?t= против кэша Coil), а не локальный файл.
+                // Облачная копия готова: в profiles уже публичный avatar_url
+                // (его увидят другие). На этом телефоне оставляем локальный
+                // файл, чтобы аватарка не «мигала и не исчезала» после загрузки.
+                if (publicUrl.isBlank()) return@launch
                 LocalPrefs.setAvatarSynced(context, localUrl)
-                applyAvatar(me.copy(avatarUrl = publicUrl), successMessage = "Аватарка обновлена")
+                val latest = profile?.takeIf { it.id == me.id } ?: me
+                applyAvatar(
+                    latest.copy(avatarUrl = localUrl),
+                    successMessage = "Аватарка обновлена"
+                )
             } catch (t: Throwable) {
                 val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
                     is kotlinx.coroutines.TimeoutCancellationException ->
@@ -1030,7 +1041,7 @@ class StoreState(
                 }
                 // Локальная копия уже применена — аватарка не пропадёт.
                 // Догрузим в облако автоматически, когда появится связь.
-                toast("Аватарка поставлена на телефоне. В облако уйдёт при подключении: $reason")
+                toast("Ошибка загрузки аватарки в облако: $reason. Аватарка сохранена на телефоне")
             } finally {
                 avatarUploading = false
                 avatarProgress = 0
@@ -1046,6 +1057,7 @@ class StoreState(
      * навсегда — она сама уедет в облако, когда связь появится.
      */
     private fun retryPendingAvatarUpload() {
+        if (avatarUploading) return
         val me = profile ?: return
         if (!isLocalAvatarUrl(me.avatarUrl)) return
         if (!supabase.isConfigured) return
@@ -1078,12 +1090,9 @@ class StoreState(
                     bytes = bytes,
                     attempts = 3
                 ) ?: return@launch
-                // Облачная копия готова — переключаем профиль на публичный
-                // avatar_url из profiles, чтобы везде грузился именно он.
-                val current = profile?.takeIf { it.id == me.id } ?: me
-                if (current.avatarUrl == me.avatarUrl) {
-                    applyAvatar(current.copy(avatarUrl = publicUrl), successMessage = null)
-                }
+                // Облачная копия готова: публичная ссылка уже в profiles,
+                // а на телефоне оставляем локальный файл для мгновенного показа.
+                if (publicUrl.isBlank()) return@launch
                 LocalPrefs.setAvatarSynced(context, me.avatarUrl)
             } catch (ignored: Throwable) {
                 // Снова нет связи — попробуем при следующем запуске.

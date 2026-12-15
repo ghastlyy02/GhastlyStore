@@ -626,6 +626,24 @@ create policy "apks update" on storage.objects
 create policy "apks delete" on storage.objects
     for delete using (bucket_id = 'apks');
 
+-- 12b. Storage: публичный bucket avatars и политики на аватарки ---------------
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "avatars read" on storage.objects;
+drop policy if exists "avatars insert" on storage.objects;
+drop policy if exists "avatars update" on storage.objects;
+drop policy if exists "avatars delete" on storage.objects;
+create policy "avatars read" on storage.objects
+    for select using (bucket_id = 'avatars');
+create policy "avatars insert" on storage.objects
+    for insert with check (bucket_id = 'avatars');
+create policy "avatars update" on storage.objects
+    for update using (bucket_id = 'avatars') with check (bucket_id = 'avatars');
+create policy "avatars delete" on storage.objects
+    for delete using (bucket_id = 'avatars');
+
 -- 13. Финальные права ------------------------------------------------------
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.direct_messages to anon, authenticated;
