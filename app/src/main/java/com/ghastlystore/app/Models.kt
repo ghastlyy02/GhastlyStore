@@ -141,38 +141,32 @@ object NewsCategories {
 enum class BadgeKind(
     val label: String,
     val short: String,
-    val description: String,
-    val promoCode: String
+    val description: String
 ) {
     CREATOR(
         "Создатель",
         "CREATOR",
-        "Эксклюзивный бейдж создателя GhastlyStore. Доступен только !Ghastly по секретному коду.",
-        "GHASTLYCREATOR26"
+        "Эксклюзивный бейдж создателя GhastlyStore. Выдаётся вручную или промокодом из Supabase."
     ),
     MODERATOR(
         "Модератор",
         "MOD",
-        "Бейдж модератора: проверка приложений, удаление нарушающего контента и предупреждения авторам.",
-        "GHASTLYMOD26"
+        "Бейдж модератора: проверка приложений, удаление нарушающего контента и предупреждения авторам."
     ),
     DEVELOPER(
         "Developer",
         "DEV",
-        "Бейдж разработчика. Выдаётся после одобрения заявки: 7 быстрых тапов по заголовку GhastlyStore.",
-        "GHASTLYDEV26"
+        "Бейдж разработчика. Выдаётся после одобрения заявки: 7 быстрых тапов по заголовку GhastlyStore."
     ),
     TESTER(
         "Tester",
         "QA",
-        "Бейдж тестировщика с колбой в мятной капсуле. Открывается промокодом.",
-        "GHASTLYTESTER26"
+        "Бейдж тестировщика с колбой в мятной капсуле. Выдаётся промокодом из Supabase."
     ),
     BRO(
         "BRO",
         "BRO",
-        "Тёплый оранжевый бейдж для друзей. Открывается промокодом.",
-        "GHASTLYBRO26"
+        "Тёплый оранжевый бейдж для друзей. Выдаётся промокодом из Supabase."
     );
 
     companion object {
@@ -185,8 +179,6 @@ enum class BadgeKind(
                 .filter { it.isNotEmpty() }
                 .mapNotNull { from(it) }
                 .distinct()
-
-        fun allCodes(): String = values().joinToString(", ") { "${it.promoCode} — ${it.label}" }
     }
 
     fun id(): String = name.lowercase(Locale.US)
@@ -196,14 +188,13 @@ enum class BadgeKind(
 enum class BannerStyle(
     val label: String,
     val id: String,
-    val promoCode: String,
     val exclusive: Boolean
 ) {
-    PLAIN("Чистый", "plain", "", false),
-    AURORA("Aurora", "aurora", "GHASTLYAURORA26", true),
-    GRID("Grid", "grid", "GHASTLYGRID26", true),
-    WAVES("Waves", "waves", "GHASTLYWAVES26", true),
-    CONFETTI("Confetti", "confetti", "GHASTLYCONFETTI26", true);
+    PLAIN("Чистый", "plain", false),
+    AURORA("Aurora", "aurora", true),
+    GRID("Grid", "grid", true),
+    WAVES("Waves", "waves", true),
+    CONFETTI("Confetti", "confetti", true);
 
     companion object {
         fun from(raw: String): BannerStyle =

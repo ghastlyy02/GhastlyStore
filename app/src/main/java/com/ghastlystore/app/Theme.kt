@@ -13,9 +13,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Пароль входа в Dev-режим (запасной путь, если тапы не сработали). */
-const val SECRET_PIN = "Brbr2013201326"
-
 val CardShape = RoundedCornerShape(28.dp)
 val SmallShape = RoundedCornerShape(16.dp)
 val PillShape = RoundedCornerShape(50)

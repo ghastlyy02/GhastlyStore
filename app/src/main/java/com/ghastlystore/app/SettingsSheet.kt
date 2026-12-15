@@ -77,7 +77,6 @@ import java.util.Locale
 fun AppSettingsSheet(state: StoreState) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var promo by remember { mutableStateOf("") }
-    var promoResult by remember { mutableStateOf<String?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
 
@@ -110,7 +109,7 @@ fun AppSettingsSheet(state: StoreState) {
             Spacer(Modifier.height(22.dp))
             SectionLabel(
                 title = "Промокоды",
-                subtitle = "Секретные коды открывают бейджи, фоны панельки и эффекты"
+                subtitle = "Коды проверяются на сервере и открывают бейджи и фоны панельки"
             )
             Spacer(Modifier.height(12.dp))
             FormField(
@@ -121,20 +120,24 @@ fun AppSettingsSheet(state: StoreState) {
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
-                    promoResult = state.redeemPromo(promo)
+                    state.redeemPromo(promo)
                     promo = ""
                 },
-                enabled = promo.isNotBlank(),
+                enabled = promo.isNotBlank() && !state.promoBusy,
                 modifier = Modifier.fillMaxWidth(),
                 shape = SmallShape,
                 contentPadding = PaddingValues(vertical = 12.dp)
             ) {
-                Text("Активировать", fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (state.promoBusy) "Проверяем…" else "Активировать",
+                    fontWeight = FontWeight.SemiBold
+                )
             }
-            if (promoResult != null) {
+            val promoMessage = state.promoMessage
+            if (promoMessage != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = promoResult ?: "",
+                    text = promoMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold

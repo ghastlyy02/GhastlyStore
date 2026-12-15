@@ -176,6 +176,8 @@ class StoreState(
     var profileSettingsOpen by mutableStateOf(false)
     var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
     var appSettingsOpen by mutableStateOf(false)
+    var promoMessage by mutableStateOf<String?>(null)
+    var promoBusy by mutableStateOf(false)
 
     // Верхние уведомления о наградах
     var rewardToast by mutableStateOf<RewardToast?>(null)
@@ -1545,73 +1547,100 @@ class StoreState(
 
     // -------------------------------------------------------------- промокоды
 
-    /** Возвращает текст результата для показа под полем. */
-    fun redeemPromo(raw: String): String {
-        val code = raw.trim().uppercase().replace(" ", "")
-        if (code.isBlank()) return "Введите промокод"
-        val current = profile ?: return "Сначала войдите в аккаунт"
-
-        val badge = BadgeKind.values().firstOrNull {
-            it.promoCode.equals(code, ignoreCase = true)
+    /** Проверяет код в Supabase и выдаёт бейдж или фон из reward_value. */
+    fun redeemPromo(raw: String) {
+        if (promoBusy) return
+        val code = raw.trim().uppercase()
+        if (code.isBlank()) {
+            promoMessage = "Введите промокод"
+            return
         }
-        if (badge != null) {
-            if (badge == BadgeKind.CREATOR) {
-                if (!current.isOwner) {
-                    return "Код создателя привязан к аккаунту $OWNER_USERNAME"
+        val current = profile
+        if (current == null) {
+            promoMessage = "Сначала войдите в аккаунт"
+            return
+        }
+        if (!supabase.isConfigured) {
+            promoMessage = "Supabase не настроен"
+            return
+        }
+        promoBusy = true
+        promoMessage = "Проверяем промокод…"
+        scope.launch {
+            try {
+                val promo = withContext(Dispatchers.IO) {
+                    supabase.fetchPromoCode(code)
                 }
-                val updated = current.copy(
-                    ghostFrame = true,
-                    badges = current.badges + BadgeKind.CREATOR
-                )
-                LocalPrefs.setUnlockedBadges(
-                    context,
-                    LocalPrefs.unlockedBadges(context) + BadgeKind.CREATOR
-                )
-                LocalPrefs.setGhostFrame(context, true)
-                persistProfile(updated)
-                refreshBadgeNotice()
-                showReward(
-                    title = "Поздравляем!",
-                    message = "Вы получили бейдж «${BadgeKind.CREATOR.label}» и обводку с привидениями",
-                    badge = BadgeKind.CREATOR
-                )
-                return "Код создателя принят: обводка с привидениями включена"
+                if (promo == null) {
+                    promoMessage = "Промокод не найден или неактивен"
+                    return@launch
+                }
+                val latest = profile?.takeIf { it.id == current.id } ?: current
+                if (promo.creatorOnly && !latest.isOwner) {
+                    promoMessage = "Промокод не найден или неактивен"
+                    return@launch
+                }
+                when (promo.rewardType) {
+                    "badge" -> {
+                        val badge = BadgeKind.from(promo.rewardValue)
+                        if (badge == null) {
+                            promoMessage = "Награда промокода недоступна"
+                            return@launch
+                        }
+                        if (badge == BadgeKind.CREATOR && !latest.isOwner) {
+                            promoMessage = "Промокод не найден или неактивен"
+                            return@launch
+                        }
+                        LocalPrefs.setUnlockedBadges(
+                            context,
+                            LocalPrefs.unlockedBadges(context) + badge
+                        )
+                        if (badge == BadgeKind.CREATOR) {
+                            LocalPrefs.setGhostFrame(context, true)
+                        }
+                        persistProfile(
+                            latest.copy(
+                                ghostFrame = latest.ghostFrame || badge == BadgeKind.CREATOR,
+                                badges = latest.badges + badge
+                            )
+                        )
+                        refreshBadgeNotice()
+                        showReward(
+                            title = "Поздравляем!",
+                            message = "Вы получили бейдж «${badge.label}»",
+                            badge = badge
+                        )
+                        promoMessage = "Поздравляем! Вы получили бейдж «${badge.label}»"
+                    }
+                    "banner" -> {
+                        val banner = BannerStyle.values().firstOrNull {
+                            it != BannerStyle.PLAIN &&
+                                it.id.equals(promo.rewardValue.trim(), ignoreCase = true)
+                        }
+                        if (banner == null) {
+                            promoMessage = "Награда промокода недоступна"
+                            return@launch
+                        }
+                        LocalPrefs.setUnlockedBanners(
+                            context,
+                            LocalPrefs.unlockedBanners(context) + banner
+                        )
+                        persistProfile(latest.copy(banner = banner))
+                        showReward(
+                            title = "Поздравляем!",
+                            message = "Вы получили фон панельки «${banner.label}»"
+                        )
+                        promoMessage = "Поздравляем! Вы получили фон панельки «${banner.label}»"
+                    }
+                    else -> promoMessage = "Награда промокода недоступна"
+                }
+            } catch (t: Throwable) {
+                promoMessage = "Не удалось проверить промокод: " +
+                    (t.message?.takeIf { it.isNotBlank() } ?: "ошибка сети")
+            } finally {
+                promoBusy = false
             }
-            if (badge == BadgeKind.DEVELOPER) {
-                return "Бейдж Developer выдаётся после одобрения заявки: " +
-                    "7 быстрых тапов по заголовку GhastlyStore"
-            }
-            val unlocked = LocalPrefs.unlockedBadges(context) + badge
-            LocalPrefs.setUnlockedBadges(context, unlocked)
-            persistProfile(current.copy(badges = current.badges + badge))
-            refreshBadgeNotice()
-            showReward(
-                title = "Поздравляем!",
-                message = "Вы получили бейдж «${badge.label}»",
-                badge = badge
-            )
-            return "Бейдж «${badge.label}» разблокирован"
         }
-
-        val banner = BannerStyle.exclusive().firstOrNull {
-            it.promoCode.equals(code, ignoreCase = true)
-        }
-        if (banner != null) {
-            LocalPrefs.setUnlockedBanners(context, LocalPrefs.unlockedBanners(context) + banner)
-            persistProfile(current.copy(banner = banner))
-            showReward(
-                title = "Поздравляем!",
-                message = "Вы получили фон панельки «${banner.label}»"
-            )
-            return "Фон «${banner.label}» разблокирован и включён"
-        }
-
-        if (code == SECRET_PIN.uppercase()) {
-            unlockDev()
-            return "Dev-режим разблокирован"
-        }
-
-        return "Промокод не найден"
     }
 
     // ---------------------------------------------------------------- лайки

@@ -17,6 +17,17 @@ import java.net.URLEncoder
 import java.util.UUID
 
 /**
+ * Активная награда из таблицы `promo_codes`.
+ * rewardType — "badge" или "banner", rewardValue — id бейджа/фона.
+ */
+data class PromoReward(
+    val code: String,
+    val rewardType: String,
+    val rewardValue: String,
+    val creatorOnly: Boolean
+)
+
+/**
  * Минимальный клиент Supabase REST + Storage без тяжёлых SDK:
  * HttpURLConnection, org.json и корутины на Dispatchers.IO.
  *
@@ -414,6 +425,36 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             )
             code in 200..299
         }
+
+    // ------------------------------------------------------------ промокоды
+
+    /** Ищет код в таблице promo_codes: только is_active = true даёт награду. */
+    suspend fun fetchPromoCode(code: String): PromoReward? = withContext(Dispatchers.IO) {
+        val normalized = code.trim().uppercase()
+        if (normalized.isBlank()) return@withContext null
+        val (status, body) = request(
+            "/rest/v1/promo_codes?code=eq.${enc(normalized)}" +
+                "&is_active=eq.true" +
+                "&select=code,reward_type,reward_value,creator_only&limit=1",
+            "GET"
+        )
+        if (status !in 200..299 || body.isBlank()) return@withContext null
+        val array = try {
+            JSONArray(body)
+        } catch (_: Throwable) {
+            return@withContext null
+        }
+        val row = array.optJSONObject(0) ?: return@withContext null
+        val rewardType = row.optString("reward_type").trim().lowercase()
+        val rewardValue = row.optString("reward_value").trim()
+        if (rewardType.isBlank() || rewardValue.isBlank()) return@withContext null
+        PromoReward(
+            code = row.optString("code").trim().uppercase().ifBlank { normalized },
+            rewardType = rewardType,
+            rewardValue = rewardValue,
+            creatorOnly = row.optBoolean("creator_only", false)
+        )
+    }
 
     // ------------------------------------------------------- универсальные лайки
 
