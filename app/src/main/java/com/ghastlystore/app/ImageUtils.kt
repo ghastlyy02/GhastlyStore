@@ -145,7 +145,7 @@ object ImageUtils {
         val side = maxSize.coerceIn(128, 1024)
         var current = scaleByLongSide(bitmap, side)
         try {
-            var quality = 90
+            var quality = 85
             var bytes = bitmapToJpeg(current, quality)
             while (bytes.size > maxBytes && quality > 40) {
                 quality -= 10

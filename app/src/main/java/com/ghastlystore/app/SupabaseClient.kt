@@ -1290,13 +1290,6 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         if (array.length() == 0) profile else array.getJSONObject(0).toProfile()
     }
 
-    /**
-     * Точечное обновление аватарки: PATCH только одной колонки.
-     *
-     * Полный upsert профиля может упасть из-за любого другого поля (бейджи,
-     * новая колонка, RLS). Из-за этого аватарка «не ставилась». Здесь
-     * отправляется ровно `avatar_url`, поэтому запрос максимально простой.
-     */
     /** Публичная HTTPS-ссылка Storage с обязательным ?t=timestamp для сброса кэша Coil. */
     private fun publicHttpsAvatar(raw: String): String? {
         val clean = raw.trim()
@@ -1306,19 +1299,25 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         return "$clean${separator}t=${System.currentTimeMillis()}"
     }
 
-    suspend fun updateAvatarUrl(userId: String, avatarUrl: String): Boolean =
+    /**
+     * Точечное обновление аватарки: PATCH только одной колонки.
+     *
+     * Возвращает HTTP-код и тело ответа Supabase REST, чтобы UI мог показать
+     * пользователю код сервера при ошибке.
+     */
+    suspend fun updateAvatarUrl(userId: String, avatarUrl: String): Pair<Int, String> =
         withContext(Dispatchers.IO) {
-            if (userId.isBlank()) return@withContext false
+            if (userId.isBlank()) return@withContext (400 to "Пустой id пользователя")
             // Никаких локальных путей: только публичная HTTPS-ссылка Storage.
-            val clean = publicHttpsAvatar(avatarUrl) ?: return@withContext false
+            val clean = publicHttpsAvatar(avatarUrl)
+                ?: return@withContext (400 to "Нужна публичная HTTPS-ссылка аватарки")
             val body = JSONObject().put("avatar_url", clean).toString()
-            val (code, _) = request(
+            request(
                 "/rest/v1/profiles?id=eq.${enc(userId)}",
                 "PATCH",
                 body,
                 prefer = "return=minimal"
             )
-            code in 200..299
         }
 
     /**
@@ -1671,6 +1670,35 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
     }
 
+    /**
+     * Реальная загрузка JPEG аватарки в отдельный публичный бакет `avatars`.
+     *
+     * POST /storage/v1/object/avatars/${userId}_${System.currentTimeMillis()}.jpg
+     * После успеха возвращает публичную ссылку с ?t=timestamp.
+     */
+    suspend fun uploadAvatarJpeg(
+        userId: String,
+        bytes: ByteArray,
+        attempts: Int = 3,
+        onProgress: (Int) -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) throw IOException("Неизвестный id пользователя")
+        if (bytes.isEmpty()) throw IOException("Пустой файл")
+        val fileName = "${userId}_${System.currentTimeMillis()}.jpg"
+        val publicUrl = withRetry(attempts) {
+            uploadOnce(
+                bucket = "avatars",
+                objectPath = fileName,
+                mime = "image/jpeg",
+                size = bytes.size.toLong(),
+                upsert = true,
+                onProgress = onProgress,
+                open = { ByteArrayInputStream(bytes) }
+            )
+        }
+        "$publicUrl?t=${System.currentTimeMillis()}"
+    }
+
     /** Папка + уникальное имя файла, как раньше: folder/время-имя.ext */
     private fun buildObjectPath(folder: String, fileName: String): String {
         val safeName = fileName
@@ -1721,6 +1749,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     }
 
     private fun uploadOnce(
+        bucket: String = "apks",
         objectPath: String,
         mime: String,
         size: Long,
@@ -1730,9 +1759,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     ): String {
         if (!isConfigured) throw IOException("Supabase не настроен")
 
+        val safeBucket = bucket.trim().trim('/').ifBlank { "apks" }
+        val encodedBucket = Uri.encode(safeBucket)
         val encoded = objectPath.split("/").joinToString("/") { Uri.encode(it) }
+        val downloadUrl = "$base/storage/v1/object/public/$encodedBucket/$encoded"
 
-        val connection = URL("$base/storage/v1/object/apks/$encoded")
+        val connection = URL("$base/storage/v1/object/$encodedBucket/$encoded")
             .openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -1781,12 +1813,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 ?.use { it.readText() }
                 ?: ""
             if (code == 404) {
-                throw IOException("Bucket apks не создан: Supabase → Storage → New bucket → apks → Public")
+                throw IOException("Bucket $safeBucket не создан: Supabase → Storage → New bucket → $safeBucket → Public")
             }
-            if (code !in 200..299) throw IOException("Storage $code: ${text.take(160)}")
+            if (code !in 200..299) throw IOException("Storage POST $code: ${text.take(160)}")
 
             onProgress(100)
-            return "$base/storage/v1/object/public/apks/$encoded"
+            return downloadUrl
         } finally {
             connection.disconnect()
         }

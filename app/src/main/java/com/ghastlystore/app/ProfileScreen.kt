@@ -1,6 +1,5 @@
 package com.ghastlystore.app
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -70,17 +69,15 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val profile = state.profile
     val shape = profile?.shape ?: AvatarShapeKind.COOKIE
 
-    // Выбранное фото сначала открывается в квадратном кроппере (как в Telegram),
-    // и только после «Готово» уходит в Storage.
-    var cropUri by remember { mutableStateOf<Uri?>(null) }
-
+    // Выбранное фото сразу читается через contentResolver.openInputStream(uri),
+    // сжимается в JPEG 85% (макс. сторона 512 px) и уходит в бакет avatars.
     val pickAvatar = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) {
             state.toast("Фото не выбрано")
         } else {
-            cropUri = uri
+            state.uploadAvatar(uri)
         }
     }
 
@@ -426,19 +423,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
         )
     }
-
-    // Квадратный кроппер открывается поверх профиля и закрывается сам после
-    // «Готово»; готовая картинка сразу уходит в облако и обновляет UI.
-    cropUri?.let { uri ->
-        AvatarCropperDialog(
-            uri = uri,
-            onCancel = { cropUri = null },
-            onConfirm = { bitmap ->
-                cropUri = null
-                state.uploadAvatarBitmap(bitmap)
-            }
-        )
-    }
 }
 
 /** Маленький восклицательный знак «есть новинки». */
@@ -684,7 +668,7 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Фото сжимается в квадрат 512×512 JPEG и загружается в Supabase Storage.",
+            text = "Фото сжимается в JPEG 512 px (качество 85%) и загружается в Supabase Storage → avatars.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -715,18 +715,20 @@ class StoreState(
             .filter { badges.contains(it) }
             .distinct()
             .take(2)
-        // Локальная копия аватарки (файл или последняя облачная ссылка)
-        // важнее серверной: серверный ответ может быть устаревшим и без
-        // аватарки, и не должен затирать только что выбранное фото.
-        val localAvatar = when {
-            local.avatarUrl.isBlank() -> null
-            local.avatarUrl.startsWith("file:") -> localAvatarUrl(local)
-            else -> local.avatarUrl
+        // Неотправленный локальный файл важнее серверной ссылки, чтобы
+        // фоновая догрузка не потерялась. А вот свежий avatar_url из profiles
+        // важнее старой облачной ссылки в кэше телефона.
+        val pendingLocalFile = if (local.avatarUrl.startsWith("file:")) {
+            localAvatarUrl(local)
+        } else {
+            null
         }
+        val remoteAvatar = remote.avatarUrl.takeIf {
+            it.isNotBlank() && !it.startsWith("file:")
+        }
+        val localPublic = local.avatarUrl.takeIf { it.startsWith("https://") }
         return remote.copy(
-            avatarUrl = localAvatar
-                ?: remote.avatarUrl.takeIf { it.isNotBlank() && !it.startsWith("file:") }
-                ?: "",
+            avatarUrl = pendingLocalFile ?: remoteAvatar ?: localPublic ?: "",
             rotateAvatarShape = local.rotateAvatarShape,
             ghostFrame = local.ghostFrame,
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
@@ -823,6 +825,38 @@ class StoreState(
     }
 
     /**
+     * Реальная загрузка JPEG в бакет `avatars` и точечный PATCH profiles.avatar_url.
+     * При ошибке PATCH показывает Toast с HTTP-кодом сервера и возвращает null.
+     */
+    private suspend fun uploadAvatarToCloud(
+        userId: String,
+        bytes: ByteArray,
+        attempts: Int = 3,
+        onProgress: (Int) -> Unit = {}
+    ): String? {
+        val publicUrl = withContext(Dispatchers.IO) {
+            supabase.uploadAvatarJpeg(
+                userId = userId,
+                bytes = bytes,
+                attempts = attempts,
+                onProgress = onProgress
+            )
+        }
+        val (code, body) = withContext(Dispatchers.IO) {
+            supabase.updateAvatarUrl(userId, publicUrl)
+        }
+        if (code !in 200..299) {
+            val details = body.trim().take(120)
+            toast(
+                "Ошибка сохранения аватарки: profiles HTTP $code" +
+                    if (details.isNotBlank()) " — $details" else ""
+            )
+            return null
+        }
+        return publicUrl
+    }
+
+    /**
      * Загрузка аватарки: сжатие и сеть выполняются на Dispatchers.IO,
      * поэтому интерфейс не зависает, а прогресс гарантированно закрывается.
      */
@@ -848,45 +882,26 @@ class StoreState(
                 // Галереи не обязаны отдавать постоянный доступ: SecurityException
                 // здесь — норма, поэтому просто игнорируем результат.
                 MediaTools.persistPermission(context, uri)
-                val updated = withTimeout(25_000L) {
-                    // Чтение, EXIF-поворот и сжатие — только в IO, максимум 512 px.
+                val publicUrl = withTimeout(25_000L) {
+                    // Чтение байтов через contentResolver.openInputStream(uri),
+                    // EXIF-поворот и JPEG 85% — только в IO, максимум 512 px.
                     val bytes = withContext(Dispatchers.IO) {
                         ImageUtils.compressToJpeg(
                             context,
                             uri,
                             maxSize = 512,
-                            quality = 80,
+                            quality = 85,
                             maxBytes = ImageUtils.AVATAR_MAX_BYTES
                         )
                     }
-                    val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
-                    val uploaded = withContext(Dispatchers.IO) {
-                        supabase.uploadImageBytes(
-                            objectPath = objectPath,
-                            bytes = bytes,
-                            mime = "image/jpeg",
-                            upsert = true,
-                            attempts = 2,
-                            onProgress = { avatarProgress = it }
-                        )
-                    }
-                    // ?t= сбрасывает кэш картинки: аватарка меняется сразу.
-                    val fresh = me.copy(
-                        avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
-                    )
-                    // Публичная ссылка обязательно уходит в profiles.avatar_url
-                    // точечным PATCH по id — именно её увидят другие люди.
-                    val patched = withContext(Dispatchers.IO) {
-                        supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
-                    }
-                    if (!patched) {
-                        // Запасной путь, если PATCH не прошёл (старая схема).
-                        withContext(Dispatchers.IO) {
-                            supabase.upsertProfile(fresh)
-                        }
-                    }
-                    fresh
-                }
+                    uploadAvatarToCloud(
+                        userId = me.id,
+                        bytes = bytes,
+                        attempts = 2,
+                        onProgress = { avatarProgress = it }
+                    ) ?: return@withTimeout null
+                } ?: return@launch
+                val updated = me.copy(avatarUrl = publicUrl)
                 profile = updated
                 profilesById[updated.id] = updated
                 if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
@@ -964,40 +979,18 @@ class StoreState(
                     return@launch
                 }
 
-                val updated = withTimeout(25_000L) {
-                    val objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg"
-                    val uploaded = withContext(Dispatchers.IO) {
-                        supabase.uploadImageBytes(
-                            objectPath = objectPath,
-                            bytes = bytes,
-                            mime = "image/jpeg",
-                            upsert = true,
-                            attempts = 3,
-                            onProgress = { avatarProgress = it }
-                        )
-                    }
-                    val fresh = me.copy(
-                        avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
-                    )
-                    // Сначала PATCH только avatar_url — самый надёжный путь.
-                    val patched = withContext(Dispatchers.IO) {
-                        supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
-                    }
-                    if (!patched) {
-                        // Запасной путь: полный upsert профиля.
-                        withContext(Dispatchers.IO) {
-                            supabase.upsertProfile(fresh)
-                        }
-                    }
-                    // На телефоне оставляем локальный файл: он рисуется сразу
-                    // и не зависит от загрузки картинки из сети. Облачная
-                    // ссылка уже в базе — её увидят другие пользователи.
-                    me.copy(avatarUrl = localUrl)
-                }
-                // Облачная копия готова — фиксируем, чтобы фоновая догрузка
-                // не отправляла этот же файл повторно.
+                val publicUrl = withTimeout(25_000L) {
+                    uploadAvatarToCloud(
+                        userId = me.id,
+                        bytes = bytes,
+                        attempts = 3,
+                        onProgress = { avatarProgress = it }
+                    ) ?: return@withTimeout null
+                } ?: return@launch
+                // Облачная копия готова — везде показываем публичный avatar_url
+                // из profiles (с ?t= против кэша Coil), а не локальный файл.
                 LocalPrefs.setAvatarSynced(context, localUrl)
-                applyAvatar(updated, successMessage = "Аватарка обновлена")
+                applyAvatar(me.copy(avatarUrl = publicUrl), successMessage = "Аватарка обновлена")
             } catch (t: Throwable) {
                 val reason = t.message?.takeIf { it.isNotBlank() } ?: when (t) {
                     is kotlinx.coroutines.TimeoutCancellationException ->
@@ -1038,24 +1031,17 @@ class StoreState(
         avatarRetryJob = scope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                val uploaded = withContext(Dispatchers.IO) {
-                    supabase.uploadImageBytes(
-                        objectPath = "avatars/${me.id}_${System.currentTimeMillis()}.jpg",
-                        bytes = bytes,
-                        mime = "image/jpeg",
-                        upsert = true,
-                        attempts = 3
-                    )
+                val publicUrl = uploadAvatarToCloud(
+                    userId = me.id,
+                    bytes = bytes,
+                    attempts = 3
+                ) ?: return@launch
+                // Облачная копия готова — переключаем профиль на публичный
+                // avatar_url из profiles, чтобы везде грузился именно он.
+                val current = profile?.takeIf { it.id == me.id } ?: me
+                if (current.avatarUrl == me.avatarUrl) {
+                    applyAvatar(current.copy(avatarUrl = publicUrl), successMessage = null)
                 }
-                val fresh = me.copy(avatarUrl = "$uploaded?t=${System.currentTimeMillis()}")
-                val patched = withContext(Dispatchers.IO) {
-                    supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
-                }
-                if (!patched) {
-                    withContext(Dispatchers.IO) { supabase.upsertProfile(fresh) }
-                }
-                // Профиль на телефоне не трогаем: локальный файл уже
-                // отображается, а в базе теперь облачная ссылка.
                 LocalPrefs.setAvatarSynced(context, me.avatarUrl)
             } catch (ignored: Throwable) {
                 // Снова нет связи — попробуем при следующем запуске.
