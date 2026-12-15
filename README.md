@@ -291,11 +291,13 @@ DDL (создание таблиц/колонок) с этим ключом вы
 
 | Таблица | Колонки |
 |---|---|
-| `apps` | `id uuid`, `name`, `category`, `kind`, `status`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `screenshots text[]`, `tags text[]`, `size_mb numeric`, `age_rating`, `downloads int`, `developer_id`, `developer_name`, `author_id`, `is_creator_app bool`, `card_color`, `moderation_status`, `created_at` |
+| `apps` | `id uuid`, `name`, `category`, `kind`, `status`, `version`, `description`, `icon_url`, `apk_url`, `discord_url`, `likes int`, `likes_count int`, `whats_new text`, `screenshots text[]`, `tags text[]`, `size_mb numeric`, `age_rating`, `downloads int`, `developer_id`, `developer_name`, `author_id`, `is_creator_app bool`, `card_color`, `moderation_status`, `created_at` |
 | `notifications` | `id uuid`, `user_id text`, `title`, `body`, `app_id`, `app_name`, `kind`, `is_read bool`, `created_at` |
-| `reviews` | `id uuid`, `app_id uuid`, `author`, `rating smallint`, `comment`, `created_at` |
+| `reviews` | `id uuid`, `app_id uuid`, `author`, `rating smallint`, `comment`, `likes int`, `likes_count int`, `liked_by_author bool`, `created_at` |
 | `news` | `id uuid`, `title`, `content`, `media_url`, `media_type`, `category`, `created_at` |
-| `posts` | `id uuid`, `user_id text`, `username`, `content`, `media_url`, `media_type`, `created_at` |
+| `posts` | `id uuid`, `user_id text`, `username`, `content`, `media_url`, `media_type`, `likes int`, `likes_count int`, `created_at` |
+| `comments` | `id uuid`, `target_type text`, `target_id text`, `user_id text`, `username text`, `body text`, `reply_to_id text`, `reply_to_name text`, `reply_to_text text`, `likes int`, `likes_count int`, `liked_by_author bool`, `created_at` |
+| `likes` | `id uuid`, `user_id text`, `target_type text`, `target_id text`, `created_at` |
 | `profiles` | `id text` (device id), `username`, `bio`, `avatar_url`, `avatar_shape`, `spin_shape bool`, `ghost_frame bool`, `banner`, `banner_color bigint`, `badges text[]`, `selected_badges text[]`, `updated_at` |
 | `reposts` | `id uuid`, `user_id text`, `review_id uuid null`, `post_id uuid null`, `note`, `created_at` |
 
@@ -759,6 +761,152 @@ dev_apply`, `app_id` — id заявителя, `app_name` — его ник. М
 Если аккаунт `!Ghastly` ещё не создан в `profiles`, сначала войдите в него
 в приложении: тогда скрипт привяжет приложения к правильному id автоматически.
 
+## SQL-миграция 0.9.5 (обязательно: лайки, комментарии, «Что нового»)
+
+Выполните в SQL Editor → Run. Скрипт идемпотентный: можно запускать повторно.
+Без него лайки откатываются, комментарии не отправляются, а поле «Что нового»
+не сохраняется — в таблице `likes`/`comments` или колонках `likes_count`,
+`liked_by_author`, `whats_new` возникает ошибка схемы.
+
+Если раньше не выполняли миграции 0.7.0 и 0.9.4 — выполните и их тоже (они
+тоже идемпотентны). Блок уведомлений ниже создаёт `notifications` на случай,
+если миграция 0.9.4 ещё не применялась.
+
+```sql
+-- 1. Приложения: лайки и «Что нового» ----------------------------------------
+alter table public.apps add column if not exists likes integer not null default 0;
+alter table public.apps add column if not exists likes_count integer not null default 0;
+alter table public.apps add column if not exists whats_new text not null default '';
+
+update public.apps
+set likes_count = likes
+where coalesce(likes_count, 0) = 0
+  and coalesce(likes, 0) > 0;
+
+-- 2. Отзывы и посты: счётчики лайков и отметка «Понравилось автору» -----------
+alter table public.reviews add column if not exists likes integer not null default 0;
+alter table public.reviews add column if not exists likes_count integer not null default 0;
+alter table public.reviews add column if not exists liked_by_author boolean not null default false;
+
+alter table public.posts add column if not exists likes integer not null default 0;
+alter table public.posts add column if not exists likes_count integer not null default 0;
+
+update public.reviews
+set likes_count = likes
+where coalesce(likes_count, 0) = 0
+  and coalesce(likes, 0) > 0;
+
+update public.posts
+set likes_count = likes
+where coalesce(likes_count, 0) = 0
+  and coalesce(likes, 0) > 0;
+
+-- 3. Универсальные лайки: кто поставил сердечко -------------------------------
+create table if not exists public.likes (
+    id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    target_type text not null,
+    target_id text not null,
+    created_at timestamptz not null default now(),
+    unique (user_id, target_type, target_id)
+);
+
+alter table public.likes add column if not exists user_id text not null default '';
+alter table public.likes add column if not exists target_type text not null default '';
+alter table public.likes add column if not exists target_id text not null default '';
+alter table public.likes add column if not exists created_at timestamptz not null default now();
+
+create index if not exists likes_user_idx on public.likes (user_id);
+create index if not exists likes_target_idx on public.likes (target_type, target_id);
+
+grant select, insert, update, delete on public.likes to anon, authenticated;
+alter table public.likes enable row level security;
+
+drop policy if exists "likes readable" on public.likes;
+drop policy if exists "likes insertable" on public.likes;
+drop policy if exists "likes updatable" on public.likes;
+drop policy if exists "likes deletable" on public.likes;
+create policy "likes readable" on public.likes for select using (true);
+create policy "likes insertable" on public.likes for insert with check (true);
+create policy "likes updatable" on public.likes for update using (true) with check (true);
+create policy "likes deletable" on public.likes for delete using (true);
+
+-- 4. Комментарии и ответы -----------------------------------------------------
+create table if not exists public.comments (
+    id uuid primary key default gen_random_uuid(),
+    target_type text not null,
+    target_id text not null,
+    user_id text not null,
+    username text not null default 'Пользователь',
+    body text not null default '',
+    reply_to_id text not null default '',
+    reply_to_name text not null default '',
+    reply_to_text text not null default '',
+    likes integer not null default 0,
+    likes_count integer not null default 0,
+    liked_by_author boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
+alter table public.comments add column if not exists target_type text not null default '';
+alter table public.comments add column if not exists target_id text not null default '';
+alter table public.comments add column if not exists user_id text not null default '';
+alter table public.comments add column if not exists username text not null default 'Пользователь';
+alter table public.comments add column if not exists body text not null default '';
+alter table public.comments add column if not exists reply_to_id text not null default '';
+alter table public.comments add column if not exists reply_to_name text not null default '';
+alter table public.comments add column if not exists reply_to_text text not null default '';
+alter table public.comments add column if not exists likes integer not null default 0;
+alter table public.comments add column if not exists likes_count integer not null default 0;
+alter table public.comments add column if not exists liked_by_author boolean not null default false;
+alter table public.comments add column if not exists created_at timestamptz not null default now();
+
+create index if not exists comments_target_idx
+    on public.comments (target_type, target_id, created_at);
+create index if not exists comments_user_idx on public.comments (user_id);
+
+grant select, insert, update, delete on public.comments to anon, authenticated;
+alter table public.comments enable row level security;
+
+drop policy if exists "comments readable" on public.comments;
+drop policy if exists "comments insertable" on public.comments;
+drop policy if exists "comments updatable" on public.comments;
+drop policy if exists "comments deletable" on public.comments;
+create policy "comments readable" on public.comments for select using (true);
+create policy "comments insertable" on public.comments for insert with check (true);
+create policy "comments updatable" on public.comments for update using (true) with check (true);
+create policy "comments deletable" on public.comments for delete using (true);
+
+-- 5. Уведомления об ответах (если миграция 0.9.4 ещё не выполнялась) ----------
+create table if not exists public.notifications (
+    id uuid primary key default gen_random_uuid(),
+    user_id text not null,
+    title text not null default '',
+    body text not null default '',
+    app_id text not null default '',
+    app_name text not null default '',
+    kind text not null default 'info',
+    is_read boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
+alter table public.notifications enable row level security;
+
+drop policy if exists "notifications read" on public.notifications;
+drop policy if exists "notifications insert" on public.notifications;
+drop policy if exists "notifications update" on public.notifications;
+drop policy if exists "notifications delete" on public.notifications;
+create policy "notifications read" on public.notifications for select using (true);
+create policy "notifications insert" on public.notifications for insert with check (true);
+create policy "notifications update" on public.notifications for update using (true) with check (true);
+create policy "notifications delete" on public.notifications for delete using (true);
+
+grant select, insert, update, delete on public.notifications to anon, authenticated;
+
+-- 6. Принудительно обновляем кэш схемы PostgREST ------------------------------
+notify pgrst, 'reload schema';
+```
+
 ## Storage
 
 Публичный bucket **`apks`** создаётся SQL-скриптом выше (или вручную:
@@ -823,7 +971,7 @@ app/src/main/java/com/ghastlystore/app/
 
 ## Ограничения
 
-- Лайк хранит только число (`likes`), без списка «кто лайкнул».
+- Лайки хранятся в `likes` (`user_id`, `target_type`, `target_id`), а счётчики — в `likes_count` (у приложений также в старом поле `likes`).
 - Чужой профиль ищется по `username`: одинаковые ники дадут первый найденный.
 - Без bucket `apks` работают только публикации по ссылке: загрузка файлов
   вернёт ошибку «Bucket apks не создан».
