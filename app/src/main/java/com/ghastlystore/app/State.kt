@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -176,6 +177,8 @@ class StoreState(
     var profileSettingsOpen by mutableStateOf(false)
     var profileSettingsSection by mutableStateOf(SettingsSection.PROFILE)
     var appSettingsOpen by mutableStateOf(false)
+    var promoMessage by mutableStateOf<String?>(null)
+    var promoBusy by mutableStateOf(false)
     var passwordBusy by mutableStateOf(false)
         private set
 
@@ -1553,6 +1556,125 @@ class StoreState(
             title = "Dev-режим включён",
             message = "Публикация приложений доступна. Бейдж Developer выдаётся по заявке"
         )
+    }
+
+    // -------------------------------------------------------------- промокоды
+
+    /**
+     * Бейджи-должности. Их выдаёт только модерация/админка —
+     * никакой промокод не должен открывать роль.
+     */
+    private val roleBadges = setOf(
+        BadgeKind.CREATOR,
+        BadgeKind.MODERATOR,
+        BadgeKind.DEVELOPER
+    )
+
+    /** Служебные слова в value кода: даже «badge» с таким значением не выдаём. */
+    private val roleWords = setOf(
+        "creator", "moderator", "mod", "developer", "dev", "admin", "owner",
+        "staff", "curator", "создатель", "модератор", "разработчик"
+    )
+
+    /**
+     * Промокод из таблицы `promo_codes`. Разрешены только косметика и ивенты:
+     * фоны панельки и обычные бейджи. Должности кодами не выдаются.
+     */
+    fun redeemPromo(raw: String) {
+        if (promoBusy) return
+        val code = raw.trim().uppercase(Locale.US)
+        if (code.isBlank()) {
+            promoMessage = "Введите промокод"
+            return
+        }
+        val current = profile
+        if (current == null) {
+            promoMessage = "Сначала войдите в аккаунт"
+            return
+        }
+        if (!supabase.isConfigured) {
+            promoMessage = "Supabase не настроен"
+            return
+        }
+        promoBusy = true
+        promoMessage = "Проверяем промокод…"
+        scope.launch {
+            try {
+                val promo = withContext(Dispatchers.IO) {
+                    supabase.fetchPromoCode(code)
+                }
+                if (promo == null) {
+                    promoMessage = "Промокод не найден или неактивен"
+                    return@launch
+                }
+                val latest = profile?.takeIf { it.id == current.id } ?: current
+                // creator_only — не роль, а ограничение доступа к коду.
+                if (promo.creatorOnly && !latest.isOwner) {
+                    promoMessage = "Промокод не найден или неактивен"
+                    return@launch
+                }
+                when (promo.rewardType) {
+                    "badge" -> grantCosmeticBadge(promo.rewardValue, latest)
+                    "banner" -> grantPanelBanner(promo.rewardValue, latest)
+                    else -> promoMessage = "Промокоды выдают только бейджи и фоны"
+                }
+            } catch (t: Throwable) {
+                promoMessage = "Не удалось проверить промокод: " +
+                    (t.message?.takeIf { it.isNotBlank() } ?: "ошибка сети")
+            } finally {
+                promoBusy = false
+            }
+        }
+    }
+
+    /** Косметический бейдж из кода. Роли и служебные значения отсекаются. */
+    private fun grantCosmeticBadge(rawValue: String, latest: Profile) {
+        if (isRoleReward(rawValue)) {
+            promoMessage = "Должностные бейджи промокодами не выдаются"
+            return
+        }
+        val badge = BadgeKind.from(rawValue)
+        if (badge == null || badge in roleBadges) {
+            promoMessage = "Должностные бейджи промокодами не выдаются"
+            return
+        }
+        LocalPrefs.setUnlockedBadges(context, LocalPrefs.unlockedBadges(context) + badge)
+        persistProfile(latest.copy(badges = latest.badges + badge))
+        refreshBadgeNotice()
+        showReward(
+            title = "Поздравляем!",
+            message = "Вы получили бейдж «${badge.label}»",
+            badge = badge
+        )
+        promoMessage = "Поздравляем! Вы получили бейдж «${badge.label}»"
+    }
+
+    /** Фон карточной панельки — ивентовая косметика. */
+    private fun grantPanelBanner(rawValue: String, latest: Profile) {
+        val banner = BannerStyle.values().firstOrNull {
+            it != BannerStyle.PLAIN && it.id.equals(rawValue.trim(), ignoreCase = true)
+        }
+        if (banner == null) {
+            promoMessage = "Награда промокода недоступна"
+            return
+        }
+        LocalPrefs.setUnlockedBanners(context, LocalPrefs.unlockedBanners(context) + banner)
+        persistProfile(latest.copy(banner = banner))
+        showReward(
+            title = "Поздравляем!",
+            message = "Вы получили фон панельки «${banner.label}»"
+        )
+        promoMessage = "Поздравляем! Вы получили фон панельки «${banner.label}»"
+    }
+
+    /** true, если значение кода похоже на должность, а не на косметику. */
+    private fun isRoleReward(rawValue: String): Boolean {
+        val value = rawValue.trim().lowercase(Locale.US)
+        if (value.isEmpty()) return true
+        return roleWords.any { word ->
+            value == word || value.startsWith("$word_") || value.startsWith("$word-") ||
+                value.startsWith("${word}.")
+        }
     }
 
     // ------------------------------------------------------------ пароль

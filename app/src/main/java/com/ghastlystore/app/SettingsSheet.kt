@@ -36,9 +36,12 @@ import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -157,6 +160,9 @@ fun AppSettingsSheet(state: StoreState) {
                     state.openNyEvent()
                 }
             )
+
+            Spacer(Modifier.height(18.dp))
+            PromoCard(state = state)
 
             Spacer(Modifier.height(22.dp))
             OutlinedButton(
@@ -1159,11 +1165,104 @@ private fun formatSize(bytes: Long): String {
     }
 }
 
+// --------------------------------------------------------- промокод
+
+/**
+ * Карточка промокода: только косметика и ивентовые подарки.
+ * Должности и служебные бейджи кодами не выдаются — это делает модерация.
+ */
+@Composable
+private fun PromoCard(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    var code by remember { mutableStateOf("") }
+    val message = state.promoMessage
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = c.surfaceContainerLow
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(c.secondaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Redeem,
+                        contentDescription = null,
+                        tint = c.onSecondaryContainer,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Промокод",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Косметика, фоны и ивентовые подарки. " +
+                            "Должности кодами не выдаются.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            FormField(
+                value = code,
+                onValueChange = { if (it.length <= 32) code = it.uppercase(Locale.US) },
+                label = "Введите код",
+                keyboardType = KeyboardType.Ascii,
+                enabled = !state.promoBusy
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    state.redeemPromo(code)
+                    code = ""
+                },
+                enabled = code.isNotBlank() && !state.promoBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                contentPadding = PaddingValues(vertical = 12.dp)
+            ) {
+                if (state.promoBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = c.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    text = if (state.promoBusy) "Проверяем…" else "Активировать",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (message != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (message.startsWith("Поздравляем")) c.primary else c.error
+                )
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------ подписи
 
 @Composable
-private fun SectionLabel(title: String, subtitle: String) {
-    Text(
+private fun SectionLabel(title: String, subtitle: String) {    Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.ExtraBold
