@@ -123,6 +123,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Шапка ----------
             item {
+              ShatterPiece(seed = 11) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -183,6 +184,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         )
                     }
                 }
+              }
             }
 
             // ---------- Модерация ----------
@@ -350,6 +352,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Кнопка ----------
             item {
+              ShatterPiece(seed = 12) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                     if (app.inDevelopment) {
                         Button(
@@ -407,6 +410,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         }
                     }
                 }
+              }
             }
 
             // ---------- Скриншоты ----------

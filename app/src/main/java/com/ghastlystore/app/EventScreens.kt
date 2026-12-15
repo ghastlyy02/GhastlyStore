@@ -1,6 +1,5 @@
 package com.ghastlystore.app
 
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Star
@@ -63,168 +61,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-
-// ---------------------------------------------------------------- серии
-
-/** Экран серий-«огоньков»: сколько дней подряд человек заходит в приложение. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun StreakSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = { state.streakOpen = false },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 30.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.error,
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(
-                        text = "Серии",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Огоньки за ежедневные заходы",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = "${state.streakDays}",
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Black,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = if (state.streakDays == 1) "день подряд" else "дней подряд",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(18.dp))
-            WeekStrip(days = state.streakDays)
-            Spacer(Modifier.height(18.dp))
-
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    StreakHint("Заходите каждый день — огонёк растёт.")
-                    StreakHint("Пропустили день — серия начнётся заново.")
-                    StreakHint("Скоро серии будут давать сезонные бонусы.")
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Button(
-                onClick = { state.streakOpen = false },
-                modifier = Modifier.fillMaxWidth(),
-                shape = SmallShape,
-                contentPadding = PaddingValues(vertical = 12.dp)
-            ) {
-                Text("Понятно", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeekStrip(days: Int) {
-    val lit = (days % 8).let { if (it == 0 && days > 0) 7 else it }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        for (index in 0 until 7) {
-            val active = index >= 7 - lit
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = if (active) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = if (active) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StreakHint(text: String) {
-    Row(
-        modifier = Modifier.padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.Rounded.LocalFireDepartment,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
 // ------------------------------------------------------- новогодний ивент
 
@@ -453,8 +295,9 @@ fun FunZoneScreen(state: StoreState) {
     var complimentIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % compliments.size) }
     var factIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % funFacts.size) }
     var hugPulse by remember { mutableStateOf(0) }
-    // Рассыпание живёт только пока экран открыт: закрыли и открыли — всё на месте.
-    var scattered by remember { mutableStateOf(false) }
+    // Рассыпание теперь глобальное: контроллер общий для всех экранов.
+    val shatter = LocalShatter.current
+    val scattered = shatter.active
     val hugScale by animateFloatAsState(
         targetValue = if (hugPulse % 2 == 0) 1f else 0.86f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
@@ -505,7 +348,7 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(6.dp))
 
                 // ---------------- тумблеры фич ----------------
-                ScatterItem(scattered = scattered, index = 0) {
+                ShatterPiece(controller = shatter, seed = 0) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -533,7 +376,7 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(12.dp))
 
                 // ---------------- печенька дня ----------------
-                ScatterItem(scattered = scattered, index = 1) {
+                ShatterPiece(controller = shatter, seed = 1) {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -573,7 +416,7 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(12.dp))
 
                 // ---------------- комплимент и объятие ----------------
-                ScatterItem(scattered = scattered, index = 2) {
+                ShatterPiece(controller = shatter, seed = 2) {
                     Column {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
@@ -627,7 +470,7 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(18.dp))
 
                 // ---------------- примерка фигур ----------------
-                ScatterItem(scattered = scattered, index = 3) {
+                ShatterPiece(controller = shatter, seed = 3) {
                     Column {
                         Text(
                             text = "Примерь фигуру",
@@ -674,7 +517,7 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(18.dp))
 
                 // ---------------- фан-факт ----------------
-                ScatterItem(scattered = scattered, index = 4) {
+                ShatterPiece(controller = shatter, seed = 4) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -715,11 +558,10 @@ fun FunZoneScreen(state: StoreState) {
                 Spacer(Modifier.height(18.dp))
 
                 // ---------------- рассыпать интерфейс ----------------
-                ScatterItem(scattered = scattered, index = 5) {
+                ShatterPiece(controller = shatter, seed = 5) {
                     Column {
                         Button(
-                            onClick = { scattered = true },
-                            enabled = !scattered,
+                            onClick = { shatter.toggle() },
                             modifier = Modifier.fillMaxWidth(),
                             shape = SmallShape,
                             contentPadding = PaddingValues(vertical = 13.dp)
@@ -731,13 +573,15 @@ fun FunZoneScreen(state: StoreState) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (scattered) "Уже рассыпано" else "Рассыпать интерфейс",
+                                text = if (scattered) "Собрать интерфейс" else "Рассыпать интерфейс",
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Решается перезаходом.",
+                            text = "Работает на любом экране. Наклоняйте телефон — " +
+                                "элементы падают в сторону наклона, упираются в края " +
+                                "и остаются кликабельными.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -748,7 +592,7 @@ fun FunZoneScreen(state: StoreState) {
 
                 Spacer(Modifier.height(18.dp))
 
-                ScatterItem(scattered = scattered, index = 6) {
+                ShatterPiece(controller = shatter, seed = 6) {
                     Text(
                         text = "Пасхалки живут здесь: Коната, «Материал Слоп» и " +
                             "рассыпающийся интерфейс. Секретов больше, чем кажется.",
@@ -807,50 +651,5 @@ private fun FunToggle(
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-/**
- * Ускорение без плавного старта: скорость растёт линейно, как при свободном
- * падении (t²), поэтому элементы «падают», а не «выезжают».
- */
-private val GravityEasing = object : Easing {
-    override fun transform(fraction: Float): Float = fraction * fraction
-}
-
-/**
- * Блок «Смешнявок», который умеет рассыпаться: при scattered = true
- * падает вниз с ускорением (гравитация), своим наклоном и сносом.
- * Скорость и задержка зависят от index — элементы падают не синхронно.
- * graphicsLayer не трогает раскладку, поэтому скролл остаётся рабочим.
- */
-@Composable
-private fun ScatterItem(
-    scattered: Boolean,
-    index: Int,
-    content: @Composable () -> Unit
-) {
-    val density = LocalDensity.current
-    val fall = with(density) { 1250.dp.toPx() }
-    val drift = with(density) { (((index % 3) - 1) * 46).dp.toPx() }
-    val spin = if (index % 2 == 0) 13f + index * 3.5f else -11f - index * 3f
-    val progress by animateFloatAsState(
-        targetValue = if (scattered) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 820 + (index % 4) * 140,
-            delayMillis = (index % 6) * 55,
-            easing = GravityEasing
-        ),
-        label = "scatter$index"
-    )
-    Box(
-        modifier = Modifier.graphicsLayer {
-            translationY = progress * fall
-            translationX = progress * drift
-            rotationZ = progress * spin
-            alpha = 1f - progress * 0.62f
-        }
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) { content() }
     }
 }

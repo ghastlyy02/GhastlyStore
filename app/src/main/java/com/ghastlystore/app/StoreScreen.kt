@@ -156,7 +156,10 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         }
 
         items(list, key = { it.id }) { app ->
-            StoreRow(state = state, app = app)
+            // Карточки каталога участвуют в глобальном рассыпании.
+            ShatterPiece(seed = app.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
+                StoreRow(state = state, app = app)
+            }
         }
     }
 }

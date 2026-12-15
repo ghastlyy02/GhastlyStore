@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,13 +142,15 @@ fun ChatScreen(state: StoreState) {
                         if (message == null) {
                             DayDivider(label = entry.dayLabel.orEmpty())
                         } else {
-                            ChatMessageRow(
-                                state = state,
-                                message = message,
-                                mine = message.senderId == myId,
-                                peer = peer,
-                                lastInSeries = entry.lastInSeries
-                            )
+                            ShatterPiece(seed = message.id.hashCode()) {
+                                ChatMessageRow(
+                                    state = state,
+                                    message = message,
+                                    mine = message.senderId == myId,
+                                    peer = peer,
+                                    lastInSeries = entry.lastInSeries
+                                )
+                            }
                         }
                     }
                 }
@@ -259,42 +260,8 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (state.streakDays > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        StreakChip(days = state.streakDays) { state.openStreak() }
-                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StreakChip(days: Int, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .height(19.dp)
-            .springClick(onClick),
-        shape = PillShape,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Rounded.LocalFireDepartment,
-                contentDescription = "Серия",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(11.dp)
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = "$days",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Black
-            )
         }
     }
 }

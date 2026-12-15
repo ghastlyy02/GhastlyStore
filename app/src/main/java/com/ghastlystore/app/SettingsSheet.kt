@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -327,11 +328,6 @@ private fun SettingsHero(state: StoreState) {
                 state.appSettingsOpen = false
                 state.openNotifications()
             }
-        )
-        QuickLink(
-            icon = Icons.Rounded.LocalFireDepartment,
-            label = "Серия · ${state.streakDays}",
-            onClick = { state.openStreak() }
         )
     }
 }
@@ -662,29 +658,11 @@ private fun SectionsBento(state: StoreState, onAbout: () -> Unit) {
                 contentColor = c.onSecondaryContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(112.dp),
+                    .height(150.dp),
                 iconSize = 78.dp,
                 onClick = {
                     state.appSettingsOpen = false
                     state.tab = AppTab.FEED
-                }
-            )
-            BentoTile(
-                title = "Серии",
-                subtitle = if (state.streakDays > 1) {
-                    "${state.streakDays} дней подряд"
-                } else {
-                    "Огоньки активности"
-                },
-                icon = Icons.Rounded.LocalFireDepartment,
-                container = c.errorContainer,
-                contentColor = c.onErrorContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                onClick = {
-                    state.appSettingsOpen = false
-                    state.openStreak()
                 }
             )
         }
@@ -755,8 +733,11 @@ private fun BentoTile(
     badge: String? = null,
     onClick: () -> Unit
 ) {
+    // Каждая плитка настроек — отдельный «осколок» глобального рассыпания.
+    ShatterPiece(seed = title.hashCode(), modifier = modifier) {
     Box(
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxSize()
             .clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.linearGradient(
@@ -817,6 +798,7 @@ private fun BentoTile(
                 }
             }
         }
+    }
     }
 }
 

@@ -149,8 +149,10 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
         itemsIndexed(
             items = visible,
             key = { index, post -> "feed_${post.id}_$index" }
-        ) { _, post ->
-            PostCard(state = state, post = post)
+        ) { index, post ->
+            ShatterPiece(seed = index * 31 + post.id.hashCode()) {
+                PostCard(state = state, post = post)
+            }
         }
     }
 }

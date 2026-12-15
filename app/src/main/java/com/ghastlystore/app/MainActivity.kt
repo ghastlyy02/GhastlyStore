@@ -58,6 +58,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -134,7 +135,13 @@ fun GhastlyStoreApp() {
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
-            AppRoot(state = state, snackbar = snackbar)
+            // Рассыпание включается глобально: контроллер и сенсор живут
+            // над всем деревом, поэтому эффект доступен любому экрану.
+            val shatter = remember { ShatterController() }
+            GravitySensorEffect(shatter)
+            CompositionLocalProvider(LocalShatter provides shatter) {
+                AppRoot(state = state, snackbar = snackbar)
+            }
         }
     }
 }
@@ -175,7 +182,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.repostTarget != null ||
         state.appSettingsOpen ||
         state.profileSettingsOpen ||
-        state.streakOpen ||
         state.nyEventOpen ||
         state.funZoneOpen ||
         state.showOwnerBadge ||
@@ -190,7 +196,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.editingApp != null -> state.closeEditApp()
             state.postComposerOpen -> state.postComposerOpen = false
             state.repostTarget != null -> state.repostTarget = null
-            state.streakOpen -> state.streakOpen = false
             state.nyEventOpen -> state.nyEventOpen = false
             state.funZoneOpen -> state.funZoneOpen = false
             state.appSettingsOpen -> state.appSettingsOpen = false
@@ -365,10 +370,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     if (state.appSettingsOpen) {
         AppSettingsSheet(state)
-    }
-
-    if (state.streakOpen) {
-        StreakSheet(state)
     }
 
     if (state.nyEventOpen) {

@@ -199,7 +199,9 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
         }
 
         items(visible, key = { it.id }) { item ->
-            NewsCard(state, item)
+            ShatterPiece(seed = item.id.hashCode()) {
+                NewsCard(state, item)
+            }
         }
     }
 

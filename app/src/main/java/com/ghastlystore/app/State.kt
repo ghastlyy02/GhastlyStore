@@ -123,9 +123,7 @@ class StoreState(
     var konataEnabled by mutableStateOf(LocalPrefs.konataEnabled(context))
     var materialSlop by mutableStateOf(LocalPrefs.materialSlop(context))
 
-    // Серии (огоньки) и сезонные оверлеи
-    var streakDays by mutableIntStateOf(LocalPrefs.streakDays(context))
-    var streakOpen by mutableStateOf(false)
+    // Сезонные оверлеи
     var nyEventOpen by mutableStateOf(false)
     var funZoneOpen by mutableStateOf(false)
 
@@ -415,7 +413,6 @@ class StoreState(
         devLetter = null
         devRejectOpen = false
         devRejectReason = ""
-        streakOpen = false
         nyEventOpen = false
         funZoneOpen = false
         authMode = AuthMode.LOGIN
@@ -428,8 +425,6 @@ class StoreState(
     }
 
     fun bootstrap() {
-        // Серия заходов: считается один раз за запуск, до любых сетевых дел.
-        streakDays = LocalPrefs.touchStreak(context)
         if (sessionId == null) {
             refreshBadgeNotice()
             return
@@ -815,8 +810,16 @@ class StoreState(
                     val fresh = me.copy(
                         avatarUrl = "$uploaded?t=${System.currentTimeMillis()}"
                     )
-                    withContext(Dispatchers.IO) {
-                        supabase.upsertProfile(fresh)
+                    // Публичная ссылка обязательно уходит в profiles.avatar_url
+                    // точечным PATCH по id — именно её увидят другие люди.
+                    val patched = withContext(Dispatchers.IO) {
+                        supabase.updateAvatarUrl(me.id, fresh.avatarUrl)
+                    }
+                    if (!patched) {
+                        // Запасной путь, если PATCH не прошёл (старая схема).
+                        withContext(Dispatchers.IO) {
+                            supabase.upsertProfile(fresh)
+                        }
                     }
                     fresh
                 }
@@ -1035,11 +1038,6 @@ class StoreState(
         uiStyle = value
         LocalPrefs.setUiStyle(context, value)
         toast("Стиль интерфейса: ${value.label}")
-    }
-
-    fun openStreak() {
-        streakDays = LocalPrefs.touchStreak(context)
-        streakOpen = true
     }
 
     fun openNyEvent() {

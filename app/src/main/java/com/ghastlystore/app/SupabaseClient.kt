@@ -254,8 +254,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         } catch (ignored: Throwable) {
             // Отзывы могли не создаваться — главное удалить приложение.
         }
-        val (code, _) = request("/rest/v1/apps?id=eq.${enc(appId)}", "DELETE")
-        code in 200..299
+        val (code, body) = request("/rest/v1/apps?id=eq.${enc(appId)}", "DELETE")
+        if (code !in 200..299) {
+            // Причину показываем в Toast — молчаливое «не удалилось» бесполезно.
+            throw IOException("Удаление ($code): ${body.take(180)}")
+        }
+        true
     }
 
     suspend fun deleteNews(newsId: String): Boolean = withContext(Dispatchers.IO) {
@@ -1009,8 +1013,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             // останется прежним (on conflict обновляются только переданные
             // колонки). Это ключевое условие, чтобы смена формы/подложки
             // не сбрасывала аватарку.
-            if (profile.avatarUrl.isNotBlank() && !profile.avatarUrl.startsWith("file:")) {
-                put("avatar_url", profile.avatarUrl)
+            val avatar = profile.avatarUrl.trim()
+            // В profiles попадает только настоящий публичный URL. Локальные
+            // file:///content:// пути бесполезны другим людям и запрещены.
+            if (avatar.startsWith("http://") || avatar.startsWith("https://")) {
+                put("avatar_url", avatar)
             }
             put("avatar_shape", profile.shape.id)
             put("rotate_avatar_shape", profile.rotateAvatarShape)
@@ -1080,7 +1087,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
      */
     suspend fun updateAvatarUrl(userId: String, avatarUrl: String): Boolean =
         withContext(Dispatchers.IO) {
-            val body = JSONObject().put("avatar_url", avatarUrl).toString()
+            val clean = avatarUrl.trim()
+            if (userId.isBlank()) return@withContext false
+            // Никаких локальных путей: только публичная ссылка Storage.
+            if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+                return@withContext false
+            }
+            val body = JSONObject().put("avatar_url", clean).toString()
             val (code, _) = request(
                 "/rest/v1/profiles?id=eq.${enc(userId)}",
                 "PATCH",

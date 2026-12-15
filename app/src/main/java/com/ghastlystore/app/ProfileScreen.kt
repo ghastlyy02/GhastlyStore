@@ -297,11 +297,13 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     }
                 } else {
                     items(state.myPosts, key = { it.id }) { post ->
-                        PostCard(
-                            state = state,
-                            post = post,
-                            showAuthor = false
-                        )
+                        ShatterPiece(seed = post.id.hashCode()) {
+                            PostCard(
+                                state = state,
+                                post = post,
+                                showAuthor = false
+                            )
+                        }
                     }
                 }
             }
