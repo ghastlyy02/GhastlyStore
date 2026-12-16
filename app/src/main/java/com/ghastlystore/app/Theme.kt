@@ -2,7 +2,6 @@ package com.ghastlystore.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -251,11 +250,11 @@ private val SlopScheme = lightColorScheme(
 
 /** Углы нулевые: всё прямоугольное, острое и неудобное. */
 private val SlopShapes = Shapes(
-    extraSmall = RectangleShape,
-    small = RectangleShape,
-    medium = RectangleShape,
-    large = RectangleShape,
-    extraLarge = RectangleShape
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp)
 )
 
 /** Кривые шрифты: засечки в заголовках и моноширинный текст. */
