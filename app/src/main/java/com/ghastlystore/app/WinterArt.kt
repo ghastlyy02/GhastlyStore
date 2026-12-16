@@ -507,7 +507,7 @@ fun TopGarlandBar(
         val unit = 1.dp.toPx()
         val swags = 4
         fun wireY(t: Float): Float {
-            val swag = abs(sin(t * PI * swags))
+            val swag = abs(sin(t * PI * swags)).toFloat()
             return h * 0.16f + swag * h * 0.46f
         }
         // Провод.
@@ -578,16 +578,17 @@ fun TopGarlandBar(
 @Composable
 fun CandyCaneReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
     Canvas(modifier = modifier.size(size)) {
-        drawCandyCaneScaled(left = 0f, top = 0f, sizePx = size.minDimension)
+        drawCandyCaneScaled(left = 0f, top = 0f, sizePx = this.size.minDimension)
     }
 }
 
 @Composable
 fun NewYearHatReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
     Canvas(modifier = modifier.size(size)) {
-        val s = size.minDimension
-        val ox = (size.width - s) / 2f
-        val oy = (size.height - s) / 2f
+        val cs = this.size
+        val s = cs.minDimension
+        val ox = (cs.width - s) / 2f
+        val oy = (cs.height - s) / 2f
         val k = s / 100f
         fun x(v: Float) = ox + v * k
         fun y(v: Float) = oy + v * k
@@ -662,7 +663,7 @@ fun GlowingIcicleReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
         label = "icicleGlowAlpha"
     )
     Canvas(modifier = modifier.size(size)) {
-        val s = size.minDimension
+        val s = this.size.minDimension
         val k = s / 100f
         // Сияние.
         drawCircle(
@@ -736,8 +737,9 @@ fun MiniGarlandReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
         label = "miniGarlandPhase"
     )
     Canvas(modifier = modifier.size(size)) {
-        val unit = size.minDimension / 100f
-        fun wireY(t: Float): Float = 22f * unit + abs(sin(t * PI * 2f)) * 24f * unit
+        val unit = this.size.minDimension / 100f
+        fun wireY(t: Float): Float =
+            22f * unit + abs(sin(t * PI * 2f)).toFloat() * 24f * unit
         val wire = Path().apply {
             for (step in 0..48) {
                 val t = step / 48f
@@ -798,11 +800,12 @@ fun MiniGarlandReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
 @Composable
 fun DecoratedTreeReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
     Canvas(modifier = modifier.size(size)) {
+        val cs = this.size
         drawDecoratedTree(
             left = 0f,
             top = 0f,
-            boxWidth = size.width,
-            boxHeight = size.height
+            boxWidth = cs.width,
+            boxHeight = cs.height
         )
     }
 }
@@ -872,9 +875,10 @@ private fun DrawScope.drawDecoratedTree(
 @Composable
 fun SnowflakeTokenReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
     Canvas(modifier = modifier.size(size)) {
-        val s = size.minDimension
-        val cx = size.width / 2f
-        val cy = size.height / 2f
+        val cs = this.size
+        val s = cs.minDimension
+        val cx = cs.width / 2f
+        val cy = cs.height / 2f
         val r = s * 0.42f
         // Токен-медаль.
         drawCircle(
