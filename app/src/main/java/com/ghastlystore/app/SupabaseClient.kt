@@ -99,6 +99,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         authorId: String = "",
         isCreatorApp: Boolean = false,
         cardColor: CardColor = CardColor.STANDARD,
+        winterTheme: WinterTheme = WinterTheme.NONE,
         official: Boolean = false,
         isThirdParty: Boolean = false,
         moderationStatus: ModerationStatus = ModerationStatus.APPROVED
@@ -133,10 +134,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("is_official", official)
             put("is_third_party", isThirdParty)
             put("card_color", cardColor.id)
+            put("winter_theme", winterTheme.id)
             put("moderation_status", moderationStatus.id)
         }
 
         val optional = listOf(
+            "winter_theme",
             "is_third_party",
             "is_official",
             "whats_new",
@@ -204,6 +207,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 official = official,
                 isThirdParty = isThirdParty,
                 cardColor = cardColor,
+                winterTheme = winterTheme,
                 moderationStatus = moderationStatus
             )
         }
@@ -247,6 +251,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         iconUrl: String,
         apkUrl: String,
         cardColor: CardColor,
+        winterTheme: WinterTheme? = null,
         whatsNew: String = "",
         kind: StoreKind? = null,
         authorBadge: String? = null,
@@ -260,6 +265,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("icon_url", iconUrl)
             put("apk_url", apkUrl)
             put("card_color", cardColor.id)
+            winterTheme?.let { put("winter_theme", it.id) }
             put("whats_new", whatsNew.trim())
             // Перенос публикации в другой раздел каталога и галочка автора.
             kind?.let { put("kind", it.id) }
@@ -267,6 +273,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             isThirdParty?.let { put("is_third_party", it) }
         }
         val optional = listOf(
+            "winter_theme",
             "is_third_party",
             "whats_new",
             "card_color",
@@ -2200,6 +2207,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             optString("id") == OFFICIAL_APP_ID ||
             isOwnerName(optString("developer_name")),
         cardColor = CardColor.from(optString("card_color")),
+        winterTheme = WinterTheme.from(optString("winter_theme")),
         moderationStatus = ModerationStatus.from(optString("moderation_status")),
         whatsNew = optString("whats_new").ifBlank { optString("whatsNew") }
     )

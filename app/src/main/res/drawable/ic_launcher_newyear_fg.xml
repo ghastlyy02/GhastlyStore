@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 5: привидение Ghastly в красно-белом колпаке с помпоном. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Тень-подложка -->
+    <path
+        android:fillColor="#33101838"
+        android:pathData="M31,79 L31,54 C31,41 41,32 54,32 C67,32 77,41 77,54 L77,79 L71,74 L65,79 L59,74 L53,79 L47,74 L41,79 L35,74 Z" />
+
+    <!-- Тело привидения -->
+    <path android:pathData="M30,75 L30,51 C30,38.5 40,29.5 54,29.5 C68,29.5 78,38.5 78,51 L78,75 L72,70 L66,75 L60,70 L54,75 L48,70 L42,75 L36,70 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="29"
+                android:endX="54"
+                android:endY="75">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.65" android:color="#FFF6FAFF" />
+                <item android:offset="1" android:color="#FFD9E7FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Блик -->
+    <path android:pathData="M36,51 C36,41 44,34.5 54,34.5 C59,34.5 63.5,36 67,38.5 C62.5,36.6 58,35.8 54,35.8 C44.6,35.8 38,41.2 37.5,50.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="35"
+                android:endX="58"
+                android:endY="47">
+                <item android:offset="0" android:color="#B3FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Глаза -->
+    <path
+        android:fillColor="#FF27345C"
+        android:pathData="M45,54m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+    <path
+        android:fillColor="#FF27345C"
+        android:pathData="M63,54m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M43.6,52.2m-1.2,0a1.2,1.2 0,1 0,2.4 0a1.2,1.2 0,1 0,-2.4 0" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M61.6,52.2m-1.2,0a1.2,1.2 0,1 0,2.4 0a1.2,1.2 0,1 0,-2.4 0" />
+
+    <!-- Улыбка -->
+    <path
+        android:strokeColor="#FF27345C"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M49,61 Q54,66 59,61" />
+
+    <!-- Румянец -->
+    <path
+        android:fillColor="#55FF8EA8"
+        android:pathData="M38.5,60m-3,0a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
+    <path
+        android:fillColor="#55FF8EA8"
+        android:pathData="M69.5,60m-3,0a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
+
+    <!-- Новогодний колпак: красная шапка -->
+    <path android:pathData="M35,34 C38,22 50,16 63,19 C70,21 74,27 78,33 C67,34 49,34 35,37 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="18"
+                android:endX="76"
+                android:endY="34">
+                <item android:offset="0" android:color="#FFFF4D5E" />
+                <item android:offset="0.55" android:color="#FFE11D38" />
+                <item android:offset="1" android:color="#FFB3122A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Складка колпака -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M41,32 C44,24 52,20 60,20 C54,22 48,26 45,33 Z" />
+
+    <!-- Белая пушистая опушка -->
+    <path
+        android:pathData="M32,36 C34,31 48,29 66,30 C72,30 77,32 79,35 C79,39 74,41 66,41 C50,42 36,42 32,40 C31,39 31,37 32,36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="31"
+                android:endX="79"
+                android:endY="41">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="1" android:color="#FFDCE9FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Помпон -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M76,32m-5,0a5,5 0,1 0,10 0a5,5 0,1 0,-10 0" />
+    <path
+        android:fillColor="#FFD6E6FF"
+        android:pathData="M78,34m-2.6,0a2.6,2.6 0,1 0,5.2 0a2.6,2.6 0,1 0,-5.2 0" />
+
+    <!-- Снежинка у ног -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M84,76 L85,79 L88,80 L85,81 L84,84 L83,81 L80,80 L83,79 Z" />
+</vector>

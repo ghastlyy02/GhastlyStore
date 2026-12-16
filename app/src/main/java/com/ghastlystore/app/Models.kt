@@ -559,6 +559,8 @@ class StoreApp(
     val authorId: String = "",
     val isCreatorApp: Boolean = false,
     val cardColor: CardColor = CardColor.STANDARD,
+    /** Колонка `winter_theme`: новогодняя тема оформления карточки. */
+    val winterTheme: WinterTheme = WinterTheme.NONE,
     val moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
     val whatsNew: String = ""
 ) {
@@ -642,6 +644,7 @@ class StoreApp(
         iconUrl: String = this.iconUrl,
         apkUrl: String = this.apkUrl,
         cardColor: CardColor = this.cardColor,
+        winterTheme: WinterTheme = this.winterTheme,
         moderationStatus: ModerationStatus = this.moderationStatus,
         whatsNew: String = this.whatsNew
     ): StoreApp {
@@ -671,6 +674,7 @@ class StoreApp(
             authorId = authorId,
             isCreatorApp = isCreatorApp,
             cardColor = cardColor,
+            winterTheme = winterTheme,
             moderationStatus = moderationStatus,
             whatsNew = whatsNew
         )

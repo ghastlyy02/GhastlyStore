@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 5: зимний сине-снежный фон GhastlyStore с силуэтами снежинок. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="10"
+                android:startY="4"
+                android:endX="98"
+                android:endY="106">
+                <item android:offset="0" android:color="#FF1B2A55" />
+                <item android:offset="0.5" android:color="#FF2D4A8A" />
+                <item android:offset="1" android:color="#FF6C8FD6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Мягкое северное сияние сверху -->
+    <path android:pathData="M0,0h108v44C86,30 64,28 44,36C26,43 12,38 0,30Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="44">
+                <item android:offset="0" android:color="#3366E3FF" />
+                <item android:offset="0.5" android:color="#557CFFD4" />
+                <item android:offset="1" android:color="#33D0B3FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Снежное поле снизу -->
+    <path
+        android:fillColor="#EFFFFFFF"
+        android:pathData="M0,84 C18,78 34,82 52,80 C72,78 90,82 108,78 L108,108 L0,108 Z" />
+    <path
+        android:fillColor="#CCE8F2FF"
+        android:pathData="M0,92 C22,88 44,90 64,89 C82,88 96,90 108,88 L108,108 L0,108 Z" />
+
+    <!-- Крупная фоновая снежинка слева -->
+    <g android:strokeColor="#66FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round">
+        <path android:pathData="M20,30 L20,44" />
+        <path android:pathData="M20,37 L26,31" />
+        <path android:pathData="M20,37 L14,31" />
+        <path android:pathData="M20,37 L26,43" />
+        <path android:pathData="M20,37 L14,43" />
+    </g>
+
+    <!-- Снежинки-звёздочки -->
+    <path
+        android:fillColor="#80FFFFFF"
+        android:pathData="M86,24 L87.2,28.8 L92,30 L87.2,31.2 L86,36 L84.8,31.2 L80,30 L84.8,28.8 Z" />
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M16,74 L17,77.4 L20.4,78.4 L17,79.4 L16,82.8 L15,79.4 L11.6,78.4 L15,77.4 Z" />
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M92,64 L92.8,66.8 L95.6,67.6 L92.8,68.4 L92,71.2 L91.2,68.4 L88.4,67.6 L91.2,66.8 Z" />
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M40,20 L40.7,22.2 L42.9,22.9 L40.7,23.6 L40,25.8 L39.3,23.6 L37.1,22.9 L39.3,22.2 Z" />
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M76,44 L76.6,45.9 L78.5,46.5 L76.6,47.1 L76,49 L75.4,47.1 L73.5,46.5 L75.4,45.9 Z" />
+</vector>

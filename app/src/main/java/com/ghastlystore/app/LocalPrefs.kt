@@ -31,6 +31,7 @@ object LocalPrefs {
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
     private const val KEY_APP_ICON = "app_icon_alias"
+    private const val KEY_SNOWFALL = "new_year_snowfall"
     private const val KEY_CHAT_READ_PREFIX = "chat_read_"
     private const val APK_PACKAGE_PREFIX = "apk_pkg_"
     private const val KEY_LOCAL_REPOSTS = "local_reposts"
@@ -129,6 +130,16 @@ object LocalPrefs {
 
     fun setAppIcon(context: Context, alias: String) {
         prefs(context).edit().putString(KEY_APP_ICON, alias).apply()
+    }
+
+    // ---------- Новогодний снегопад ----------
+
+    /** Глобальный снегопад поверх всех экранов. По умолчанию включён в период ивента. */
+    fun snowfallEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SNOWFALL, true)
+
+    fun setSnowfallEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SNOWFALL, enabled).apply()
     }
 
     // ---------- APK ----------

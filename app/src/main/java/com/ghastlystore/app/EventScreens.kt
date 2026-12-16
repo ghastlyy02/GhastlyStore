@@ -150,7 +150,18 @@ fun NyEventSheet(state: StoreState) {
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            // Живой маскот Гастли в колпаке: тап — подпрыгивает и поздравляет.
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                NewYearGhastlyMascot(
+                    size = 92.dp,
+                    bubbleOffsetY = (-46).dp,
+                    modifier = Modifier.padding(top = 8.dp, end = 6.dp)
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "Готовим зимнее обновление GhastlyStore",
                 style = MaterialTheme.typography.titleMedium,

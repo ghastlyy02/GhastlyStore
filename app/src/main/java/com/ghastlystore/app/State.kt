@@ -43,7 +43,9 @@ data class PublishRequest(
     /** Официальный проект !Ghastly: колонка `is_official`. */
     val official: Boolean = false,
     /** Сделано не мной: колонка `is_third_party`. */
-    val isThirdParty: Boolean = false
+    val isThirdParty: Boolean = false,
+    /** Новогодняя тема карточки: колонка `winter_theme`. */
+    val winterTheme: WinterTheme = WinterTheme.NONE
 ) {
     fun toLocalApp(
         developerId: String,
@@ -70,6 +72,7 @@ data class PublishRequest(
         authorId = developerId,
         isCreatorApp = isCreatorApp,
         cardColor = cardColor,
+        winterTheme = winterTheme,
         official = official,
         isThirdParty = isThirdParty,
         moderationStatus = moderationStatus
@@ -135,6 +138,9 @@ class StoreState(
     // Смешнявки: Коната на волнистой линии и «Материал Слоп».
     var konataEnabled by mutableStateOf(LocalPrefs.konataEnabled(context))
     var materialSlop by mutableStateOf(LocalPrefs.materialSlop(context))
+
+    // Новогодний снегопад поверх всех экранов (до 8 января включительно).
+    var snowfallEnabled by mutableStateOf(LocalPrefs.snowfallEnabled(context))
 
     // Сезонные оверлеи
     var nyEventOpen by mutableStateOf(false)
@@ -1234,6 +1240,12 @@ class StoreState(
         materialSlop = enabled
         LocalPrefs.setMaterialSlop(context, enabled)
         toast(if (enabled) "Материал Слоп включён 💩" else "Нормальная тема вернулась")
+    }
+
+    fun toggleSnowfall(enabled: Boolean) {
+        snowfallEnabled = enabled
+        LocalPrefs.setSnowfallEnabled(context, enabled)
+        toast(if (enabled) "Новогодний снегопад включён ❄" else "Снегопад выключен")
     }
 
     fun toggleAvatarRotation(value: Boolean) {
@@ -2354,6 +2366,7 @@ class StoreState(
                     authorId = userId,
                     isCreatorApp = creator,
                     cardColor = request.cardColor,
+                    winterTheme = request.winterTheme,
                     official = request.official && creator,
                     isThirdParty = request.isThirdParty,
                     moderationStatus = initialStatus
@@ -2673,7 +2686,8 @@ class StoreState(
         whatsNew: String,
         kind: StoreKind = app.kind,
         authorBadge: String = app.authorBadge,
-        isThirdParty: Boolean = app.isThirdParty
+        isThirdParty: Boolean = app.isThirdParty,
+        winterTheme: WinterTheme = app.winterTheme
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
@@ -2729,6 +2743,7 @@ class StoreState(
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
                     cardColor = cardColor,
+                    winterTheme = winterTheme,
                     whatsNew = changes,
                     kind = kind,
                     authorBadge = authorBadge,
@@ -2746,6 +2761,7 @@ class StoreState(
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
                     cardColor = cardColor,
+                    winterTheme = winterTheme,
                     whatsNew = changes,
                     kind = kind,
                     authorBadge = authorBadge,

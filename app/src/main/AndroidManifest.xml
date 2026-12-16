@@ -24,8 +24,8 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!--
-            Четыре сменные иконки рабочего стола. Активен ровно один alias:
-            остальные три приложение выключает через PackageManager.
+            Пять сменных иконок рабочего стола. Активен ровно один alias:
+            остальные приложение выключает через PackageManager.
         -->
 
         <!-- 1. Material You, сине-лавандовый градиент Pixel (по умолчанию) -->
@@ -76,6 +76,20 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_pink"
+            android:label="GhastlyStore"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 5. Новогодняя иконка: привидение в красном колпаке на зимнем фоне -->
+        <activity-alias
+            android:name=".IconNewYear"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_newyear"
             android:label="GhastlyStore"
             android:targetActivity=".MainActivity">
             <intent-filter>

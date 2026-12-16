@@ -358,12 +358,16 @@ fun StoreRow(state: StoreState, app: StoreApp) {
     val titleColor = if (pastel) PastelTitleColor else MaterialTheme.colorScheme.onSurface
     val bodyColor = if (pastel) PastelBodyColor else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(container)
             .springClick { state.openDetail(app) }
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -477,6 +481,12 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                 }
             }
         }
+    }
+    // Векторный новогодний декор выбранной темы поверх карточки.
+    WinterCardDecor(
+        theme = app.winterTheme,
+        modifier = Modifier.matchParentSize()
+    )
     }
 }
 

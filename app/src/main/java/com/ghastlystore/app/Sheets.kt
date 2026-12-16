@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +120,7 @@ fun PublishAppSheet(state: StoreState) {
     var apkFileName by remember { mutableStateOf("") }
     var screenshots by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var cardColor by remember { mutableStateOf(CardColor.STANDARD) }
+    var winterTheme by remember { mutableStateOf(WinterTheme.NONE) }
     var iconUri by remember { mutableStateOf<Uri?>(null) }
     // Официальный проект !Ghastly (колонка is_official) — только для владельца.
     var official by remember { mutableStateOf(false) }
@@ -514,6 +516,12 @@ fun PublishAppSheet(state: StoreState) {
                 enabled = !state.publishing,
                 onSelect = { cardColor = it }
             )
+            Spacer(Modifier.height(16.dp))
+            WinterThemePicker(
+                selected = winterTheme,
+                enabled = !state.publishing,
+                onSelect = { winterTheme = it }
+            )
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
@@ -539,6 +547,7 @@ fun PublishAppSheet(state: StoreState) {
                             ageRating = ageRating,
                             screenshots = screenshots,
                             cardColor = cardColor,
+                            winterTheme = winterTheme,
                             iconUri = iconUri,
                             // Тумблер «Опубликовать в раздел Ghastly» виден только владельцу.
                             official = isOwner && official,
@@ -653,6 +662,98 @@ fun CardColorPicker(
     }
 }
 
+/** Выбор новогодней темы оформления карточки приложения в каталоге. */
+@Composable
+fun WinterThemePicker(
+    selected: WinterTheme,
+    enabled: Boolean = true,
+    onSelect: (WinterTheme) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Новогодняя тема карточки",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "Векторный зимний декор на карточке в каталоге",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            WinterTheme.values().forEach { theme ->
+                val isSelected = theme == selected
+                Column(
+                    modifier = Modifier.width(132.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(66.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                },
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .then(
+                                if (enabled) {
+                                    Modifier.springClick { onSelect(theme) }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        WinterCardDecor(
+                            theme = theme,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (theme == WinterTheme.NONE) {
+                            Text(
+                                text = "Без декора",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = theme.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = selected.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 /** Редактирование своей публикации: обновление APK, иконки и данных. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -677,6 +778,7 @@ fun EditAppSheet(state: StoreState) {
     }
     var iconUrl by remember(app.id) { mutableStateOf(app.iconUrl) }
     var cardColor by remember(app.id) { mutableStateOf(app.cardColor) }
+    var winterTheme by remember(app.id) { mutableStateOf(app.winterTheme) }
     var iconUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkUri by remember(app.id) { mutableStateOf<Uri?>(null) }
     var apkFileName by remember(app.id) { mutableStateOf("") }
@@ -697,6 +799,7 @@ fun EditAppSheet(state: StoreState) {
         sizeMb != initialSize ||
         iconUrl != app.iconUrl ||
         cardColor != app.cardColor ||
+        winterTheme != app.winterTheme ||
         whatsNew != app.whatsNew ||
         kind != app.kind ||
         authorBadge != app.authorBadge ||
@@ -964,6 +1067,12 @@ fun EditAppSheet(state: StoreState) {
                 enabled = !state.editingSaving,
                 onSelect = { cardColor = it }
             )
+            Spacer(Modifier.height(16.dp))
+            WinterThemePicker(
+                selected = winterTheme,
+                enabled = !state.editingSaving,
+                onSelect = { winterTheme = it }
+            )
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
@@ -975,6 +1084,7 @@ fun EditAppSheet(state: StoreState) {
                         sizeMb = sizeMb.replace(',', '.').toFloatOrNull() ?: app.sizeMb,
                         iconUrl = iconUrl.trim(),
                         cardColor = cardColor,
+                        winterTheme = winterTheme,
                         apkUri = apkUri,
                         apkFileName = apkFileName,
                         iconUri = iconUri,

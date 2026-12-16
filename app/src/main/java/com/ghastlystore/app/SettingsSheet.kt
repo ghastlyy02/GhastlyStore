@@ -517,13 +517,50 @@ private fun AppearanceBento(state: StoreState) {
                 style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant
             )
+
+            // Новогодний снегопад: работает везде до 8 января включительно.
+            val nyActive = isNewYearEventActive()
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = c.surfaceContainerLowest.copy(alpha = 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Новогодний снегопад",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (nyActive) {
+                                "Снежинки поверх всех экранов · до 8 января"
+                            } else {
+                                "Ивент завершён · вернётся в декабре"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = nyActive && state.snowfallEnabled,
+                        onCheckedChange = { state.toggleSnowfall(it) },
+                        enabled = nyActive
+                    )
+                }
+            }
         }
     }
 }
 
 // ------------------------------------------------------- иконка приложения
 
-/** Четыре сменные иконки: alias в манифесте + адаптивный ресурс для превью. */
+/** Пять сменных иконок: alias в манифесте + адаптивный ресурс для превью. */
 private enum class AppIconOption(
     val alias: String,
     val title: String,
@@ -532,11 +569,12 @@ private enum class AppIconOption(
     DEFAULT(".IconDefault", "Pixel", R.mipmap.ic_launcher_default),
     MINECRAFT(".IconMinecraft", "Minecraft", R.mipmap.ic_launcher_minecraft),
     IOS26(".IconIos26", "iOS 26", R.mipmap.ic_launcher_ios26),
-    PINK(".IconPink", "Розовая", R.mipmap.ic_launcher_pink)
+    PINK(".IconPink", "Розовая", R.mipmap.ic_launcher_pink),
+    NEW_YEAR(".IconNewYear", "Новогодняя", R.mipmap.ic_launcher_newyear)
 }
 
 /**
- * Бенто-блок «Иконка приложения»: живой предпросмотр четырёх иконок
+ * Бенто-блок «Иконка приложения»: живой предпросмотр пяти иконок
  * и переключение alias через PackageManager (выбор помнит LocalPrefs).
  */
 @Composable
@@ -566,7 +604,7 @@ private fun AppIconBento(state: StoreState) {
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AppIconOption.values().forEach { option ->
                     val active = option.alias == selected
@@ -576,7 +614,7 @@ private fun AppIconBento(state: StoreState) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(58.dp)
+                                .size(52.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
                                     if (active) {
@@ -602,7 +640,7 @@ private fun AppIconBento(state: StoreState) {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            LauncherIconPreview(resId = option.iconRes, size = 46.dp)
+                            LauncherIconPreview(resId = option.iconRes, size = 42.dp)
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(
@@ -646,7 +684,7 @@ private fun LauncherIconPreview(@DrawableRes resId: Int, size: Dp) {
 }
 
 /**
- * Включает выбранный alias и выключает остальные три.
+ * Включает выбранный alias и выключает остальные.
  * DONT_KILL_APP — иначе смена иконки закрывает запущенное приложение.
  */
 private fun applyAppIcon(context: Context, alias: String) {

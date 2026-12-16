@@ -430,6 +430,12 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             }
         }
 
+        // Мягкий новогодний снегопад поверх всех экранов и вкладок.
+        // Canvas не перехватывает нажатия, а после 8 января ивент гаснет сам.
+        if (isNewYearEventActive() && state.snowfallEnabled) {
+            GlobalSnowfallOverlay(modifier = Modifier.fillMaxSize())
+        }
+
         // Верхнее уведомление о награде — не размывается и всегда сверху.
         state.rewardToast?.let { toast ->
             TopRewardToast(toast = toast, onDismiss = { state.dismissReward() })
@@ -653,6 +659,16 @@ private fun AppHeader(state: StoreState) {
                     Spacer(Modifier.width(8.dp))
                     DevBadge()
                 }
+            }
+            // Праздничная гирлянда с переливающимися огоньками в шапке.
+            if (isNewYearEventActive()) {
+                TopGarlandBar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 1.dp),
+                    bulbCount = 10,
+                    height = 12.dp
+                )
             }
             val hint = state.devHint
             Text(
