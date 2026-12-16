@@ -2,7 +2,7 @@ package com.ghastlystore.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
