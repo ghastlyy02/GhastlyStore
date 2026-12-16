@@ -67,6 +67,8 @@ fun KonataOverlay() {
 
     val body = remember { KonataBody() }
     var area by remember { mutableStateOf(IntSize.Zero) }
+    // Режим «Сломать интерфейс»: вместе со всем падает и линия с Конатой.
+    val shatter = LocalShatter.current
 
     var posX by remember { mutableFloatStateOf(0f) }
     var posY by remember { mutableFloatStateOf(0f) }
@@ -139,7 +141,8 @@ fun KonataOverlay() {
                 posX = body.x
                 posY = body.y
                 facing = body.facing
-                tilt = body.tilt
+                // Разрушенный интерфейс «валится» вбок от наклона телефона.
+                tilt = body.tilt + if (shatter.active) shatter.gravityX * 3.2f else 0f
                 phase = body.phase
                 airborne = !body.walking
                 ready = true
@@ -155,6 +158,14 @@ fun KonataOverlay() {
             .padding(bottom = 76.dp)
             .onSizeChanged {
                 if (it.width != area.width || it.height != area.height) area = it
+            }
+            // Линия пола и Коната лежат на одном полу с рассыпавшимся UI:
+            // при включённом эффекте наклон телефона качает и их.
+            .graphicsLayer {
+                if (shatter.active) {
+                    rotationZ = shatter.gravityX * 1.4f
+                    translationX = shatter.gravityX * 5.dp.toPx()
+                }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {

@@ -1,14 +1,14 @@
 package com.ghastlystore.app
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,23 +65,49 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
-/** Нажатие с мягкой пружиной — применяется к карточкам и кнопкам. */
+/**
+ * Мгновенный клик без ripple и без задержки: индикатор Material
+ * не создаётся вовсе, поэтому отклик приходит в том же кадре.
+ */
+fun Modifier.instantClick(onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    this.clickable(
+        interactionSource = interaction,
+        indication = null,
+        onClick = onClick
+    )
+}
+
+/**
+ * Нажатие с мягкой пружиной — применяется к карточкам и кнопкам.
+ *
+ * Масштаб живёт в [Animatable] и читается только внутри `graphicsLayer`,
+ * то есть в фазе отрисовки. Нажатие больше не вызывает ни рекомпозицию,
+ * ни повторный layout — карточка не «дёргает» список при тапе.
+ */
 fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "springPress"
-    )
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> scope.launch {
+                    scale.animateTo(0.965f, spring(dampingRatio = 0.78f, stiffness = 620f))
+                }
+                is PressInteraction.Release,
+                is PressInteraction.Cancel -> scope.launch {
+                    scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                }
+            }
+        }
+    }
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.value
+            scaleY = scale.value
         }
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
@@ -88,19 +115,25 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
 /** Нажатие с мягкой пружиной для премиальных карточек. */
 fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "pressableMaterialScale"
-    )
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> scope.launch {
+                    scale.animateTo(0.965f, spring(dampingRatio = 0.78f, stiffness = 620f))
+                }
+                is PressInteraction.Release,
+                is PressInteraction.Cancel -> scope.launch {
+                    scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                }
+            }
+        }
+    }
     this
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.value
+            scaleY = scale.value
         }
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
@@ -235,7 +268,8 @@ fun LabelChip(
     Surface(
         shape = RoundedCornerShape(9.dp),
         color = container,
-        contentColor = content
+        contentColor = content,
+        modifier = Modifier.slopTilt(2)
     ) {
         Text(
             text = text,
@@ -473,6 +507,7 @@ fun WhatsNewBlock(text: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .slopFrame(3)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(1.dp, Color(0xFF1E9E55).copy(alpha = 0.28f), shape)
@@ -575,9 +610,16 @@ fun CommentSection(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { replyTarget = null }) {
-                        Text("Отмена")
-                    }
+                    Text(
+                        text = "Отмена",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .instantClick { replyTarget = null }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
         }
@@ -720,10 +762,12 @@ private fun CommentRow(
                         compact = true
                     )
                     Spacer(Modifier.width(6.dp))
-                    TextButton(
-                        onClick = onReply,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .instantClick(onReply)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Reply,
@@ -758,6 +802,7 @@ fun ExpressiveIconBubble(
     Surface(
         modifier = modifier
             .size(40.dp)
+            .slopFrame(1)
             .springClick(onClick),
         shape = CircleShape,
         color = c.surfaceContainerHighest.copy(alpha = 0.92f),

@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import android.os.Bundle
+import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,9 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Жёсткий портрет: переворот телефона не должен ни пересоздавать
+        // активити, ни ронять кадры пересчётом раскладки.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         // Глобальный перехватчик вылетов: любой краш покажет экран CrashLog.
         CrashLog.install(applicationContext)
         enableEdgeToEdge()
@@ -338,10 +342,16 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                 snackbarHost = { SnackbarHost(snackbar) },
                 topBar = { AppHeader(state) },
                 bottomBar = {
-                    if (state.detailApp == null && !overlayOpen) AppBottomBar(state)
+                    if (state.detailApp == null && !overlayOpen) {
+                        // Нижняя панель — тоже «осколок»: при включённом
+                        // рассыпании она падает и подпрыгивает вместе со всем.
+                        ShatterPiece(seed = 7331) { AppBottomBar(state) }
+                    }
                 },
                 floatingActionButton = {
-                    if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) AppFab(state)
+                    if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) {
+                        ShatterPiece(seed = 7332) { AppFab(state) }
+                    }
                 }
             ) { innerPadding ->
                 // Каждая вкладка живёт в своём SaveableStateProvider: при переходе

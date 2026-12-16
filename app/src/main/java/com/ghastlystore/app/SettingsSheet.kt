@@ -28,6 +28,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
@@ -128,6 +133,8 @@ fun AppSettingsSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Жест прокрутки контента не должен тянуть саму шторку.
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(top = 12.dp, bottom = 30.dp)
@@ -136,7 +143,6 @@ fun AppSettingsSheet(state: StoreState) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PinnedBackBubble(onClick = dismiss)
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "Настройки",
@@ -144,8 +150,6 @@ fun AppSettingsSheet(state: StoreState) {
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.weight(1f))
-                // Симметричный отступ, чтобы заголовок стоял по центру.
-                Spacer(Modifier.size(40.dp))
             }
             Spacer(Modifier.height(10.dp))
             SettingsHero(state)
@@ -1452,3 +1456,24 @@ private fun SectionLabel(title: String, subtitle: String) {    Text(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
+
+/**
+ * Не даёт `ModalBottomSheet` перехватывать вертикальную прокрутку контента:
+ * весь остаток скролла поглощается, поэтому шторка не тянется пальцем
+ * внутри списка и не закрывается случайно. Закрыть её можно только
+ * кнопкой «Назад» в шапке или системным жестом.
+ */
+fun Modifier.blockSheetDrag(): Modifier = this.nestedScroll(
+    object : NestedScrollConnection {
+        override fun onPreScroll(
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset = Offset.Zero
+
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset = available
+    }
+)

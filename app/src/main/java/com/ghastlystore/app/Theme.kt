@@ -1,6 +1,8 @@
 package com.ghastlystore.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -9,11 +11,26 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
-val CardShape = RoundedCornerShape(28.dp)
+/**
+ * Скругление больших карточек. В «Материале Слопе» углы обнуляются:
+ * карточка становится грубым прямоугольником.
+ */
+val CardShape: RoundedCornerShape
+    @Composable get() = if (LocalSlopStyle.current) {
+        RoundedCornerShape(0.dp)
+    } else {
+        RoundedCornerShape(28.dp)
+    }
 val SmallShape = RoundedCornerShape(16.dp)
 val PillShape = RoundedCornerShape(50)
 val StarAmber = Color(0xFFFFB300)
@@ -186,52 +203,117 @@ private fun schemeFor(theme: UiTheme, dark: Boolean): ColorScheme = when (theme)
 
 // ------------------------------------------------------ «Материал Слоп»
 
+/** Кислотные цвета «слопа» — вырвиглазно и нарочито плохо. */
+val SlopLime = Color(0xFFC6FF00)
+val SlopOlive = Color(0xFF9E9D24)
+val SlopMagenta = Color(0xFFFF00FF)
+val SlopOrange = Color(0xFFFF6D00)
+val SlopInk = Color(0xFF141400)
+
 /**
- * Комично-уродливая схема: грязно-болотный, коричневый и ядовито-жёлтый.
- * Светлая принудительно, чтобы «слоп» было видно на любой системе.
+ * Грязно-болотная схема: ядовито-жёлтая заливка, кислотная маджента
+ * и оранжево-чёрные обводки. Светлая принудительно, чтобы «слоп» было
+ * видно на любой системе.
  */
 private val SlopScheme = lightColorScheme(
-    primary = Color(0xFF7E8E12),
-    onPrimary = Color(0xFF1F2400),
-    primaryContainer = Color(0xFFD2DC4E),
-    onPrimaryContainer = Color(0xFF272B00),
-    secondary = Color(0xFF7A5A2C),
-    onSecondary = Color(0xFFF6E6C4),
-    secondaryContainer = Color(0xFFC9A469),
-    onSecondaryContainer = Color(0xFF33240C),
-    tertiary = Color(0xFFD8BA00),
-    onTertiary = Color(0xFF2B2900),
-    tertiaryContainer = Color(0xFFFFE93B),
-    onTertiaryContainer = Color(0xFF2B2900),
-    background = Color(0xFFEFE9C4),
-    onBackground = Color(0xFF2B290F),
-    surface = Color(0xFFF2ECCB),
-    onSurface = Color(0xFF2B290F),
-    surfaceVariant = Color(0xFFD6D09E),
-    onSurfaceVariant = Color(0xFF4A4723),
-    surfaceContainerLowest = Color(0xFFFAF5D8),
-    surfaceContainerLow = Color(0xFFF2ECCB),
-    surfaceContainer = Color(0xFFEBE4B9),
-    surfaceContainerHigh = Color(0xFFE3DCA9),
-    surfaceContainerHighest = Color(0xFFDCD49A),
-    surfaceDim = Color(0xFFC9C08A),
-    surfaceBright = Color(0xFFFFFBE4),
-    outline = Color(0xFF7B7442),
-    outlineVariant = Color(0xFFB8B183),
-    error = Color(0xFFB3261E),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B)
+    primary = SlopOlive,
+    onPrimary = Color(0xFF000000),
+    primaryContainer = SlopLime,
+    onPrimaryContainer = SlopInk,
+    secondary = SlopMagenta,
+    onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFFFF7AF0),
+    onSecondaryContainer = SlopInk,
+    tertiary = SlopOrange,
+    onTertiary = Color(0xFF000000),
+    tertiaryContainer = Color(0xFFFFB84D),
+    onTertiaryContainer = SlopInk,
+    background = Color(0xFFDDD97A),
+    onBackground = SlopInk,
+    surface = Color(0xFFE6E07A),
+    onSurface = SlopInk,
+    surfaceVariant = SlopLime,
+    onSurfaceVariant = SlopInk,
+    surfaceContainerLowest = Color(0xFFF2EC9A),
+    surfaceContainerLow = Color(0xFFE9E38A),
+    surfaceContainer = Color(0xFFDED86F),
+    surfaceContainerHigh = Color(0xFFD3CC52),
+    surfaceContainerHighest = SlopLime,
+    surfaceDim = Color(0xFFB9B246),
+    surfaceBright = Color(0xFFFFFF9E),
+    outline = SlopOrange,
+    outlineVariant = SlopInk,
+    error = Color(0xFFE0003A),
+    onError = Color(0xFFFFFF00),
+    errorContainer = Color(0xFFFF00AA),
+    onErrorContainer = Color(0xFF000000)
 )
 
-/** Кривые скругления: нарочито неровные углы у всех поверхностей. */
+/** Углы нулевые: всё прямоугольное, острое и неудобное. */
 private val SlopShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp, 13.dp, 3.dp, 11.dp),
-    small = RoundedCornerShape(3.dp, 17.dp, 2.dp, 15.dp),
-    medium = RoundedCornerShape(21.dp, 4.dp, 17.dp, 6.dp),
-    large = RoundedCornerShape(6.dp, 27.dp, 3.dp, 25.dp),
-    extraLarge = RoundedCornerShape(31.dp, 7.dp, 23.dp, 12.dp)
+    extraSmall = RectangleShape,
+    small = RectangleShape,
+    medium = RectangleShape,
+    large = RectangleShape,
+    extraLarge = RectangleShape
 )
+
+/** Кривые шрифты: засечки в заголовках и моноширинный текст. */
+private val SlopTypography = Typography(
+    displayLarge = Typography().displayLarge.copy(fontFamily = FontFamily.Serif),
+    displayMedium = Typography().displayMedium.copy(fontFamily = FontFamily.Serif),
+    displaySmall = Typography().displaySmall.copy(fontFamily = FontFamily.Serif),
+    headlineLarge = Typography().headlineLarge.copy(fontFamily = FontFamily.Serif),
+    headlineMedium = Typography().headlineMedium.copy(fontFamily = FontFamily.Serif),
+    headlineSmall = Typography().headlineSmall.copy(fontFamily = FontFamily.Serif),
+    titleLarge = Typography().titleLarge.copy(fontFamily = FontFamily.Serif),
+    titleMedium = Typography().titleMedium.copy(fontFamily = FontFamily.Monospace),
+    titleSmall = Typography().titleSmall.copy(fontFamily = FontFamily.Monospace),
+    bodyLarge = Typography().bodyLarge.copy(fontFamily = FontFamily.Monospace),
+    bodyMedium = Typography().bodyMedium.copy(fontFamily = FontFamily.Monospace),
+    bodySmall = Typography().bodySmall.copy(fontFamily = FontFamily.Monospace),
+    labelLarge = Typography().labelLarge.copy(fontFamily = FontFamily.Monospace),
+    labelMedium = Typography().labelMedium.copy(fontFamily = FontFamily.Monospace),
+    labelSmall = Typography().labelSmall.copy(fontFamily = FontFamily.Monospace)
+)
+
+/** true, когда включён «Материал Слоп»: используется для перекоса и рамок. */
+val LocalSlopStyle = compositionLocalOf { false }
+
+/**
+ * Перекос «слопа»: у каждой карточки свой угол, поэтому интерфейс
+ * выглядит так, будто его собрали пьяными. Живёт в фазе отрисовки.
+ */
+fun Modifier.slopTilt(seed: Int = 0): Modifier = composed {
+    val slop = LocalSlopStyle.current
+    if (!slop) {
+        this
+    } else {
+        val angle = if (seed % 2 == 0) -1.8f else 1.5f
+        this.graphicsLayer { rotationZ = angle }
+    }
+}
+
+/**
+ * Двойная оранжево-чёрная рамка в 3.dp — главный признак «слопа».
+ * Обычная тема не получает ни рамки, ни смещённой тени.
+ */
+fun Modifier.slopFrame(seed: Int = 0): Modifier = composed {
+    val slop = LocalSlopStyle.current
+    if (!slop) {
+        this
+    } else {
+        this
+            .border(3.dp, SlopOrange)
+            .border(1.dp, SlopInk)
+            .graphicsLayer {
+                // Резкая смещённая тень без размытия.
+                shadowElevation = 0f
+                translationX = if (seed % 2 == 0) 3f else -3f
+                translationY = 3f
+            }
+    }
+}
 
 @Composable
 fun GhastlyTheme(
@@ -240,12 +322,14 @@ fun GhastlyTheme(
     slop: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (slop) SlopScheme else schemeFor(theme, darkTheme),
-        shapes = if (slop) SlopShapes else Shapes(),
-        typography = Typography(),
-        content = content
-    )
+    CompositionLocalProvider(LocalSlopStyle provides slop) {
+        MaterialTheme(
+            colorScheme = if (slop) SlopScheme else schemeFor(theme, darkTheme),
+            shapes = if (slop) SlopShapes else Shapes(),
+            typography = if (slop) SlopTypography else Typography(),
+            content = content
+        )
+    }
 }
 
 /** Мягкий градиент-акцент в стиле Pixel. */

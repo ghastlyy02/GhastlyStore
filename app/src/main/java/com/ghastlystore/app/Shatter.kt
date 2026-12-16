@@ -122,6 +122,9 @@ fun ShatterPiece(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
+    // «Пол» — линия, по которой ходит сидящая Коната: всё рассыпавшееся
+    // падает именно туда, а не в самый низ экрана под навигацией.
+    val floorPx = with(density) { 96.dp.toPx() }
 
     // Позиция элемента в окне до всякой физики: нужна для границ экрана.
     var base by remember { mutableStateOf(Rect.Zero) }
@@ -144,7 +147,7 @@ fun ShatterPiece(
         val leftLimit = -base.left
         val rightLimit = view.width.toFloat() - base.right
         val topLimit = -base.top
-        val bottomLimit = view.height.toFloat() - base.bottom
+        val bottomLimit = view.height.toFloat() - base.bottom - floorPx
         dx = if (leftLimit <= rightLimit) {
             dx.coerceIn(leftLimit, rightLimit)
         } else {
@@ -153,7 +156,7 @@ fun ShatterPiece(
         dy = if (topLimit <= bottomLimit) {
             dy.coerceIn(topLimit, bottomLimit)
         } else {
-            (view.height.toFloat() - base.height) / 2f - base.top
+            (view.height.toFloat() - base.height) / 2f - base.top - floorPx
         }
     }
 
@@ -217,7 +220,7 @@ fun ShatterPiece(
                 val leftLimit = -base.left
                 val rightLimit = view.width.toFloat() - base.right
                 val topLimit = -base.top
-                val bottomLimit = view.height.toFloat() - base.bottom
+                val bottomLimit = view.height.toFloat() - base.bottom - floorPx
 
                 if (leftLimit <= rightLimit) {
                     if (dx < leftLimit) {
@@ -247,7 +250,7 @@ fun ShatterPiece(
                         spin *= 0.8f
                     }
                 } else {
-                    dy = (view.height.toFloat() - base.height) / 2f - base.top
+                    dy = (view.height.toFloat() - base.height) / 2f - base.top - floorPx
                 }
 
                 // Элемент не должен бесконечно дрожать на краю.
@@ -258,7 +261,9 @@ fun ShatterPiece(
 
     Box(
         modifier = modifier
-            .zIndex(if (controller.active) 1f else 0f)
+            // Пока идёт рассыпание — элемент поверх карточек, подложек и
+            // нижней панели, иначе аватарка «исчезает» внутри баннера.
+            .zIndex(if (controller.active) 120f else 0f)
             .onGloballyPositioned { base = it.boundsInWindow() }
             .graphicsLayer {
                 translationX = dx

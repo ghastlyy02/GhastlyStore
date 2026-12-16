@@ -75,6 +75,9 @@ import androidx.compose.ui.unit.sp
 fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val profile = state.profile
     val shape = profile?.shape ?: AvatarShapeKind.COOKIE
+    // При «Сломать интерфейс» подложка перестаёт обрезать содержимое:
+    // аватарка падает поверх экрана, а не исчезает внутри баннера.
+    val shatter = LocalShatter.current
 
     // После выбора фото открывается квадратный кроппер как в Telegram:
     // можно двигать и масштабировать снимок, а «Готово» отдаёт Bitmap 512×512.
@@ -109,7 +112,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 bannerColor = profile?.bannerColor ?: 0L,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(CardShape)
+                    .then(if (shatter.active) Modifier else Modifier.clip(CardShape))
             ) {
                 Column(
                     modifier = Modifier
@@ -578,6 +581,8 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Прокрутка внутри шторки не должна тянуть и закрывать её.
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 12.dp, bottom = 32.dp)

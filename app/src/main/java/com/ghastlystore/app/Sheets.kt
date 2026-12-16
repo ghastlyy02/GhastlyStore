@@ -179,6 +179,7 @@ fun PublishAppSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 14.dp)
@@ -614,7 +615,10 @@ fun CardColorPicker(
 @Composable
 fun EditAppSheet(state: StoreState) {
     val app = state.editingApp ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     val context = state.context
 
     var name by remember(app.id) { mutableStateOf(app.name) }
@@ -651,6 +655,7 @@ fun EditAppSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
@@ -920,7 +925,10 @@ fun EditAppSheet(state: StoreState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
 
     ModalBottomSheet(
         onDismissRequest = { state.notificationsOpen = false },
@@ -1002,6 +1010,7 @@ fun NotificationsSheet(state: StoreState) {
                 }
             } else {
                 LazyColumn(
+                    modifier = Modifier.blockSheetDrag(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1157,7 +1166,10 @@ private fun NotificationRow(state: StoreState, note: AppNotification) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishNewsSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     val context = state.context
 
     var title by remember { mutableStateOf("") }
@@ -1185,6 +1197,7 @@ fun PublishNewsSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
@@ -1342,7 +1355,10 @@ fun PublishNewsSheet(state: StoreState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostComposerSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     val context = state.context
     val editing = state.editingPost
 
@@ -1380,6 +1396,7 @@ fun PostComposerSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
@@ -1577,7 +1594,10 @@ fun PostComposerSheet(state: StoreState) {
 @Composable
 fun RepostSheet(state: StoreState) {
     val target = state.repostTarget ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     var note by remember(target.kind, target.targetId) { mutableStateOf(target.note) }
 
     ModalBottomSheet(
@@ -1588,6 +1608,7 @@ fun RepostSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
@@ -1794,7 +1815,10 @@ fun OwnerBadgeDialog(onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthorProfileSheet(state: StoreState, username: String) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     var profile by remember(username) { mutableStateOf<Profile?>(null) }
     var loading by remember(username) { mutableStateOf(state.supabase.isConfigured) }
 

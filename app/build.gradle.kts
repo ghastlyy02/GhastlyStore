@@ -40,8 +40,15 @@ android {
     }
 
     buildTypes {
-        release {
+        // Debug остаётся неминифицированным: сборка быстрее, стектрейсы читаемые.
+        getByName("debug") {
             isMinifyEnabled = false
+        }
+        release {
+            // R8 в release: меньше методов и ресурсов — ART дольше держит
+            // JIT-прогрев и не роняет кадры на первом прокруте.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
