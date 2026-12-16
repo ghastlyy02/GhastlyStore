@@ -327,7 +327,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         } catch (ignored: Throwable) {
             // Отзывы могли не создаваться — главное удалить приложение.
         }
-        val (code, body) = request("/rest/v1/apps?id=eq.${enc(appId)}", "DELETE")
+        val (code, body) = request(
+            "/rest/v1/apps?id=eq.${enc(appId)}",
+            "DELETE",
+            prefer = "return=representation"
+        )
         if (code !in 200..299) {
             // Достаём человекочитаемую причину из ответа Supabase (message/details).
             val reason = try {
@@ -339,6 +343,19 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             throw IOException(
                 "Не удалось удалить ($code)" +
                     if (reason.isNotBlank()) ": ${reason.take(180)}" else ""
+            )
+        }
+        // Supabase с Prefer: return=representation возвращает удалённые строки.
+        // Пустой массив [] при успешном коде значит, что RLS не дал удалить.
+        val deletedRows = try {
+            JSONArray(body).length()
+        } catch (ignored: Throwable) {
+            if (body.isBlank()) 0 else 1
+        }
+        if (deletedRows == 0) {
+            throw IOException(
+                "Нет прав на удаление: сервер не удалил приложение (RLS). " +
+                    "Возможно, оно уже удалено или принадлежит другому аккаунту"
             )
         }
         true

@@ -35,7 +35,8 @@ enum class StoreKind(val label: String, val id: String, val section: String) {
     LAUNCHER("Лаунчер", "launcher", "Лаунчеры"),
     WIDGET("Виджет", "widget", "Виджеты"),
     ICON_PACK("Иконки", "icon_pack", "Иконки"),
-    WALLPAPER("Обои", "wallpaper", "Обои");
+    WALLPAPER("Обои", "wallpaper", "Обои"),
+    CUSTOM_APP("Приложение для кастома", "custom_app", "Кастом");
 
     companion object {
         fun from(raw: String): StoreKind =
@@ -45,7 +46,7 @@ enum class StoreKind(val label: String, val id: String, val section: String) {
         fun sections(): List<StoreKind> = values().toList()
 
         /** APK-разделы: их можно скачать и установить как приложение. */
-        fun apkKinds(): List<StoreKind> = listOf(APP, GAME, LAUNCHER, ICON_PACK)
+        fun apkKinds(): List<StoreKind> = listOf(APP, GAME, LAUNCHER, ICON_PACK, CUSTOM_APP)
     }
 }
 
@@ -603,6 +604,7 @@ class StoreApp(
             StoreKind.WIDGET -> ".KWGT"
             StoreKind.ICON_PACK -> "Иконки"
             StoreKind.LAUNCHER -> "Лаунчер"
+            StoreKind.CUSTOM_APP -> "Кастом"
             else -> "APK"
         }
 

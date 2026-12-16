@@ -116,11 +116,10 @@ fun AvatarCropperDialog(
                         if (cropped != null) {
                             onConfirm(cropped)
                         } else {
-                            android.widget.Toast.makeText(
-                                context,
-                                "Не удалось подготовить фото. Выберите другое",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
+                            TopStatusManager.error(
+                                title = "Не удалось подготовить фото",
+                                subtitle = "Выберите другое изображение"
+                            )
                         }
                     }
                 ) {

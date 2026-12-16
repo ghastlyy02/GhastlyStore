@@ -16,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -238,6 +239,7 @@ class StoreState(
     var editingApp by mutableStateOf<StoreApp?>(null)
     var editingSaving by mutableStateOf(false)
     var editingProgress by mutableIntStateOf(0)
+    private var editingAppJob: Job? = null
     var deletingApp by mutableStateOf(false)
     var moderationBusyId by mutableStateOf<String?>(null)
 
@@ -289,6 +291,7 @@ class StoreState(
 
     // Публикация
     var publishing by mutableStateOf(false)
+    private var publishAppJob: Job? = null
     var publishAppProgress by mutableIntStateOf(0)
     var publishNewsProgress by mutableIntStateOf(0)
 
@@ -311,7 +314,8 @@ class StoreState(
         get() = profile?.ghostFrame == true && isOwner
 
     fun toast(message: String) {
-        scope.launch { snackbar.showSnackbar(message) }
+        // Верхняя Material-пилюля вместо белой системной плашки снизу.
+        TopStatusManager.notify(message)
     }
 
     // --------------------------------------------------------- онлайн-статус
@@ -2409,6 +2413,14 @@ class StoreState(
 
     // ------------------------------------------------------------ публикация
 
+    /** Мгновенно отменяет текущую загрузку публикации и сбрасывает флаги. */
+    fun cancelPublishing() {
+        publishAppJob?.cancel()
+        publishAppJob = null
+        publishing = false
+        publishAppProgress = 0
+    }
+
     fun publishApp(request: PublishRequest) {
         if (publishing) return
         if (!canPublishApps) {
@@ -2449,7 +2461,7 @@ class StoreState(
             StoreKind.WIDGET -> "application/octet-stream"
             else -> "application/vnd.android.package-archive"
         }
-        scope.launch {
+        val job = scope.launch {
             try {
                 val apkUrl = if (request.apkUri != null) {
                     supabase.uploadUri(
@@ -2543,13 +2555,19 @@ class StoreState(
                 } else {
                     toast("«${created.name}» опубликовано")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось опубликовать")
             } finally {
-                publishing = false
-                publishAppProgress = 0
+                if (publishAppJob == coroutineContext[Job]) {
+                    publishing = false
+                    publishAppProgress = 0
+                    publishAppJob = null
+                }
             }
         }
+        publishAppJob = job
     }
 
     // ------------------------------------------------------- уведомления
@@ -2792,7 +2810,17 @@ class StoreState(
     }
 
     fun closeEditApp() {
-        if (!editingSaving) editingApp = null
+        // Закрытие редактора во время загрузки мгновенно отменяет сохранение.
+        if (editingSaving) cancelEditing()
+        editingApp = null
+    }
+
+    /** Отменяет текущее сохранение редактора и сбрасывает индикаторы загрузки. */
+    fun cancelEditing() {
+        editingAppJob?.cancel()
+        editingAppJob = null
+        editingSaving = false
+        editingProgress = 0
     }
 
     /**
@@ -2867,7 +2895,7 @@ class StoreState(
         }
         editingSaving = true
         editingProgress = 0
-        scope.launch {
+        val job = scope.launch {
             try {
                 val newApkUrl = if (apkUri != null) {
                     supabase.uploadUri(
@@ -2942,13 +2970,19 @@ class StoreState(
                     else "Приложение обновлено"
                 )
                 if (updated.pending) notifyModerators(updated)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось сохранить изменения")
             } finally {
-                editingSaving = false
-                editingProgress = 0
+                if (editingAppJob == coroutineContext[Job]) {
+                    editingSaving = false
+                    editingProgress = 0
+                    editingAppJob = null
+                }
             }
         }
+        editingAppJob = job
     }
 
     /** Модератору: сохранить APK в Downloads без запуска установки. */

@@ -1,5 +1,9 @@
 package com.ghastlystore.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -20,13 +24,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Reply
 import androidx.compose.material.icons.rounded.Star
@@ -65,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -136,6 +147,203 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
             scaleY = scale.value
         }
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
+
+// ------------------------------------------------- верхние уведомления-пилюли
+
+/** Тип верхнего уведомления: цвет иконки и подпись под заголовком. */
+enum class TopStatusKind { SUCCESS, INFO, ERROR, REWARD }
+
+data class TopStatus(
+    val stamp: Int,
+    val title: String,
+    val subtitle: String,
+    val kind: TopStatusKind
+)
+
+/**
+ * Глобальный менеджер верхних уведомлений. Любое действие приложения
+ * показывает аккуратную пилюлю под статус-баром вместо белого системного
+ * Toast внизу экрана. Пилюля не перехватывает клики и исчезает сама.
+ */
+object TopStatusManager {
+    var current by mutableStateOf<TopStatus?>(null)
+        private set
+
+    private var stamp = 0
+
+    fun show(
+        title: String,
+        subtitle: String = "",
+        kind: TopStatusKind = TopStatusKind.SUCCESS
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        stamp += 1
+        current = TopStatus(
+            stamp = stamp,
+            title = cleanTitle,
+            subtitle = subtitle.trim(),
+            kind = kind
+        )
+    }
+
+    /** Разбирает обычное сообщение на заголовок и подробности и сам выбирает тип. */
+    fun notify(message: String) {
+        val text = message.trim()
+        if (text.isEmpty()) return
+        val lower = text.lowercase()
+        val kind = when {
+            lower.contains("не удалось") ||
+                lower.contains("ошибка") ||
+                lower.contains("нет прав") ||
+                lower.contains("не хватает") ||
+                lower.contains("нельзя") ||
+                lower.contains("заблокирован") ||
+                lower.contains("сбой") ||
+                lower.contains("не получилось") -> TopStatusKind.ERROR
+            lower.contains("награда") ||
+                lower.contains("куплено") ||
+                lower.contains("получено") ||
+                lower.contains("поздрав") ||
+                lower.contains("бейдж") ||
+                lower.contains("подарок") -> TopStatusKind.REWARD
+            else -> TopStatusKind.SUCCESS
+        }
+        val separator = when {
+            text.contains(": ") -> ": "
+            text.contains(" — ") -> " — "
+            else -> ""
+        }
+        val title = if (separator.isEmpty()) text else text.substringBefore(separator)
+        val details = if (separator.isEmpty()) "" else text.substringAfter(separator)
+        show(
+            title = title,
+            subtitle = details.ifBlank { defaultSubtitle(kind) },
+            kind = kind
+        )
+    }
+
+    fun error(title: String, subtitle: String = "") =
+        show(title, subtitle.ifBlank { defaultSubtitle(TopStatusKind.ERROR) }, TopStatusKind.ERROR)
+
+    fun success(title: String, subtitle: String = "") =
+        show(title, subtitle.ifBlank { defaultSubtitle(TopStatusKind.SUCCESS) }, TopStatusKind.SUCCESS)
+
+    fun dismiss(target: Int) {
+        if (current?.stamp == target) current = null
+    }
+
+    private fun defaultSubtitle(kind: TopStatusKind): String = when (kind) {
+        TopStatusKind.SUCCESS -> "Готово"
+        TopStatusKind.INFO -> "Подробности"
+        TopStatusKind.ERROR -> "Проверьте действие"
+        TopStatusKind.REWARD -> "Поздравляем!"
+    }
+}
+
+/**
+ * Хост верхних пилюль: вызывается один раз поверх всего интерфейса.
+ * Сама плашка не кликабельна, поэтому не блокирует работу под ней.
+ */
+@Composable
+fun TopStatusHost(modifier: Modifier = Modifier) {
+    val active = TopStatusManager.current
+    var lastShown by remember { mutableStateOf<TopStatus?>(null) }
+    LaunchedEffect(active?.stamp) {
+        val item = active ?: return@LaunchedEffect
+        lastShown = item
+        delay(2500)
+        TopStatusManager.dismiss(item.stamp)
+    }
+    val data = active ?: lastShown
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        AnimatedVisibility(
+            visible = active != null,
+            enter = slideInVertically(
+                animationSpec = androidx.compose.animation.core.tween(240)
+            ) { -it } + fadeIn(androidx.compose.animation.core.tween(180)),
+            exit = fadeOut(androidx.compose.animation.core.tween(160)) +
+                slideInVertically(
+                    animationSpec = androidx.compose.animation.core.tween(200)
+                ) { -it / 2 }
+        ) {
+            if (data != null) TopStatusPill(data)
+        }
+    }
+}
+
+@Composable
+private fun TopStatusPill(status: TopStatus) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = when (status.kind) {
+        TopStatusKind.SUCCESS -> Color(0xFF1E9E55)
+        TopStatusKind.INFO -> scheme.primary
+        TopStatusKind.ERROR -> scheme.error
+        TopStatusKind.REWARD -> Color(0xFFB26A00)
+    }
+    val icon = when (status.kind) {
+        TopStatusKind.SUCCESS -> Icons.Rounded.CheckCircle
+        TopStatusKind.INFO -> Icons.Rounded.Info
+        TopStatusKind.ERROR -> Icons.Rounded.ErrorOutline
+        TopStatusKind.REWARD -> Icons.Rounded.Celebration
+    }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 480.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = status.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (status.subtitle.isNotBlank()) {
+                    Text(
+                        text = status.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

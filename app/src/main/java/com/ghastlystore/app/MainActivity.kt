@@ -153,7 +153,12 @@ fun GhastlyStoreApp() {
             val shatter = remember { ShatterController() }
             GravitySensorEffect(shatter)
             CompositionLocalProvider(LocalShatter provides shatter) {
-                AppRoot(state = state, snackbar = snackbar)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppRoot(state = state, snackbar = snackbar)
+                    // Верхние уведомления-пилюли поверх любого экрана:
+                    // заменяют белые системные Toast снизу.
+                    TopStatusHost(modifier = Modifier.align(Alignment.TopCenter))
+                }
             }
         }
     }

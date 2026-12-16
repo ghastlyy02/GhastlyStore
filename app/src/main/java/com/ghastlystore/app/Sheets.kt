@@ -69,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,6 +105,16 @@ fun PublishAppSheet(state: StoreState) {
     )
     val context = state.context
     val sheetScroll = rememberScrollState()
+
+    // Закрыли шторку во время долгой загрузки — корутина публикации
+    // отменяется сразу, а флаг publishing сбрасывается в false.
+    DisposableEffect(Unit) {
+        onDispose { if (state.publishing) state.cancelPublishing() }
+    }
+    val closeSheet: () -> Unit = {
+        if (state.publishing) state.cancelPublishing()
+        state.showPublishApp = false
+    }
 
     var kind by remember {
         mutableStateOf(if (state.tab == AppTab.GAMES) StoreKind.GAME else StoreKind.APP)
@@ -160,6 +171,7 @@ fun PublishAppSheet(state: StoreState) {
             StoreKind.WIDGET -> listOf("KWGT", "Часы", "Погода", "Музыка")
             StoreKind.ICON_PACK -> listOf("Material You", "Pixel", "Линейные", "3D")
             StoreKind.WALLPAPER -> listOf("Градиенты", "Пейзажи", "Абстракция", "Material You")
+            StoreKind.CUSTOM_APP -> listOf("KWGT", "Персонализация", "Значки", "Виджеты", "Темы")
             else -> appCategories
         }
     }
@@ -177,7 +189,7 @@ fun PublishAppSheet(state: StoreState) {
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!state.publishing) state.showPublishApp = false },
+        onDismissRequest = { closeSheet() },
         sheetState = sheetState,
         dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -199,7 +211,7 @@ fun PublishAppSheet(state: StoreState) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PinnedBackBubble(
-                    onClick = { if (!state.publishing) state.showPublishApp = false }
+                    onClick = { closeSheet() }
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -768,6 +780,12 @@ fun EditAppSheet(state: StoreState) {
     val context = state.context
     val sheetScroll = rememberScrollState()
 
+    // Если редактор закрыт во время сохранения — загрузка отменяется,
+    // индикаторы сбрасываются, вкладки не зависают.
+    DisposableEffect(app.id) {
+        onDispose { if (state.editingSaving) state.cancelEditing() }
+    }
+
     var name by remember(app.id) { mutableStateOf(app.name) }
     var description by remember(app.id) {
         mutableStateOf(app.description)
@@ -808,7 +826,7 @@ fun EditAppSheet(state: StoreState) {
         apkUri != null
     val requestClose: () -> Unit = {
         when {
-            state.editingSaving -> Unit
+            state.editingSaving -> state.closeEditApp()
             dirty -> showResetDialog = true
             else -> state.closeEditApp()
         }
