@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 4: привидение на нежно-розовом фоне Material You. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Мягкая роза-тень под телом -->
+    <path
+        android:fillColor="#33B33A6E"
+        android:pathData="M30,77 L30,53 C30,40.5 40,32 54,32 C68,32 78,40.5 78,53 L78,77 L72,72 L66,77 L60,72 L54,77 L48,72 L42,77 L36,72 Z" />
+
+    <!-- Тело -->
+    <path android:pathData="M30,73 L30,50 C30,37.5 40,29 54,29 C68,29 78,37.5 78,50 L78,73 L72,68 L66,73 L60,68 L54,73 L48,68 L42,73 L36,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="29"
+                android:endX="54"
+                android:endY="73">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.6" android:color="#FFFFF4FA" />
+                <item android:offset="1" android:color="#FFFFDCEE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Блик -->
+    <path android:pathData="M36,49 C36,39 44,33 54,33 C59,33 63.5,34.5 67,37 C62.5,35 58,34.2 54,34.2 C44.6,34.2 38,39.6 37.5,48.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="34"
+                android:endX="58"
+                android:endY="46">
+                <item android:offset="0" android:color="#B3FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Глаза -->
+    <path
+        android:fillColor="#FF7A2C55"
+        android:pathData="M45,48m-3.8,0a3.8,3.8 0,1 0,7.6 0a3.8,3.8 0,1 0,-7.6 0" />
+    <path
+        android:fillColor="#FF7A2C55"
+        android:pathData="M63,48m-3.8,0a3.8,3.8 0,1 0,7.6 0a3.8,3.8 0,1 0,-7.6 0" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M43.6,46.2m-1.2,0a1.2,1.2 0,1 0,2.4 0a1.2,1.2 0,1 0,-2.4 0" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M61.6,46.2m-1.2,0a1.2,1.2 0,1 0,2.4 0a1.2,1.2 0,1 0,-2.4 0" />
+
+    <!-- Улыбка -->
+    <path
+        android:pathData="M48,57.5 Q54,63.5 60,57.5"
+        android:strokeColor="#FF7A2C55"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+
+    <!-- Румянец -->
+    <path
+        android:fillColor="#4DFF5C96"
+        android:pathData="M40,54m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+    <path
+        android:fillColor="#4DFF5C96"
+        android:pathData="M68,54m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+
+    <!-- Сердечко-акцент -->
+    <path
+        android:fillColor="#FFFF5C96"
+        android:pathData="M77,26 C75.8,24 73,24 72.2,26 C71.4,28 73,29.6 77,32.4 C81,29.6 82.6,28 81.8,26 C81,24 78.2,24 77,26 Z" />
+</vector>

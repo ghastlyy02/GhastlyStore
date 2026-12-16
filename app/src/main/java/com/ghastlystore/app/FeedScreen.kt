@@ -151,7 +151,8 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
 
         itemsIndexed(
             items = visible,
-            key = { index, post -> "feed_${post.id}_$index" }
+            // Стабильный ключ по id: карточки не пересоздаются при перезагрузке ленты.
+            key = { _, post -> post.id }
         ) { index, post ->
             ShatterPiece(seed = index * 31 + post.id.hashCode()) {
                 PostCard(state = state, post = post)

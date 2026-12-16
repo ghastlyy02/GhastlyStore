@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 2: пиксельное привидение в стиле Minecraft (сетка 4dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Пиксельная тень -->
+    <path android:fillColor="#33000000" android:pathData="M36,78h44v8h-44z" />
+
+    <!-- Голова-купол -->
+    <path android:fillColor="#FFEDEDED" android:pathData="M40,30h28v4h-28z" />
+    <path android:fillColor="#FFF7F7F7" android:pathData="M36,34h36v4h-36z" />
+    <path android:fillColor="#FFEDEDED" android:pathData="M32,38h44v4h-44z" />
+
+    <!-- Тело -->
+    <path android:pathData="M32,42h44v24h-44z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="42"
+                android:endX="76"
+                android:endY="66">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="1" android:color="#FFE2E2E2" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Пиксельные «рваные» ноги -->
+    <path android:fillColor="#FFF2F2F2" android:pathData="M32,66h8v8h-8z" />
+    <path android:fillColor="#FFE4E4E4" android:pathData="M44,66h8v8h-8z" />
+    <path android:fillColor="#FFF2F2F2" android:pathData="M56,66h8v8h-8z" />
+    <path android:fillColor="#FFE4E4E4" android:pathData="M68,66h8v8h-8z" />
+
+    <!-- Глаза: два пиксельных квадрата -->
+    <path android:fillColor="#FF1B1B1B" android:pathData="M40,46h8v8h-8z" />
+    <path android:fillColor="#FF1B1B1B" android:pathData="M60,46h8v8h-8z" />
+    <!-- Блики в глазах -->
+    <path android:fillColor="#FF6EE06E" android:pathData="M40,46h4v4h-4z" />
+    <path android:fillColor="#FF6EE06E" android:pathData="M60,46h4v4h-4z" />
+
+    <!-- Пиксельный рот -->
+    <path android:fillColor="#FF1B1B1B" android:pathData="M48,58h12v4h-12z" />
+</vector>

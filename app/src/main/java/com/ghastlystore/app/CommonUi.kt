@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -739,4 +741,46 @@ private fun CommentRow(
             }
         }
     }
+}
+
+/**
+ * Круглая «пузырьковая» кнопка в стиле Material You Expressive:
+ * 40dp, тональная поверхность, тонкая обводка и лёгкое пружинное нажатие.
+ */
+@Composable
+fun ExpressiveIconBubble(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
+            .size(40.dp)
+            .springClick(onClick),
+        shape = CircleShape,
+        color = c.surfaceContainerHighest.copy(alpha = 0.92f),
+        contentColor = c.onSurface,
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.28f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/** Тот же пузырёк со стрелкой назад — для прижатых шапок экранов. */
+@Composable
+fun PinnedBackBubble(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ExpressiveIconBubble(
+        icon = Icons.Rounded.ArrowBack,
+        contentDescription = "Назад",
+        onClick = onClick,
+        modifier = modifier
+    )
 }

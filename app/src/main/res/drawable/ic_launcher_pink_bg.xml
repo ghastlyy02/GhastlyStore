@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 4: нежно-розовый Material You фон с сердечками. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="14"
+                android:startY="6"
+                android:endX="96"
+                android:endY="104">
+                <item android:offset="0" android:color="#FFFFF1F8" />
+                <item android:offset="0.45" android:color="#FFFFCFE6" />
+                <item android:offset="1" android:color="#FFFF9FCB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Большое мягкое пятно -->
+    <path android:pathData="M18,14m-24,0a24,24 0,1 0,48 0a24,24 0,1 0,-48 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="18"
+                android:centerY="14"
+                android:gradientRadius="28">
+                <item android:offset="0" android:color="#8CFFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Сердечки -->
+    <path
+        android:fillColor="#4DFF5C96"
+        android:pathData="M26,28 C24.5,25.5 21,25.5 20,28 C19,30.5 21,32.5 26,36 C31,32.5 33,30.5 32,28 C31,25.5 27.5,25.5 26,28 Z" />
+    <path
+        android:fillColor="#3DFF5C96"
+        android:pathData="M84,58 C82.8,56 80,56 79.2,58 C78.4,60 80,61.6 84,64.4 C88,61.6 89.6,60 88.8,58 C88,56 85.2,56 84,58 Z" />
+    <path
+        android:fillColor="#33FF5C96"
+        android:pathData="M88,26 C87.2,24.6 85.2,24.6 84.6,26 C84,27.4 85.2,28.5 88,30.5 C90.8,28.5 92,27.4 91.4,26 C90.8,24.6 88.8,24.6 88,26 Z" />
+
+    <!-- Блёстки -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M30,78 L31.2,81.4 L34.6,82.6 L31.2,83.8 L30,87.2 L28.8,83.8 L25.4,82.6 L28.8,81.4 Z" />
+    <path
+        android:fillColor="#80FFFFFF"
+        android:pathData="M76,20 L77,22.8 L79.8,23.8 L77,24.8 L76,27.6 L75,24.8 L72.2,23.8 L75,22.8 Z" />
+</vector>

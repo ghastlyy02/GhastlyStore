@@ -22,6 +22,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -311,6 +315,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         Modifier
     }
 
+    // Сохраняет состояние каждой вкладки между переключениями.
+    val tabStates = rememberSaveableStateHolder()
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Всё содержимое приложения: при крупном просмотре бейджа размывается.
         Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
@@ -325,15 +332,18 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                     if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) AppFab(state)
                 }
             ) { innerPadding ->
-                // Переключение вкладок мгновенное: без fade/slide-анимации,
-                // которая ощущалась как задержка после тапа.
-                when (state.tab) {
-                    AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
-                    AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
-                    AppTab.NEWS -> NewsScreen(state, innerPadding)
-                    AppTab.FEED -> FeedScreen(state, innerPadding)
-                    AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
-                    AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                // Каждая вкладка живёт в своём SaveableStateProvider: при переходе
+                // экран не пересоздаётся, скролл и поля остаются на месте,
+                // поэтому переключение происходит мгновенно.
+                tabStates.SaveableStateProvider(state.tab.name) {
+                    when (state.tab) {
+                        AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
+                        AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
+                        AppTab.NEWS -> NewsScreen(state, innerPadding)
+                        AppTab.FEED -> FeedScreen(state, innerPadding)
+                        AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
+                        AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                    }
                 }
             }
 
@@ -722,8 +732,16 @@ private fun BottomTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.93f,
+        targetValue = if (pressed) {
+            0.94f
+        } else if (selected) {
+            1f
+        } else {
+            0.96f
+        },
         animationSpec = spring(
             dampingRatio = 0.78f,
             stiffness = 420f
@@ -759,7 +777,12 @@ private fun BottomTab(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
             .background(background)
-            .springClick(onClick)
+            // Явно без ripple: Material-индикатор на тапе оставлял тёмный след.
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

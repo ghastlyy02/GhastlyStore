@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка 3: привидение из матового стекла, стиль iOS 26 Liquid Glass. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Тень под стеклом -->
+    <path
+        android:fillColor="#33101A46"
+        android:pathData="M30,77 L30,53 C30,40.5 40,32 54,32 C68,32 78,40.5 78,53 L78,77 L72,72 L66,77 L60,72 L54,77 L48,72 L42,77 L36,72 Z" />
+
+    <!-- Стеклянное тело -->
+    <path android:pathData="M30,73 L30,50 C30,37.5 40,29 54,29 C68,29 78,37.5 78,50 L78,73 L72,68 L66,73 L60,68 L54,73 L48,68 L42,73 L36,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="29"
+                android:endX="78"
+                android:endY="73">
+                <item android:offset="0" android:color="#CCFFFFFF" />
+                <item android:offset="0.55" android:color="#8CF2F6FF" />
+                <item android:offset="1" android:color="#66D9E4FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Верхний блик: тонкая стеклянная кромка -->
+    <path
+        android:pathData="M30.9,50 C30.9,38 40.6,29.9 54,29.9 C67.4,29.9 77.1,38 77.1,50"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round" />
+
+    <!-- Диагональный глянцевый отблеск -->
+    <path android:pathData="M35,55 C35,42 43,34 54,34 C59,34 63.5,35.5 67,38 L48,60 L38,60 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="44"
+                android:startY="34"
+                android:endX="52"
+                android:endY="60">
+                <item android:offset="0" android:color="#99FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Глаза: полупрозрачные, как в стекле -->
+    <path
+        android:fillColor="#CC1B2A5E"
+        android:pathData="M45,48m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+    <path
+        android:fillColor="#CC1B2A5E"
+        android:pathData="M63,48m-3.6,0a3.6,3.6 0,1 0,7.2 0a3.6,3.6 0,1 0,-7.2 0" />
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M43.6,46.4m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0" />
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M61.6,46.4m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0" />
+
+    <!-- Улыбка -->
+    <path
+        android:pathData="M48,57.5 Q54,63 60,57.5"
+        android:strokeColor="#B31B2A5E"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+
+    <!-- Нижняя стеклянная кромка -->
+    <path
+        android:pathData="M62,71 L66,68 L72,72"
+        android:strokeColor="#80FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+</vector>
