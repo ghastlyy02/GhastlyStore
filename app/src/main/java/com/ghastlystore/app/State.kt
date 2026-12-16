@@ -809,7 +809,7 @@ class StoreState(
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
-            val myName = merged.username
+            val myName = profile?.username.orEmpty()
             repostKeys = supabase.fetchRepostKeys(userId, myName) + LocalPrefs.localReposts(context)
             myReposts = supabase.fetchReposts(userId, myName)
             mergeLocalReposts()
