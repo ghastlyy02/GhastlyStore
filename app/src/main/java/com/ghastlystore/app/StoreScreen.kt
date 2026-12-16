@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,26 +58,34 @@ import java.util.Locale
  */
 @Composable
 fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues) {
-    // «Ghastly» — только официальные проекты !Ghastly, «Все» — весь каталог.
-    var ghastlyOnly by rememberSaveable { mutableStateOf(false) }
-    // Пустой id — раздел «Все».
-    var sectionId by rememberSaveable {
-        mutableStateOf(if (kind == StoreKind.GAME) StoreKind.GAME.id else "")
-    }
+    // По умолчанию всегда открыта вкладка «Ghastly» — и в Приложениях, и в Играх.
+    var ghastlyOnly by rememberSaveable { mutableStateOf(true) }
+    // Пустой id — весь каталог текущей вкладки.
+    var sectionId by rememberSaveable { mutableStateOf("") }
     var sectionsOpen by remember { mutableStateOf(false) }
 
     val section = StoreKind.values().firstOrNull { it.id == sectionId }
-    val kinds = if (section == null) StoreKind.sections() else listOf(section)
 
-    fun pick(list: List<StoreApp>): List<StoreApp> =
-        (if (ghastlyOnly) list.filter { it.official } else list)
-            .filter { it.matchesSearch(state.search) }
-            .distinctBy { it.id }
+    // Жёсткое разделение каталогов: игры живут только во вкладке «Игры».
+    val baseKinds = if (kind == StoreKind.GAME) {
+        listOf(StoreKind.GAME)
+    } else {
+        StoreKind.sections().filterNot { it == StoreKind.GAME }
+    }
+    val kinds = section?.takeIf { baseKinds.contains(it) }?.let { listOf(it) } ?: baseKinds
 
-    val creatorRows = pick(kinds.flatMap { state.creatorApps(it) })
-    val regularRows = pick(kinds.flatMap { state.appsFor(it) }).filterNot { it.fromCreator }
+    // Единый список: без деления на «От создателя» и «От разработчиков».
+    // В «Ghastly» остаются только работы автора !Ghastly (в том числе
+    // старые посты без флага is_official).
+    val rows = kinds
+        .flatMap { state.appsFor(it) }
+        .filter { !ghastlyOnly || it.isGhastlyAuthor }
+        .distinctBy { it.id }
+        // Работы самого Ghastly — сверху, остальное в прежнем порядке.
+        .sortedByDescending { it.isGhastlyAuthor }
+
     val stand = state.officialApp()?.takeIf {
-        !ghastlyOnly && (section == null || section == StoreKind.APP)
+        kind == StoreKind.APP && (section == null || section == StoreKind.APP)
     }
 
     LazyColumn(
@@ -120,6 +129,7 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         item {
             SectionFilterChip(
                 section = section,
+                available = baseKinds,
                 expanded = sectionsOpen,
                 onExpandedChange = { sectionsOpen = it },
                 onSelect = { sectionId = it?.id ?: "" }
@@ -170,39 +180,16 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             item { LoadingRow("Загружаем каталог…") }
         }
 
-        if (creatorRows.isNotEmpty() || stand != null) {
-            item {
-                Text(
-                    text = if (ghastlyOnly) "От Ghastly" else "От создателя",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
-                )
-            }
-            if (stand != null) {
-                item(key = "stand_${stand.id}") {
+        // Карточка-визитка !Ghastly — над общим списком, без заголовков-секций.
+        if (stand != null) {
+            item(key = "stand_${stand.id}") {
+                ShatterPiece(seed = stand.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
                     StoreRow(state = state, app = stand)
-                }
-            }
-            items(creatorRows, key = { it.id }) { creatorApp ->
-                StoreRow(state = state, app = creatorApp)
-            }
-            item {
-                Spacer(Modifier.height(10.dp))
-                if (regularRows.isNotEmpty()) {
-                    Text(
-                        text = "От разработчиков",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
-                    )
                 }
             }
         }
 
-        if (!state.catalogLoading && regularRows.isEmpty() && creatorRows.isEmpty() && stand == null) {
+        if (!state.catalogLoading && rows.isEmpty() && stand == null) {
             item {
                 EmptyHint(
                     icon = if (ghastlyOnly) Icons.Rounded.Star else Icons.Rounded.Apps,
@@ -220,7 +207,7 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             }
         }
 
-        items(regularRows, key = { it.id }) { app ->
+        items(rows, key = { it.id }) { app ->
             // Карточки каталога участвуют в глобальном рассыпании.
             ShatterPiece(seed = app.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
                 StoreRow(state = state, app = app)
@@ -282,6 +269,7 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun SectionFilterChip(
     section: StoreKind?,
+    available: List<StoreKind>,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (StoreKind?) -> Unit
@@ -320,7 +308,7 @@ private fun SectionFilterChip(
                     onExpandedChange(false)
                 }
             )
-            StoreKind.sections().forEach { item ->
+            available.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.section) },
                     onClick = {
@@ -371,9 +359,15 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (app.fromCreator) {
+                if (app.isGhastlyAuthor || app.isBlueAuthor) {
+                    // Зелёная галочка — «сделал сам», синяя — «не моё».
                     Spacer(Modifier.width(5.dp))
-                    VerifiedBadge(size = 15.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = if (app.isBlueAuthor) "Не моё" else "Сделал сам",
+                        tint = if (app.isBlueAuthor) Color(0xFF3B82F6) else Color(0xFF22C55E),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
                 if (state.canEditApp(app)) {
                     Spacer(Modifier.width(6.dp))

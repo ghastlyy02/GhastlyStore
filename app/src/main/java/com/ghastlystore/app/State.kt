@@ -2664,7 +2664,9 @@ class StoreState(
         apkUri: Uri?,
         apkFileName: String,
         iconUri: Uri?,
-        whatsNew: String
+        whatsNew: String,
+        kind: StoreKind = app.kind,
+        authorBadge: String = app.authorBadge
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
@@ -2720,7 +2722,9 @@ class StoreState(
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
                     cardColor = cardColor,
-                    whatsNew = changes
+                    whatsNew = changes,
+                    kind = kind,
+                    authorBadge = authorBadge
                 )
                 if (!ok) {
                     toast("Не удалось сохранить изменения")
@@ -2734,7 +2738,9 @@ class StoreState(
                     iconUrl = newIconUrl,
                     apkUrl = newApkUrl,
                     cardColor = cardColor,
-                    whatsNew = changes
+                    whatsNew = changes,
+                    kind = kind,
+                    authorBadge = authorBadge
                 )
                 // Отклонённую публикацию после правок снова отправляем на проверку.
                 if (app.rejected && !canModerate) {

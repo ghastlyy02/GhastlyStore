@@ -242,7 +242,9 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         iconUrl: String,
         apkUrl: String,
         cardColor: CardColor,
-        whatsNew: String = ""
+        whatsNew: String = "",
+        kind: StoreKind? = null,
+        authorBadge: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("name", name)
@@ -253,8 +255,19 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("apk_url", apkUrl)
             put("card_color", cardColor.id)
             put("whats_new", whatsNew.trim())
+            // Перенос публикации в другой раздел каталога и галочка автора.
+            kind?.let { put("kind", it.id) }
+            authorBadge?.let { put("author_badge", it.trim()) }
         }
-        val optional = listOf("whats_new", "card_color", "size_mb", "icon_url", "apk_url")
+        val optional = listOf(
+            "whats_new",
+            "card_color",
+            "size_mb",
+            "icon_url",
+            "apk_url",
+            "author_badge",
+            "kind"
+        )
         var response = request("/rest/v1/apps?id=eq.${enc(appId)}", "PATCH", payload.toString())
         var removed = 0
         while (response.first !in 200..299 && removed < optional.size) {
@@ -2136,6 +2149,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         developerId = optString("developer_id"),
         developerName = optString("developer_name"),
         official = optBoolean("is_official", false) || optString("id") == OFFICIAL_APP_ID,
+        authorBadge = optString("author_badge"),
         createdAt = optString("created_at"),
         authorId = optString("author_id"),
         isCreatorApp = optBoolean("is_creator_app", false) ||

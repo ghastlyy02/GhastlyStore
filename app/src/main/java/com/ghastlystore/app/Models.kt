@@ -546,6 +546,11 @@ class StoreApp(
     val developerName: String = "",
     /** Колонка `is_official`: проект самого Ghastly, а не сторонняя работа. */
     val official: Boolean = false,
+    /**
+     * Колонка `author_badge`: "green" — сделал сам,
+     * "blue" — не моё (чужая работа), "" — обычная публикация.
+     */
+    val authorBadge: String = "",
     val createdAt: String = "",
     val authorId: String = "",
     val isCreatorApp: Boolean = false,
@@ -564,6 +569,19 @@ class StoreApp(
     val isGame: Boolean get() = kind == StoreKind.GAME
     /** Официальный проект Ghastly: колонка `is_official` в таблице apps. */
     val isOfficial: Boolean get() = official
+
+    /** Зелёная галочка: «сделал сам» — бейдж green, !Ghastly или is_official. */
+    val isGhastlyAuthor: Boolean
+        get() = authorBadge.trim().equals("green", ignoreCase = true) ||
+            (authorBadge.isBlank() && (
+                official ||
+                    developerName.trim().equals("!Ghastly", ignoreCase = true) ||
+                    isOwnerName(developerName)
+                ))
+
+    /** Синяя галочка: «не моё» — чужая работа, выложенная в каталог. */
+    val isBlueAuthor: Boolean
+        get() = authorBadge.trim().equals("blue", ignoreCase = true)
     val isLauncher: Boolean get() = kind == StoreKind.LAUNCHER
     val isWidget: Boolean get() = kind == StoreKind.WIDGET
     val isIconPack: Boolean get() = kind == StoreKind.ICON_PACK
@@ -613,6 +631,8 @@ class StoreApp(
         name: String = this.name,
         description: String = this.description,
         version: String = this.version,
+        kind: StoreKind = this.kind,
+        authorBadge: String = this.authorBadge,
         sizeMb: Float = this.sizeMb,
         iconUrl: String = this.iconUrl,
         apkUrl: String = this.apkUrl,
@@ -640,6 +660,7 @@ class StoreApp(
             developerId = developerId,
             developerName = developerName,
             official = official,
+            authorBadge = authorBadge,
             createdAt = createdAt,
             authorId = authorId,
             isCreatorApp = isCreatorApp,

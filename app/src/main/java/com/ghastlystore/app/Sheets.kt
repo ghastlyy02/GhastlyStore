@@ -636,6 +636,10 @@ fun EditAppSheet(state: StoreState) {
     var apkFileName by remember(app.id) { mutableStateOf("") }
     var whatsNew by remember(app.id) { mutableStateOf(app.whatsNew) }
     var confirmDelete by remember(app.id) { mutableStateOf(false) }
+    // Тип и галочка автора редактируются и у уже опубликованных постов:
+    // так работу можно одним кликом перенести в нужный раздел каталога.
+    var kind by remember(app.id) { mutableStateOf(app.kind) }
+    var authorBadge by remember(app.id) { mutableStateOf(app.authorBadge) }
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) iconUri = uri
@@ -678,6 +682,51 @@ fun EditAppSheet(state: StoreState) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "Тип публикации",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StoreKind.values().forEach { item ->
+                    FilterChip(
+                        selected = kind == item,
+                        onClick = { kind = item },
+                        enabled = !state.editingSaving,
+                        label = { Text(item.section) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Галочка автора",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "green" to "Зелёная · сделал сам",
+                    "blue" to "Синяя · не моё",
+                    "" to "Без галочки"
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = authorBadge == value,
+                        onClick = { authorBadge = value },
+                        enabled = !state.editingSaving,
+                        label = { Text(label) }
+                    )
+                }
+            }
             Spacer(Modifier.height(14.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -817,7 +866,9 @@ fun EditAppSheet(state: StoreState) {
                         apkUri = apkUri,
                         apkFileName = apkFileName,
                         iconUri = iconUri,
-                        whatsNew = whatsNew
+                        whatsNew = whatsNew,
+                        kind = kind,
+                        authorBadge = authorBadge
                     )
                 },
                 enabled = name.isNotBlank() && !state.editingSaving &&
