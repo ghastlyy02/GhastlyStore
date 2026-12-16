@@ -249,7 +249,9 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (entries.isEmpty()) {
+                    if (entries.isEmpty() && state.messagesLoading) {
+                        LoadingRow("Загружаем переписку…")
+                    } else if (entries.isEmpty()) {
                         ChatEmptyHint()
                     } else {
                         LazyColumn(
@@ -1778,7 +1780,8 @@ private fun ChatSearchPanel(state: StoreState) {
         Spacer(Modifier.height(10.dp))
 
         // Ветвление без return: ранний выход из Column разваливает группы.
-        if (state.chatSearchBusy) {
+        // Индикатор показываем только когда старых результатов ещё нет.
+        if (state.chatSearchBusy && state.chatFoundPeople.isEmpty() && state.chatFoundMessages.isEmpty()) {
             LoadingRow("Ищем…")
         } else if (state.chatSearchQuery.trim().length < 2) {
             EmptyHint(

@@ -901,7 +901,9 @@ private fun FrameSection(state: StoreState) {
                     shape = profile.shape,
                     spin = profile.rotateAvatarShape,
                     avatarFrame = profile.avatarFrame,
-                    avatarAccessory = profile.avatarAccessory
+                    avatarAccessory = profile.avatarAccessory,
+                    nyOutline = state.nyOutline,
+                    nyAccessory = state.nyAccessory
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -959,7 +961,9 @@ private fun FrameSection(state: StoreState) {
                         shape = profile.shape,
                         spin = false,
                         avatarFrame = id,
-                        avatarAccessory = ""
+                        avatarAccessory = "",
+                        nyOutline = NyOutline.NONE,
+                        nyAccessory = NyAccessory.NONE
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -1011,7 +1015,9 @@ private fun FrameSection(state: StoreState) {
                         shape = profile.shape,
                         spin = false,
                         avatarFrame = "",
-                        avatarAccessory = id
+                        avatarAccessory = id,
+                        nyOutline = NyOutline.NONE,
+                        nyAccessory = NyAccessory.NONE
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(

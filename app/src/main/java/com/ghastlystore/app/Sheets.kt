@@ -802,10 +802,9 @@ fun EditAppSheet(state: StoreState) {
     var apkFileName by remember(app.id) { mutableStateOf("") }
     var whatsNew by remember(app.id) { mutableStateOf(app.whatsNew) }
     var confirmDelete by remember(app.id) { mutableStateOf(false) }
-    // Тип и галочка автора редактируются и у уже опубликованных постов:
+    // Тип публикации редактируется и у уже опубликованных постов:
     // так работу можно одним кликом перенести в нужный раздел каталога.
     var kind by remember(app.id) { mutableStateOf(app.kind) }
-    var authorBadge by remember(app.id) { mutableStateOf(app.authorBadge) }
     var isThirdParty by remember(app.id) { mutableStateOf(app.isThirdParty) }
     var showResetDialog by remember(app.id) { mutableStateOf(false) }
 
@@ -820,7 +819,6 @@ fun EditAppSheet(state: StoreState) {
         winterTheme != app.winterTheme ||
         whatsNew != app.whatsNew ||
         kind != app.kind ||
-        authorBadge != app.authorBadge ||
         isThirdParty != app.isThirdParty ||
         iconUri != null ||
         apkUri != null
@@ -900,30 +898,6 @@ fun EditAppSheet(state: StoreState) {
                         onClick = { kind = item },
                         enabled = !state.editingSaving,
                         label = { Text(kindTitle(item)) }
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Галочка автора",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    "green" to "Зелёная · сделал сам",
-                    "blue" to "Синяя · не моё",
-                    "" to "Без галочки"
-                ).forEach { (value, label) ->
-                    FilterChip(
-                        selected = authorBadge == value,
-                        onClick = { authorBadge = value },
-                        enabled = !state.editingSaving,
-                        label = { Text(label) }
                     )
                 }
             }
@@ -1108,7 +1082,8 @@ fun EditAppSheet(state: StoreState) {
                         iconUri = iconUri,
                         whatsNew = whatsNew,
                         kind = kind,
-                        authorBadge = authorBadge,
+                        // Зелёная галочка остаётся только у аккаунта !Ghastly.
+                        authorBadge = if (app.isGhastlyAuthor) "green" else "",
                         isThirdParty = isThirdParty
                     )
                 },
@@ -1541,8 +1516,10 @@ fun PublishNewsSheet(state: StoreState) {
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.width(5.dp))
-                VerifiedBadge(size = 17.dp)
+                if (state.profile?.isOwner == true) {
+                    Spacer(Modifier.width(5.dp))
+                    VerifiedBadge(size = 17.dp)
+                }
                 Spacer(Modifier.weight(1f))
                 DevBadge()
             }
@@ -2244,7 +2221,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            if (loading) {
+            if (loading && peer == null) {
                 Spacer(Modifier.height(10.dp))
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             }

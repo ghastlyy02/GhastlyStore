@@ -200,7 +200,10 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             }
         }
 
-        if (state.catalogLoading) {
+        // Скелетон/индикатор показываем только при первой загрузке,
+        // когда кэш пуст. При фоновом обновлении уже загруженный список
+        // остаётся на экране без мигания пустотой.
+        if (state.catalogLoading && rows.isEmpty() && stand == null) {
             item { LoadingRow("Загружаем каталог…") }
         }
 
