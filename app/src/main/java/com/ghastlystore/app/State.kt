@@ -309,11 +309,23 @@ class StoreState(
         if (presenceJob?.isActive == true) return
         presenceJob = scope.launch {
             while (true) {
-                if (presenceActive && loggedIn && supabase.isConfigured) {
-                    try {
-                        supabase.updateLastSeen(userId)
-                    } catch (ignored: Throwable) {
-                        // Нет сети — не страшно: отметимся на следующем круге.
+                if (presenceActive && loggedIn) {
+                    // Локальную метку обновляем сразу, чтобы свой профиль
+                    // показывал «в сети», даже пока летит запрос в облако.
+                    val nowIso = java.time.Instant.now().toString()
+                    profile?.let { me ->
+                        if (me.id == userId) {
+                            val fresh = me.copy(lastSeenAt = nowIso)
+                            profile = fresh
+                            profilesById[fresh.id] = fresh
+                        }
+                    }
+                    if (supabase.isConfigured) {
+                        try {
+                            supabase.updateLastSeen(userId)
+                        } catch (ignored: Throwable) {
+                            // Нет сети — не страшно: отметимся на следующем круге.
+                        }
                     }
                 }
                 delay(45_000L)
@@ -3356,6 +3368,10 @@ class StoreState(
         val peer = dialogTarget ?: return
         val me = profile ?: return
         if (messageUploading) return
+        if (chatIsLocked()) {
+            toast("Дождитесь ответа собеседника")
+            return
+        }
         if (!supabase.isConfigured) {
             toast("Чаты работают через Supabase")
             return
@@ -3468,7 +3484,7 @@ class StoreState(
     var chatReplyTo by mutableStateOf<DirectMessage?>(null)
     /** Закреплённое сообщение в шапке диалога. */
     var chatPinned by mutableStateOf<DirectMessage?>(null)
-    /** Локальные реакции: id сообщения → эмодзи. */
+    /** Локальные реакции: id сообщения → id векторной реакции. */
     val chatReactions = mutableStateMapOf<String, String>()
     /** Цитаты ответов: id отправленного сообщения → текст, на который отвечали. */
     val chatReplyQuotes = mutableStateMapOf<String, String>()
@@ -3488,8 +3504,10 @@ class StoreState(
      */
     fun chatIsLocked(): Boolean {
         val peer = dialogTarget ?: return false
+        // Собеседник ответил — переписка полностью открыта.
         if (messages.any { it.senderId == peer.id }) return false
-        return messages.count { it.senderId == userId && !it.id.startsWith("local-") } >= 1
+        // До ответа разрешено ровно одно приветственное сообщение.
+        return messages.count { it.senderId == userId } >= 1
     }
 
     fun replyTo(message: DirectMessage?) {
@@ -3515,11 +3533,11 @@ class StoreState(
         chatPinned = message
     }
 
-    fun setChatReaction(message: DirectMessage, emoji: String) {
-        if (chatReactions[message.id] == emoji) {
+    fun setChatReaction(message: DirectMessage, reactionId: String) {
+        if (chatReactions[message.id] == reactionId) {
             chatReactions.remove(message.id)
         } else {
-            chatReactions[message.id] = emoji
+            chatReactions[message.id] = reactionId
         }
     }
 

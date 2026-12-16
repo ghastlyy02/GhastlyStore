@@ -2,6 +2,8 @@ package com.ghastlystore.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,15 +167,32 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                             .padding(horizontal = 20.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        UserAvatar(
-                            avatarUrl = profile.avatarUrl,
-                            name = profile.displayName,
-                            size = 112.dp,
-                            shape = profile.shape,
-                            spin = profile.rotateAvatarShape,
-                            ghostFrame = profile.ghostFrame &&
-                                isOwnerName(profile.username)
-                        )
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            UserAvatar(
+                                avatarUrl = profile.avatarUrl,
+                                name = profile.displayName,
+                                size = 112.dp,
+                                shape = profile.shape,
+                                spin = profile.rotateAvatarShape,
+                                ghostFrame = profile.ghostFrame &&
+                                    isOwnerName(profile.username)
+                            )
+                            // Зелёный кружок онлайна по last_seen_at.
+                            if (profile.isOnline()) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 2.dp, y = 2.dp)
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF22C55E))
+                                        .border(
+                                            3.dp,
+                                            MaterialTheme.colorScheme.surface,
+                                            CircleShape
+                                        )
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         // Все бейджи — отдельным блоком над ником (а не
                         // только два «активных» для списков).
@@ -205,6 +224,18 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                 )
                             }
                         }
+                        Spacer(Modifier.height(4.dp))
+                        // Умный статус активности из last_seen_at.
+                        Text(
+                            text = profile.presenceText(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (profile.isOnline()) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (profile.isOnline()) {
+                                Color(0xFF22C55E)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = profile.bio.takeIf { it.isNotBlank() } ?: "Без описания",

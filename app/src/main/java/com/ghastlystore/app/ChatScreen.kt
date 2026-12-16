@@ -1,17 +1,23 @@
 package com.ghastlystore.app
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,24 +81,84 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-/** Эмодзи-реакции в пилюле над сообщением. */
-private val CHAT_REACTIONS = listOf("👀", "🔥", "🎉", "👍", "❤️", "😂")
+/** Авторские векторные реакции в пилюле над сообщением. */
+private data class ChatReactionSpec(val id: String, val label: String)
+
+private val BASE_CHAT_REACTIONS = listOf(
+    ChatReactionSpec("fire", "Огонёк"),
+    ChatReactionSpec("heart", "Сердце"),
+    ChatReactionSpec("bolt", "Молния"),
+    ChatReactionSpec("star", "Звезда"),
+    ChatReactionSpec("laugh", "Смех"),
+    ChatReactionSpec("like", "Палец вверх")
+)
+
+private val NY_CHAT_REACTIONS = listOf(
+    ChatReactionSpec("candy", "Новогодний леденец"),
+    ChatReactionSpec("snowflake", "Снежинка"),
+    ChatReactionSpec("tree", "Ёлочка"),
+    ChatReactionSpec("gift", "Подарок")
+)
+
+/** В период Новогоднего ивента (декабрь и первая половина января) добавляем зимние реакции. */
+private fun isNewYearEventPeriod(): Boolean {
+    val today = LocalDate.now()
+    return today.monthValue == 12 || (today.monthValue == 1 && today.dayOfMonth <= 14)
+}
+
+private fun chatReactionsForNow(): List<ChatReactionSpec> =
+    if (isNewYearEventPeriod()) BASE_CHAT_REACTIONS + NY_CHAT_REACTIONS else BASE_CHAT_REACTIONS
+
+/** Совместимость со старыми эмодзи-реакциями. */
+private fun normalizeReactionId(raw: String): String = when (raw.trim()) {
+    "🔥" -> "fire"
+    "❤️", "❤" -> "heart"
+    "⚡", "⚡️" -> "bolt"
+    "⭐", "🌟" -> "star"
+    "😂", "🤣" -> "laugh"
+    "👍", "👏" -> "like"
+    "🍭" -> "candy"
+    "❄️", "❄" -> "snowflake"
+    "🎄" -> "tree"
+    "🎁" -> "gift"
+    else -> raw.trim()
+}
 
 /**
  * Личный диалог в стиле Telegram:
@@ -116,6 +182,21 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
     val snackbar = remember { SnackbarHostState() }
     val entries = remember(state.messages) { buildChatEntries(state.messages) }
     var selected by remember(peer.id) { mutableStateOf<DirectMessage?>(null) }
+    var selectedRect by remember(peer.id) { mutableStateOf<Rect?>(null) }
+    // Точные координаты каждого пузырька в корневых координатах: меню и
+    // реакции появляются ровно над/под сообщением, не сдвигая его в центр.
+    val bubbleBounds = remember(peer.id) { HashMap<String, Rect>() }
+    val overlayActive = selected != null
+    val blurRadius by animateDpAsState(
+        targetValue = if (overlayActive) 14.dp else 0.dp,
+        animationSpec = tween(180),
+        label = "chatBlur"
+    )
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (overlayActive) 0.42f else 0f,
+        animationSpec = tween(180),
+        label = "chatDim"
+    )
 
     LaunchedEffect(peer.id) {
         while (true) {
@@ -143,45 +224,64 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbar) },
-            topBar = { ChatTopBar(state = state, peer = peer) },
-            bottomBar = { ChatInputBar(state = state, peer = peer) }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (entries.isEmpty()) {
-                    ChatEmptyHint()
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 10.dp,
-                            bottom = 14.dp
-                        )
-                    ) {
-                        items(entries, key = { it.key }) { entry ->
-                            val message = entry.message
-                            if (message == null) {
-                                DayDivider(label = entry.dayLabel.orEmpty())
-                            } else {
-                                ShatterPiece(seed = message.id.hashCode()) {
-                                    ChatMessageRow(
-                                        state = state,
-                                        message = message,
-                                        mine = message.senderId == myId,
-                                        peer = peer,
-                                        lastInSeries = entry.lastInSeries,
-                                        onSelect = { selected = message }
-                                    )
+        // Фон чата плавно размывается, пока открыто меню сообщения.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur(blurRadius)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = { ChatTopBar(state = state, peer = peer) },
+                bottomBar = { ChatInputBar(state = state, peer = peer) }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (entries.isEmpty()) {
+                        ChatEmptyHint()
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 10.dp,
+                                bottom = 14.dp
+                            )
+                        ) {
+                            items(entries, key = { it.key }) { entry ->
+                                val message = entry.message
+                                if (message == null) {
+                                    DayDivider(label = entry.dayLabel.orEmpty())
+                                } else {
+                                    ShatterPiece(seed = message.id.hashCode()) {
+                                        ChatMessageRow(
+                                            state = state,
+                                            message = message,
+                                            mine = message.senderId == myId,
+                                            peer = peer,
+                                            lastInSeries = entry.lastInSeries,
+                                            onBounds = { rect ->
+                                                bubbleBounds[message.id] = rect
+                                            },
+                                            onSelect = {
+                                                selectedRect = bubbleBounds[message.id]
+                                                selected = message
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -190,50 +290,149 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
             }
         }
 
-        // Меню сообщения: затемнение, пилюля реакций над бабблом и действия под ним.
-        selected?.let { message ->
+        // Затемнение и меню поверх размытого фона; само сообщение остаётся
+        // чётким на своём точном месте.
+        val message = selected
+        if (message != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .springClick { selected = null },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .springClick { },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    ReactionPill(
-                        selectedEmoji = state.chatReactions[message.id],
-                        onPick = { emoji ->
-                            state.setChatReaction(message, emoji)
-                            selected = null
-                        }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    MessageOverlayBubble(state = state, message = message, mine = message.senderId == myId)
-                    Spacer(Modifier.height(12.dp))
-                    MessageActionPanel(
-                        message = message,
-                        onReply = {
-                            state.replyTo(message)
-                            selected = null
-                        },
-                        onCopy = { state.copyChatText(message.body) },
-                        onPin = {
-                            state.pinChatMessage(message)
-                            selected = null
-                        },
-                        onDelete = {
-                            state.deleteChatMessage(message)
-                            selected = null
-                        }
-                    )
-                }
+                    .background(Color.Black.copy(alpha = dimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { selected = null }
+            )
+            val rect = selectedRect
+            if (rect != null) {
+                MessageReactionOverlay(
+                    state = state,
+                    message = message,
+                    mine = message.senderId == myId,
+                    rect = rect,
+                    onDismiss = { selected = null },
+                    onReactionPicked = { id ->
+                        state.setChatReaction(message, id)
+                        selected = null
+                    },
+                    onReply = {
+                        state.replyTo(message)
+                        selected = null
+                    },
+                    onCopy = {
+                        state.copyChatText(message.body)
+                        selected = null
+                    },
+                    onPin = {
+                        state.pinChatMessage(message)
+                        selected = null
+                    },
+                    onDelete = {
+                        state.deleteChatMessage(message)
+                        selected = null
+                    }
+                )
             }
+        }
+    }
+}
+
+/**
+ * Меню выбранного сообщения: пилюля векторных реакций прямо над пузырьком,
+ * чёткая копия самого пузырька на его координатах и панель действий под ним.
+ */
+@Composable
+private fun MessageReactionOverlay(
+    state: StoreState,
+    message: DirectMessage,
+    mine: Boolean,
+    rect: Rect,
+    onDismiss: () -> Unit,
+    onReactionPicked: (String) -> Unit,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onPin: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val density = LocalDensity.current
+    val bubbleWidth = with(density) { rect.width.toDp() }
+    val pillVisible = remember(message.id) {
+        MutableTransitionState(false).apply { targetState = true }
+    }
+    val actionsVisible = remember(message.id) {
+        MutableTransitionState(false).apply { targetState = true }
+    }
+    val gapPx = with(density) { 8.dp.roundToPx() }
+    val edgePx = with(density) { 8.dp.roundToPx() }
+
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            AnimatedVisibility(
+                visibleState = pillVisible,
+                enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.82f),
+                exit = fadeIn(tween(100))
+            ) {
+                ReactionPill(
+                    selectedEmoji = state.chatReactions[message.id],
+                    onPick = onReactionPicked
+                )
+            }
+            ChatBubbleContent(
+                state = state,
+                message = message,
+                mine = mine,
+                modifier = Modifier
+                    .width(bubbleWidth)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+            )
+            AnimatedVisibility(
+                visibleState = actionsVisible,
+                enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 4 },
+                exit = fadeIn(tween(100))
+            ) {
+                MessageActionPanel(
+                    message = message,
+                    onReply = onReply,
+                    onCopy = onCopy,
+                    onPin = onPin,
+                    onDelete = onDelete
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val pill = measurables[0].measure(loose)
+        val bubbleWidthPx = rect.width.roundToInt()
+            .coerceAtMost(constraints.maxWidth)
+            .coerceAtLeast(0)
+        val bubble = measurables[1].measure(
+            Constraints(
+                minWidth = bubbleWidthPx,
+                maxWidth = bubbleWidthPx,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight
+            )
+        )
+        val panel = measurables[2].measure(loose)
+        val bubbleX = rect.left.roundToInt().coerceIn(0, (constraints.maxWidth - bubble.width).coerceAtLeast(0))
+        val bubbleY = rect.top.roundToInt().coerceIn(0, (constraints.maxHeight - bubble.height).coerceAtLeast(0))
+        val centerX = (rect.left + rect.width / 2f).roundToInt()
+        val pillX = (centerX - pill.width / 2)
+            .coerceIn(edgePx, (constraints.maxWidth - pill.width - edgePx).coerceAtLeast(edgePx))
+        val panelX = (centerX - panel.width / 2)
+            .coerceIn(edgePx, (constraints.maxWidth - panel.width - edgePx).coerceAtLeast(edgePx))
+        val pillY = (bubbleY - gapPx - pill.height).coerceAtLeast(edgePx)
+        val panelY = (bubbleY + bubble.height + gapPx)
+            .coerceAtMost((constraints.maxHeight - panel.height - edgePx).coerceAtLeast(edgePx))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            pill.place(pillX, pillY)
+            bubble.place(bubbleX, bubbleY)
+            panel.place(panelX, panelY)
         }
     }
 }
@@ -492,6 +691,7 @@ private fun ChatMessageRow(
     mine: Boolean,
     peer: Profile,
     lastInSeries: Boolean,
+    onBounds: (Rect) -> Unit,
     onSelect: () -> Unit
 ) {
     // Плавное появление новых сообщений: лёгкий подъём, масштаб и фейд.
@@ -527,125 +727,143 @@ private fun ChatMessageRow(
                 Spacer(Modifier.width(6.dp))
             }
 
-            // Асимметричные баблы: большой внешний радиус, аккуратный хвостик
-            // со стороны отправителя. Формы и прозрачность следуют стилю UI.
-            val corner = when (state.uiStyle) {
-                UiStyle.MD3 -> 22.dp
-                UiStyle.GLASS -> 20.dp
-                UiStyle.EXPRESSIVE -> 28.dp
-            }
-            val tail = when (state.uiStyle) {
-                UiStyle.MD3 -> 7.dp
-                UiStyle.GLASS -> 6.dp
-                UiStyle.EXPRESSIVE -> 11.dp
-            }
-            val shape = if (mine) {
-                RoundedCornerShape(corner, corner, tail, corner)
-            } else {
-                RoundedCornerShape(corner, corner, corner, tail)
-            }
-            val container = if (mine) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.secondaryContainer
-            }
-            val accent = if (mine) {
-                MaterialTheme.colorScheme.tertiaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-            val brush = when (state.uiStyle) {
-                UiStyle.MD3 -> Brush.linearGradient(
-                    listOf(container, container.copy(alpha = 0.88f))
-                )
-                UiStyle.GLASS -> Brush.linearGradient(
-                    listOf(
-                        container.copy(alpha = 0.76f),
-                        accent.copy(alpha = 0.52f)
-                    )
-                )
-                UiStyle.EXPRESSIVE -> Brush.linearGradient(
-                    listOf(container, accent.copy(alpha = 0.78f))
-                )
-            }
-
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                Surface(
-                    shape = shape,
-                    color = Color.Transparent,
-                    contentColor = if (mine) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    },
-                    border = if (state.uiStyle == UiStyle.GLASS) {
-                        BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        )
-                    } else {
-                        null
-                    },
+                ChatBubbleContent(
+                    state = state,
+                    message = message,
+                    mine = mine,
                     modifier = Modifier
-                        .widthIn(max = 300.dp)
-                        .springClick(onSelect)
-                ) {
-                    Box(modifier = Modifier.background(brush)) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
-                        ) {
-                            state.chatReplyQuotes[message.id]?.let { quote ->
-                                ReplyQuote(text = quote)
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            if (message.hasMedia) {
-                                AsyncImage(
-                                    model = message.mediaUrl,
-                                    contentDescription = "Фото в сообщении",
-                                    modifier = Modifier
-                                        .widthIn(max = 230.dp)
-                                        .heightIn(max = 260.dp)
-                                        .clip(RoundedCornerShape(16.dp)),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                )
-                                if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
-                            }
-                            if (message.body.isNotBlank()) {
-                                Text(
-                                    text = message.body,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    letterSpacing = 0.1.sp
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Row(
-                                modifier = Modifier.align(Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = timeLabel(message),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (mine) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                                    }
-                                )
-                                if (mine) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.DoneAll,
-                                        contentDescription = "Доставлено",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
+                        .onGloballyPositioned { coords ->
+                            onBounds(coords.boundsInRoot())
                         }
-                    }
-                }
+                        .springClick(onSelect)
+                )
                 if (reaction != null) {
-                    ReactionBadge(emoji = reaction)
+                    ReactionBadge(reactionId = reaction)
+                }
+            }
+        }
+    }
+}
+
+/** Пузырёк сообщения: форма, градиент, цитата, фото, текст и время. */
+@Composable
+private fun ChatBubbleContent(
+    state: StoreState,
+    message: DirectMessage,
+    mine: Boolean,
+    modifier: Modifier = Modifier
+) {
+    // Асимметричные баблы: большой внешний радиус, аккуратный хвостик
+    // со стороны отправителя. Формы и прозрачность следуют стилю UI.
+    val corner = when (state.uiStyle) {
+        UiStyle.MD3 -> 22.dp
+        UiStyle.GLASS -> 20.dp
+        UiStyle.EXPRESSIVE -> 28.dp
+    }
+    val tail = when (state.uiStyle) {
+        UiStyle.MD3 -> 7.dp
+        UiStyle.GLASS -> 6.dp
+        UiStyle.EXPRESSIVE -> 11.dp
+    }
+    val shape = if (mine) {
+        RoundedCornerShape(corner, corner, tail, corner)
+    } else {
+        RoundedCornerShape(corner, corner, corner, tail)
+    }
+    val container = if (mine) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val accent = if (mine) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val brush = when (state.uiStyle) {
+        UiStyle.MD3 -> Brush.linearGradient(
+            listOf(container, container.copy(alpha = 0.88f))
+        )
+        UiStyle.GLASS -> Brush.linearGradient(
+            listOf(
+                container.copy(alpha = 0.76f),
+                accent.copy(alpha = 0.52f)
+            )
+        )
+        UiStyle.EXPRESSIVE -> Brush.linearGradient(
+            listOf(container, accent.copy(alpha = 0.78f))
+        )
+    }
+
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = if (mine) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        border = if (state.uiStyle == UiStyle.GLASS) {
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            )
+        } else {
+            null
+        },
+        modifier = modifier.widthIn(max = 300.dp)
+    ) {
+        Box(modifier = Modifier.background(brush)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+            ) {
+                state.chatReplyQuotes[message.id]?.let { quote ->
+                    ReplyQuote(text = quote)
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (message.hasMedia) {
+                    AsyncImage(
+                        model = message.mediaUrl,
+                        contentDescription = "Фото в сообщении",
+                        modifier = Modifier
+                            .widthIn(max = 230.dp)
+                            .heightIn(max = 260.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                    if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
+                }
+                if (message.body.isNotBlank()) {
+                    Text(
+                        text = message.body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        letterSpacing = 0.1.sp
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = timeLabel(message),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (mine) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                        }
+                    )
+                    if (mine) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = "Доставлено",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
         }
@@ -682,95 +900,428 @@ private fun ReplyQuote(text: String) {
 }
 
 @Composable
-private fun ReactionBadge(emoji: String) {
+private fun ReactionBadge(reactionId: String) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.padding(top = 2.dp)
     ) {
-        Text(
-            text = emoji,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ReactionVector(id = reactionId, size = 16.dp)
+        }
     }
 }
 
-/** Пилюля реакций над сообщением. */
+/** Пилюля авторских векторных реакций над сообщением. */
 @Composable
 private fun ReactionPill(selectedEmoji: String?, onPick: (String) -> Unit) {
+    val reactions = remember { chatReactionsForNow() }
+    val selectedId = selectedEmoji?.let { normalizeReactionId(it) }
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         tonalElevation = 6.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CHAT_REACTIONS.forEach { emoji ->
-                val active = emoji == selectedEmoji
+            reactions.forEach { spec ->
+                val active = spec.id == selectedId
                 Box(
                     modifier = Modifier
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(
                             if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                             else Color.Transparent
                         )
-                        .springClick { onPick(emoji) }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .springClick { onPick(spec.id) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(text = emoji, fontSize = 20.sp)
+                    ReactionVector(id = spec.id, size = 24.dp)
                 }
             }
         }
     }
 }
 
-/** Увеличенный баббл выбранного сообщения по центру экрана. */
+/** Авторская векторная иконка реакции, рисуется на Canvas без эмодзи. */
 @Composable
-private fun MessageOverlayBubble(state: StoreState, message: DirectMessage, mine: Boolean) {
-    val container = if (mine) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer
-    }
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = container,
-        contentColor = if (mine) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        },
-        modifier = Modifier.widthIn(max = 300.dp)
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            if (message.hasMedia) {
-                AsyncImage(
-                    model = message.mediaUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .widthIn(max = 220.dp)
-                        .heightIn(max = 220.dp)
-                        .clip(RoundedCornerShape(14.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                )
-                if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
-            }
-            if (message.body.isNotBlank()) {
-                Text(text = message.body, style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = timeLabel(message),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.End)
-            )
+private fun ReactionVector(
+    id: String,
+    size: Dp = 24.dp,
+    modifier: Modifier = Modifier
+) {
+    val key = normalizeReactionId(id)
+    Canvas(modifier = modifier.size(size)) {
+        val side = this.size.minDimension
+        val ox = (this.size.width - side) / 2f
+        val oy = (this.size.height - side) / 2f
+        when (key) {
+            "fire" -> drawFireReaction(ox, oy, side)
+            "bolt" -> drawBoltReaction(ox, oy, side)
+            "star" -> drawStarReaction(ox, oy, side)
+            "laugh" -> drawLaughReaction(ox, oy, side)
+            "like" -> drawLikeReaction(ox, oy, side)
+            "candy" -> drawCandyReaction(ox, oy, side)
+            "snowflake" -> drawSnowflakeReaction(ox, oy, side)
+            "tree" -> drawTreeReaction(ox, oy, side)
+            "gift" -> drawGiftReaction(ox, oy, side)
+            else -> drawHeartReaction(ox, oy, side)
         }
     }
+}
+
+private fun DrawScope.drawHeartReaction(ox: Float, oy: Float, s: Float) {
+    val path = Path().apply {
+        moveTo(ox + 0.50f * s, oy + 0.88f * s)
+        cubicTo(
+            ox + 0.44f * s, oy + 0.81f * s,
+            ox + 0.10f * s, oy + 0.58f * s,
+            ox + 0.10f * s, oy + 0.33f * s
+        )
+        cubicTo(
+            ox + 0.10f * s, oy + 0.14f * s,
+            ox + 0.37f * s, oy + 0.08f * s,
+            ox + 0.50f * s, oy + 0.27f * s
+        )
+        cubicTo(
+            ox + 0.63f * s, oy + 0.08f * s,
+            ox + 0.90f * s, oy + 0.14f * s,
+            ox + 0.90f * s, oy + 0.33f * s
+        )
+        cubicTo(
+            ox + 0.90f * s, oy + 0.58f * s,
+            ox + 0.56f * s, oy + 0.81f * s,
+            ox + 0.50f * s, oy + 0.88f * s
+        )
+        close()
+    }
+    drawPath(
+        path = path,
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFF8FA3), Color(0xFFF43F5E), Color(0xFFBE123C)),
+            start = Offset(ox + 0.2f * s, oy + 0.15f * s),
+            end = Offset(ox + 0.8f * s, oy + 0.85f * s)
+        )
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.55f),
+        radius = 0.075f * s,
+        center = Offset(ox + 0.30f * s, oy + 0.34f * s)
+    )
+}
+
+private fun DrawScope.drawFireReaction(ox: Float, oy: Float, s: Float) {
+    val outer = Path().apply {
+        moveTo(ox + 0.50f * s, oy + 0.94f * s)
+        cubicTo(ox + 0.22f * s, oy + 0.94f * s, ox + 0.10f * s, oy + 0.68f * s, ox + 0.22f * s, oy + 0.46f * s)
+        cubicTo(ox + 0.29f * s, oy + 0.34f * s, ox + 0.40f * s, oy + 0.29f * s, ox + 0.37f * s, oy + 0.08f * s)
+        cubicTo(ox + 0.56f * s, oy + 0.18f * s, ox + 0.67f * s, oy + 0.36f * s, ox + 0.62f * s, oy + 0.50f * s)
+        cubicTo(ox + 0.71f * s, oy + 0.44f * s, ox + 0.76f * s, oy + 0.36f * s, ox + 0.77f * s, oy + 0.28f * s)
+        cubicTo(ox + 0.93f * s, oy + 0.47f * s, ox + 0.95f * s, oy + 0.72f * s, ox + 0.82f * s, oy + 0.84f * s)
+        cubicTo(ox + 0.74f * s, oy + 0.91f * s, ox + 0.63f * s, oy + 0.94f * s, ox + 0.50f * s, oy + 0.94f * s)
+        close()
+    }
+    drawPath(
+        path = outer,
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFFFFE066), Color(0xFFFF9800), Color(0xFFE53935)),
+            startY = oy + 0.08f * s,
+            endY = oy + 0.94f * s
+        )
+    )
+    val inner = Path().apply {
+        moveTo(ox + 0.50f * s, oy + 0.88f * s)
+        cubicTo(ox + 0.36f * s, oy + 0.88f * s, ox + 0.30f * s, oy + 0.74f * s, ox + 0.37f * s, oy + 0.60f * s)
+        cubicTo(ox + 0.42f * s, oy + 0.51f * s, ox + 0.48f * s, oy + 0.48f * s, ox + 0.50f * s, oy + 0.38f * s)
+        cubicTo(ox + 0.60f * s, oy + 0.48f * s, ox + 0.72f * s, oy + 0.64f * s, ox + 0.66f * s, oy + 0.77f * s)
+        cubicTo(ox + 0.62f * s, oy + 0.84f * s, ox + 0.57f * s, oy + 0.88f * s, ox + 0.50f * s, oy + 0.88f * s)
+        close()
+    }
+    drawPath(path = inner, color = Color(0xFFFFF59D).copy(alpha = 0.92f))
+}
+
+private fun DrawScope.drawBoltReaction(ox: Float, oy: Float, s: Float) {
+    val path = Path().apply {
+        moveTo(ox + 0.60f * s, oy + 0.06f * s)
+        lineTo(ox + 0.22f * s, oy + 0.55f * s)
+        lineTo(ox + 0.46f * s, oy + 0.55f * s)
+        lineTo(ox + 0.38f * s, oy + 0.94f * s)
+        lineTo(ox + 0.80f * s, oy + 0.42f * s)
+        lineTo(ox + 0.55f * s, oy + 0.42f * s)
+        lineTo(ox + 0.68f * s, oy + 0.06f * s)
+        close()
+    }
+    drawPath(
+        path = path,
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFFFFF176), Color(0xFFFFC107), Color(0xFFFF8F00)),
+            startY = oy + 0.06f * s,
+            endY = oy + 0.94f * s
+        )
+    )
+    drawPath(path = path, color = Color(0xFFFFFDE7).copy(alpha = 0.5f), style = Stroke(width = 0.035f * s, join = StrokeJoin.Round))
+}
+
+private fun DrawScope.drawStarReaction(ox: Float, oy: Float, s: Float) {
+    val cx = ox + 0.50f * s
+    val cy = oy + 0.52f * s
+    val path = Path()
+    for (index in 0 until 10) {
+        val radius = if (index % 2 == 0) 0.44f * s else 0.19f * s
+        val angle = -PI / 2.0 + index * PI / 5.0
+        val x = cx + (cos(angle) * radius).toFloat()
+        val y = cy + (sin(angle) * radius).toFloat()
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(
+        path = path,
+        brush = Brush.radialGradient(
+            listOf(Color(0xFFFFF9C4), Color(0xFFFFD54F), Color(0xFFFFA000)),
+            center = Offset(ox + 0.42f * s, oy + 0.38f * s),
+            radius = 0.55f * s
+        )
+    )
+}
+
+private fun DrawScope.drawLaughReaction(ox: Float, oy: Float, s: Float) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color(0xFFFFF59D), Color(0xFFFFD54F), Color(0xFFFFA726)),
+            center = Offset(ox + 0.40f * s, oy + 0.34f * s),
+            radius = 0.62f * s
+        ),
+        radius = 0.46f * s,
+        center = Offset(ox + 0.50f * s, oy + 0.50f * s)
+    )
+    val face = Color(0xFF4A2600)
+    // Закрытые от смеха глаза-дуги.
+    drawArc(
+        color = face,
+        startAngle = 200f,
+        sweepAngle = 140f,
+        useCenter = false,
+        topLeft = Offset(ox + 0.26f * s, oy + 0.33f * s),
+        size = Size(0.18f * s, 0.14f * s),
+        style = Stroke(width = 0.055f * s, cap = StrokeCap.Round)
+    )
+    drawArc(
+        color = face,
+        startAngle = 200f,
+        sweepAngle = 140f,
+        useCenter = false,
+        topLeft = Offset(ox + 0.56f * s, oy + 0.33f * s),
+        size = Size(0.18f * s, 0.14f * s),
+        style = Stroke(width = 0.055f * s, cap = StrokeCap.Round)
+    )
+    // Широкая улыбка с язычком.
+    drawArc(
+        color = face,
+        startAngle = 10f,
+        sweepAngle = 160f,
+        useCenter = true,
+        topLeft = Offset(ox + 0.25f * s, oy + 0.44f * s),
+        size = Size(0.50f * s, 0.40f * s)
+    )
+    drawArc(
+        color = Color(0xFFFF8A80),
+        startAngle = 40f,
+        sweepAngle = 100f,
+        useCenter = true,
+        topLeft = Offset(ox + 0.36f * s, oy + 0.60f * s),
+        size = Size(0.28f * s, 0.18f * s)
+    )
+}
+
+private fun DrawScope.drawLikeReaction(ox: Float, oy: Float, s: Float) {
+    val path = Path().apply {
+        moveTo(ox + 0.18f * s, oy + 0.47f * s)
+        lineTo(ox + 0.32f * s, oy + 0.47f * s)
+        lineTo(ox + 0.42f * s, oy + 0.16f * s)
+        quadraticBezierTo(ox + 0.45f * s, oy + 0.06f * s, ox + 0.54f * s, oy + 0.06f * s)
+        quadraticBezierTo(ox + 0.64f * s, oy + 0.06f * s, ox + 0.62f * s, oy + 0.20f * s)
+        lineTo(ox + 0.58f * s, oy + 0.40f * s)
+        lineTo(ox + 0.82f * s, oy + 0.40f * s)
+        quadraticBezierTo(ox + 0.94f * s, oy + 0.40f * s, ox + 0.92f * s, oy + 0.52f * s)
+        lineTo(ox + 0.86f * s, oy + 0.78f * s)
+        quadraticBezierTo(ox + 0.84f * s, oy + 0.88f * s, ox + 0.74f * s, oy + 0.88f * s)
+        lineTo(ox + 0.34f * s, oy + 0.88f * s)
+        quadraticBezierTo(ox + 0.26f * s, oy + 0.88f * s, ox + 0.22f * s, oy + 0.82f * s)
+        close()
+    }
+    drawPath(
+        path = path,
+        brush = Brush.linearGradient(
+            listOf(Color(0xFF93C5FD), Color(0xFF3B82F6), Color(0xFF1D4ED8)),
+            start = Offset(ox + 0.2f * s, oy + 0.1f * s),
+            end = Offset(ox + 0.85f * s, oy + 0.9f * s)
+        )
+    )
+    // Манжета рукава.
+    drawRoundRect(
+        color = Color(0xFF1E40AF),
+        topLeft = Offset(ox + 0.12f * s, oy + 0.54f * s),
+        size = Size(0.14f * s, 0.28f * s),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.05f * s)
+    )
+}
+
+private fun DrawScope.drawCandyReaction(ox: Float, oy: Float, s: Float) {
+    // Палочка леденца.
+    drawLine(
+        color = Color(0xFFE7C9A9),
+        start = Offset(ox + 0.56f * s, oy + 0.60f * s),
+        end = Offset(ox + 0.72f * s, oy + 0.96f * s),
+        strokeWidth = 0.10f * s,
+        cap = StrokeCap.Round
+    )
+    val cx = ox + 0.44f * s
+    val cy = oy + 0.40f * s
+    val radius = 0.34f * s
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color(0xFFFF9EC7), Color(0xFFF43F5E), Color(0xFFBE123C)),
+            center = Offset(ox + 0.34f * s, oy + 0.30f * s),
+            radius = 0.5f * s
+        ),
+        radius = radius,
+        center = Offset(cx, cy)
+    )
+    listOf(0f, 120f, 240f).forEach { startAngle ->
+        drawArc(
+            color = Color.White.copy(alpha = 0.9f),
+            startAngle = startAngle,
+            sweepAngle = 105f,
+            useCenter = false,
+            topLeft = Offset(cx - radius * 0.66f, cy - radius * 0.66f),
+            size = Size(radius * 1.32f, radius * 1.32f),
+            style = Stroke(width = 0.055f * s, cap = StrokeCap.Round)
+        )
+    }
+}
+
+private fun DrawScope.drawSnowflakeReaction(ox: Float, oy: Float, s: Float) {
+    val cx = ox + 0.50f * s
+    val cy = oy + 0.50f * s
+    val color = Color(0xFF7DD3FC)
+    val inner = Color(0xFFE0F2FE)
+    for (index in 0 until 6) {
+        val angle = index * PI / 3.0
+        val dirX = cos(angle).toFloat()
+        val dirY = sin(angle).toFloat()
+        val endX = cx + dirX * 0.43f * s
+        val endY = cy + dirY * 0.43f * s
+        drawLine(
+            color = color,
+            start = Offset(cx, cy),
+            end = Offset(endX, endY),
+            strokeWidth = 0.07f * s,
+            cap = StrokeCap.Round
+        )
+        // Небольшие боковые веточки на каждом луче.
+        val bx = cx + dirX * 0.27f * s
+        val by = cy + dirY * 0.27f * s
+        val branch = 0.13f * s
+        val perpX = -dirY
+        val perpY = dirX
+        drawLine(
+            color = color,
+            start = Offset(bx, by),
+            end = Offset(bx + dirX * branch * 0.6f + perpX * branch, by + dirY * branch * 0.6f + perpY * branch),
+            strokeWidth = 0.055f * s,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(bx, by),
+            end = Offset(bx + dirX * branch * 0.6f - perpX * branch, by + dirY * branch * 0.6f - perpY * branch),
+            strokeWidth = 0.055f * s,
+            cap = StrokeCap.Round
+        )
+    }
+    drawCircle(color = inner, radius = 0.075f * s, center = Offset(cx, cy))
+}
+
+private fun DrawScope.drawTreeReaction(ox: Float, oy: Float, s: Float) {
+    drawRoundRect(
+        color = Color(0xFF8D5524),
+        topLeft = Offset(ox + 0.44f * s, oy + 0.76f * s),
+        size = Size(0.12f * s, 0.16f * s),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.03f * s)
+    )
+    fun tier(top: Float, bottom: Float, spread: Float, color: Color) {
+        val path = Path().apply {
+            moveTo(ox + 0.50f * s, oy + top * s)
+            lineTo(ox + (0.50f - spread) * s, oy + bottom * s)
+            lineTo(ox + (0.50f + spread) * s, oy + bottom * s)
+            close()
+        }
+        drawPath(path = path, color = color)
+    }
+    tier(0.42f, 0.86f, 0.34f, Color(0xFF15803D))
+    tier(0.26f, 0.66f, 0.28f, Color(0xFF16A34A))
+    tier(0.12f, 0.44f, 0.20f, Color(0xFF22C55E))
+    // Звёздочка на макушке.
+    drawCircle(color = Color(0xFFFFD54F), radius = 0.055f * s, center = Offset(ox + 0.50f * s, oy + 0.11f * s))
+    // Игрушки.
+    drawCircle(color = Color(0xFFEF4444), radius = 0.035f * s, center = Offset(ox + 0.42f * s, oy + 0.74f * s))
+    drawCircle(color = Color(0xFFFDE047), radius = 0.032f * s, center = Offset(ox + 0.60f * s, oy + 0.62f * s))
+    drawCircle(color = Color(0xFF60A5FA), radius = 0.03f * s, center = Offset(ox + 0.38f * s, oy + 0.54f * s))
+}
+
+private fun DrawScope.drawGiftReaction(ox: Float, oy: Float, s: Float) {
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFF8FA3), Color(0xFFE11D48)),
+            start = Offset(ox + 0.18f * s, oy + 0.4f * s),
+            end = Offset(ox + 0.82f * s, oy + 0.9f * s)
+        ),
+        topLeft = Offset(ox + 0.18f * s, oy + 0.42f * s),
+        size = Size(0.64f * s, 0.44f * s),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.07f * s)
+    )
+    drawRoundRect(
+        color = Color(0xFFF43F5E),
+        topLeft = Offset(ox + 0.14f * s, oy + 0.32f * s),
+        size = Size(0.72f * s, 0.15f * s),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(0.05f * s)
+    )
+    // Ленты крест-накрест.
+    drawRect(
+        color = Color(0xFFFFF3C4),
+        topLeft = Offset(ox + 0.43f * s, oy + 0.32f * s),
+        size = Size(0.14f * s, 0.54f * s)
+    )
+    drawRect(
+        color = Color(0xFFFFF3C4),
+        topLeft = Offset(ox + 0.18f * s, oy + 0.58f * s),
+        size = Size(0.64f * s, 0.10f * s)
+    )
+    // Бантик.
+    drawOval(
+        color = Color(0xFFFDE68A),
+        topLeft = Offset(ox + 0.28f * s, oy + 0.10f * s),
+        size = Size(0.22f * s, 0.22f * s)
+    )
+    drawOval(
+        color = Color(0xFFFDE68A),
+        topLeft = Offset(ox + 0.50f * s, oy + 0.10f * s),
+        size = Size(0.22f * s, 0.22f * s)
+    )
+    drawCircle(
+        color = Color(0xFFFFFBEB),
+        radius = 0.055f * s,
+        center = Offset(ox + 0.50f * s, oy + 0.22f * s)
+    )
 }
 
 /** Действия под сообщением: Ответить, Копировать, Закрепить, Удалить. */

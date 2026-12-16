@@ -1000,14 +1000,22 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 "&select=$profileColumnsPresence&order=username.asc&limit=12",
             "GET"
         )
-        val response = if (presence.first in 200..299) {
-            presence
-        } else {
-            request(
-                "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
-                    "&select=$profileColumns&order=username.asc&limit=12",
-                "GET"
-            )
+        val response = when {
+            presence.first in 200..299 -> presence
+            else -> {
+                val modern = request(
+                    "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                        "&select=$profileColumns&order=username.asc&limit=12",
+                    "GET"
+                )
+                if (modern.first in 200..299) modern else {
+                    request(
+                        "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                            "&select=$profileColumnsMid&order=username.asc&limit=12",
+                        "GET"
+                    )
+                }
+            }
         }
         if (response.first !in 200..299) return@withContext emptyList()
         val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
@@ -1347,10 +1355,18 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             val clean = names.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(60)
             if (clean.isEmpty()) return@withContext emptyMap()
             val list = clean.joinToString(",", prefix = "(", postfix = ")") { "\"${it.replace("\"", "")}\"" }
-            val modern = request(
-                "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumns",
+            val presence = request(
+                "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsPresence",
                 "GET"
             )
+            val modern = if (presence.first in 200..299) {
+                presence
+            } else {
+                request(
+                    "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumns",
+                    "GET"
+                )
+            }
             val fallback = if (modern.first in 200..299) {
                 modern
             } else {
@@ -1371,10 +1387,20 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             val clean = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(60)
             if (clean.isEmpty()) return@withContext emptyMap()
             val list = clean.joinToString(",", prefix = "(", postfix = ")") { "\"${it.replace("\"", "")}\"" }
-            val modern = request(
-                "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumns",
+            // Обязательно тянем и last_seen_at: без него в диалогах и шапке
+            // чата не работал бы зелёный кружок онлайна.
+            val presence = request(
+                "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsPresence",
                 "GET"
             )
+            val modern = if (presence.first in 200..299) {
+                presence
+            } else {
+                request(
+                    "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumns",
+                    "GET"
+                )
+            }
             val fallback = if (modern.first in 200..299) {
                 modern
             } else {
@@ -2249,6 +2275,6 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         selectedBadges = BadgeKind.fromList(
             parseStringList(opt("selected_badges")).joinToString(",")
         ),
-        lastSeenAt = optString("last_seen_at")
+        lastSeenAt = optString("last_seen_at").trim()
     )
 }
