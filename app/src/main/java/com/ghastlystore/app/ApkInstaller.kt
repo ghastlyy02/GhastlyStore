@@ -4,10 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -24,6 +31,61 @@ enum class InstallStage { IDLE, DOWNLOADING, INSTALLING }
  * системного установщика через FileProvider.
  */
 object ApkInstaller {
+
+    /**
+     * Постоянный scope для загрузок. Он не привязан к composition, поэтому
+     * уход с экрана или закрытие шторки не обрывает скачивание и не даёт
+     * ошибку «The coroutine scope left the composition».
+     */
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Колбэки возвращаем в главный поток: UI-состояние меняется безопасно. */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var downloadJob: Job? = null
+
+    /** Идёт ли сейчас загрузка, запущенная через [launchDownload]. */
+    val isDownloading: Boolean get() = downloadJob?.isActive == true
+
+    /** Отмена текущей загрузки: кнопка «Отмена» на экране приложения. */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+    }
+
+    /**
+     * Загружает APK вне composition. Прогресс, успех и ошибка приходят
+     * в главном потоке. Повторный вызов отменяет предыдущую загрузку.
+     */
+    fun launchDownload(
+        context: Context,
+        url: String,
+        fileName: String,
+        appId: String? = null,
+        onProgress: (Float) -> Unit,
+        onSuccess: (File) -> Unit,
+        onError: (Throwable) -> Unit
+    ): Job {
+        val appContext = context.applicationContext
+        downloadJob?.cancel()
+        val job = downloadScope.launch {
+            try {
+                val file = download(
+                    context = appContext,
+                    url = url,
+                    fileName = fileName,
+                    appId = appId,
+                    onProgress = { fraction -> mainHandler.post { onProgress(fraction) } }
+                )
+                mainHandler.post { onSuccess(file) }
+            } catch (t: Throwable) {
+                // Отмена — не ошибка сети: экран всё равно должен сбросить состояние.
+                mainHandler.post { onError(t) }
+            }
+        }
+        downloadJob = job
+        return job
+    }
 
     fun canInstall(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
@@ -137,6 +199,46 @@ object ApkInstaller {
         } catch (e: Exception) {
             false
         }
+    }
+
+    // ------------------------------------------------- общая папка телефона
+
+    /** Куда складывать скачанное: обои — Pictures/GhastlyStore, остальное — Downloads. */
+    fun publicDir(context: Context, pictures: Boolean): File {
+        @Suppress("DEPRECATION")
+        val root = android.os.Environment.getExternalStoragePublicDirectory(
+            if (pictures) {
+                android.os.Environment.DIRECTORY_PICTURES
+            } else {
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            }
+        )
+        return File(root, "GhastlyStore").apply { mkdirs() }
+    }
+
+    /**
+     * Кладёт скачанный файл в общую папку телефона.
+     * Обои попадают в галерею (MediaScanner), виджеты — в Downloads.
+     */
+    fun saveToPublic(
+        context: Context,
+        file: File,
+        pictures: Boolean,
+        fileName: String = file.name
+    ): File? = try {
+        val target = File(publicDir(context, pictures), fileName)
+        file.copyTo(target, overwrite = true)
+        if (pictures) {
+            android.media.MediaScannerConnection.scanFile(
+                context,
+                arrayOf(target.absolutePath),
+                null,
+                null
+            )
+        }
+        target
+    } catch (t: Throwable) {
+        null
     }
 
     // --------------------------------------------------------------- загрузка

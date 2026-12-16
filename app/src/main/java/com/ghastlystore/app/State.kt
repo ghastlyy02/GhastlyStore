@@ -38,7 +38,9 @@ data class PublishRequest(
     val screenshots: List<Uri> = emptyList(),
     val screenshotUrls: List<String> = emptyList(),
     val cardColor: CardColor = CardColor.STANDARD,
-    val iconUri: Uri? = null
+    val iconUri: Uri? = null,
+    /** Официальный проект !Ghastly: колонка `is_official`. */
+    val official: Boolean = false
 ) {
     fun toLocalApp(
         developerId: String,
@@ -65,6 +67,7 @@ data class PublishRequest(
         authorId = developerId,
         isCreatorApp = isCreatorApp,
         cardColor = cardColor,
+        official = official,
         moderationStatus = moderationStatus
     )
 }
@@ -2237,6 +2240,17 @@ class StoreState(
         }
         publishing = true
         publishAppProgress = 0
+        // Папка и mime зависят от типа: обои — картинка, виджеты — .kwgt, остальное — APK.
+        val uploadFolder = when (request.kind) {
+            StoreKind.WALLPAPER -> "wallpapers"
+            StoreKind.WIDGET -> "widgets"
+            else -> "apk"
+        }
+        val uploadMime = when (request.kind) {
+            StoreKind.WALLPAPER -> "image/*"
+            StoreKind.WIDGET -> "application/octet-stream"
+            else -> "application/vnd.android.package-archive"
+        }
         scope.launch {
             try {
                 val apkUrl = if (request.apkUri != null) {
@@ -2244,8 +2258,8 @@ class StoreState(
                         context = context,
                         uri = request.apkUri,
                         fileName = request.apkFileName.ifBlank { "app.apk" },
-                        folder = "apk",
-                        mime = "application/vnd.android.package-archive",
+                        folder = uploadFolder,
+                        mime = uploadMime,
                         onProgress = { publishAppProgress = it }
                     )
                 } else {
@@ -2316,6 +2330,7 @@ class StoreState(
                     authorId = userId,
                     isCreatorApp = creator,
                     cardColor = request.cardColor,
+                    official = request.official && creator,
                     moderationStatus = initialStatus
                 )
                 apps.add(0, created)

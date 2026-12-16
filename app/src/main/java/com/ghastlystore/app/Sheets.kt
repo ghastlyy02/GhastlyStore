@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,9 +63,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,7 +95,11 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishAppSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        // Шторку нельзя закрыть свайпом: форма не теряет введённые данные.
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     val context = state.context
 
     var kind by remember {
@@ -111,6 +118,9 @@ fun PublishAppSheet(state: StoreState) {
     var screenshots by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var cardColor by remember { mutableStateOf(CardColor.STANDARD) }
     var iconUri by remember { mutableStateOf<Uri?>(null) }
+    // Официальный проект !Ghastly (колонка is_official) — только для владельца.
+    var official by remember { mutableStateOf(false) }
+    val isOwner = state.profile?.isOwner == true
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) iconUri = uri
@@ -137,10 +147,33 @@ fun PublishAppSheet(state: StoreState) {
     val gameCategories = listOf(
         "Аркады", "Экшн", "Головоломки", "Стратегии", "Симуляторы", "Гонки"
     )
+    val categoriesFor: (StoreKind) -> List<String> = { item ->
+        when (item) {
+            StoreKind.GAME -> gameCategories
+            StoreKind.LAUNCHER -> listOf("Pixel", "Material You", "Минимализм", "One UI")
+            StoreKind.WIDGET -> listOf("KWGT", "Часы", "Погода", "Музыка")
+            StoreKind.ICON_PACK -> listOf("Material You", "Pixel", "Линейные", "3D")
+            StoreKind.WALLPAPER -> listOf("Градиенты", "Пейзажи", "Абстракция", "Material You")
+            else -> appCategories
+        }
+    }
+
+    // Подписи и mime для кнопки файла: виджеты — .kwgt, обои — фото, остальное — APK.
+    val fileLabel = when (kind) {
+        StoreKind.WIDGET -> "Выбрать .kwgt файл"
+        StoreKind.WALLPAPER -> "Выбрать фото обоев"
+        else -> "Выбрать .apk файл"
+    }
+    val fileMime = when (kind) {
+        StoreKind.WIDGET -> "*/*"
+        StoreKind.WALLPAPER -> "image/*"
+        else -> "application/vnd.android.package-archive"
+    }
 
     ModalBottomSheet(
         onDismissRequest = { if (!state.publishing) state.showPublishApp = false },
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -148,47 +181,44 @@ fun PublishAppSheet(state: StoreState) {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
+                .padding(top = 14.dp)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Новая публикация",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                PinnedBackBubble(
+                    onClick = { if (!state.publishing) state.showPublishApp = false }
                 )
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Новая публикация",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Появится в каталоге и в вашем профиле",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 DevBadge()
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Публикация появится в каталоге и в вашем профиле",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(Modifier.height(14.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 StoreKind.values().forEach { item ->
                     FilterChip(
                         selected = kind == item,
                         onClick = {
                             kind = item
-                            category = if (item == StoreKind.GAME) gameCategories.first() else appCategories.first()
+                            category = categoriesFor(item).first()
                         },
                         enabled = !state.publishing,
-                        label = { Text(item.label) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (item == StoreKind.GAME) {
-                                    Icons.Rounded.Extension
-                                } else {
-                                    Icons.Rounded.Add
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        label = { Text(item.section) }
                     )
                 }
             }
@@ -206,7 +236,7 @@ fun PublishAppSheet(state: StoreState) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                (if (kind == StoreKind.GAME) gameCategories else appCategories).forEach { item ->
+                categoriesFor(kind).forEach { item ->
                     FilterChip(
                         selected = category == item,
                         onClick = { category = item },
@@ -214,6 +244,43 @@ fun PublishAppSheet(state: StoreState) {
                         label = { Text(item) }
                     )
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            if (isOwner) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Опубликовать в раздел Ghastly",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (official) {
+                                    "Официальный проект !Ghastly"
+                                } else {
+                                    "В общий каталог «Все»"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = official,
+                            onCheckedChange = { if (!state.publishing) official = it },
+                            enabled = !state.publishing
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
             }
             Spacer(Modifier.height(12.dp))
             FormField(value = version, onValueChange = { version = it }, label = "Версия (1.0.0)")
@@ -293,22 +360,34 @@ fun PublishAppSheet(state: StoreState) {
             FormField(
                 value = apkUrl,
                 onValueChange = { apkUrl = it },
-                label = "Ссылка на APK (https://…)",
+                label = if (kind == StoreKind.WALLPAPER) {
+                    "Ссылка на фото (https://…)"
+                } else {
+                    "Ссылка на файл (https://…)"
+                },
                 isError = apkUrl.isBlank() && apkUri == null,
                 keyboardType = KeyboardType.Uri
             )
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = { pickApk.launch("application/vnd.android.package-archive") },
+                onClick = { pickApk.launch(fileMime) },
                 enabled = !state.publishing,
                 modifier = Modifier.fillMaxWidth(),
                 shape = SmallShape,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = when (kind) {
+                        StoreKind.WALLPAPER -> Icons.Rounded.Image
+                        StoreKind.WIDGET -> Icons.Rounded.Widgets
+                        else -> Icons.Rounded.Add
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (apkUri == null) "Выбрать APK с телефона" else "Выбран: $apkFileName",
+                    text = if (apkUri == null) fileLabel else "Выбран: $apkFileName",
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -405,12 +484,21 @@ fun PublishAppSheet(state: StoreState) {
                             iconUrl = iconUrl.trim(),
                             apkUrl = apkUrl.trim(),
                             apkUri = apkUri,
-                            apkFileName = apkFileName.ifBlank { "app.apk" },
+                            apkFileName = apkFileName.ifBlank {
+                                when (kind) {
+                                    StoreKind.WIDGET -> "widget.kwgt"
+                                    StoreKind.WALLPAPER -> "wallpaper.jpg"
+                                    StoreKind.ICON_PACK -> "icons.apk"
+                                    else -> "app.apk"
+                                }
+                            },
                             sizeMb = sizeMb.replace(',', '.').toFloatOrNull() ?: 0f,
                             ageRating = ageRating,
                             screenshots = screenshots,
                             cardColor = cardColor,
-                            iconUri = iconUri
+                            iconUri = iconUri,
+                            // Тумблер «Опубликовать в раздел Ghastly» виден только владельцу.
+                            official = isOwner && official
                         )
                     )
                 },
@@ -428,7 +516,7 @@ fun PublishAppSheet(state: StoreState) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (apkUri != null && state.publishAppProgress in 1..99) {
-                            "Загрузка APK ${state.publishAppProgress}%"
+                            "Загрузка файла ${state.publishAppProgress}%"
                         } else {
                             "Публикация…"
                         },

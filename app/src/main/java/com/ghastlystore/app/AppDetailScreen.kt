@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -88,6 +89,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -103,6 +105,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var previewUrl by remember { mutableStateOf<String?>(null) }
     var rejectDialog by remember(app.id) { mutableStateOf(false) }
     var rejectReason by remember(app.id) { mutableStateOf("") }
+    // Скачивание обоев / виджета в общую папку телефона (не установка APK).
+    var fileBusy by remember(app.id) { mutableStateOf(false) }
+    var fileProgress by remember(app.id) { mutableStateOf(0f) }
+    val context = LocalContext.current
 
     val stage = if (state.installingId == app.id) state.installStage else InstallStage.IDLE
     val isDownloading = stage == InstallStage.DOWNLOADING
@@ -142,25 +148,20 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
+                        .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { state.closeDetail() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Назад"
-                        )
-                    }
+                    PinnedBackBubble(onClick = { state.closeDetail() })
                     Spacer(Modifier.weight(1f))
                     if (state.canEditApp(app)) {
-                        IconButton(onClick = { state.openEditApp(app) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Редактировать приложение"
-                            )
-                        }
+                        ExpressiveIconBubble(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = "Редактировать приложение",
+                            onClick = { state.openEditApp(app) }
+                        )
                     }
                     if (app.fromCreator) {
+                        Spacer(Modifier.width(6.dp))
                         LabelChip("Официально")
                     }
                 }
@@ -569,6 +570,84 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 ) {
                                     Text(
                                         text = if (updateAvailable) "Обновить" else "Открыть",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        app.isFileDrop -> {
+                            val wallpaper = app.isWallpaper
+                            val fileName = fileDropName(app, wallpaper)
+                            Button(
+                                onClick = {
+                                    if (fileBusy) return@Button
+                                    if (app.apkUrl.isBlank()) {
+                                        state.toast("Файл ещё не загружен автором")
+                                        return@Button
+                                    }
+                                    fileBusy = true
+                                    fileProgress = 0f
+                                    // Загрузка живёт в постоянном scope ApkInstaller:
+                                    // уход с экрана не обрывает скачивание.
+                                    ApkInstaller.launchDownload(
+                                        context = context,
+                                        url = app.apkUrl,
+                                        fileName = fileName,
+                                        appId = app.id,
+                                        onProgress = { fileProgress = it },
+                                        onSuccess = { file ->
+                                            val saved = ApkInstaller.saveToPublic(
+                                                context = context,
+                                                file = file,
+                                                pictures = wallpaper,
+                                                fileName = fileName
+                                            )
+                                            fileBusy = false
+                                            fileProgress = 0f
+                                            state.toast(
+                                                when {
+                                                    saved == null -> "Не удалось сохранить файл"
+                                                    wallpaper -> "Обои в Pictures/GhastlyStore"
+                                                    else -> "Файл в Downloads/GhastlyStore"
+                                                }
+                                            )
+                                        },
+                                        onError = { error ->
+                                            fileBusy = false
+                                            fileProgress = 0f
+                                            if (error !is CancellationException) {
+                                                state.toast(error.message ?: "Не удалось скачать файл")
+                                            }
+                                        }
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape
+                            ) {
+                                if (fileBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Скачивание ${(fileProgress * 100).toInt()}%",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = app.actionLabel,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1280,5 +1359,24 @@ fun GooglePattern(
             }
             x += step
         }
+    }
+}
+
+/**
+ * Имя файла при скачивании обоев и виджетов: обои сохраняют своё расширение
+ * (jpg/png/webp), виджеты всегда получают `.kwgt`.
+ */
+private fun fileDropName(app: StoreApp, wallpaper: Boolean): String {
+    val raw = app.apkUrl.substringBefore('?').substringAfterLast('/')
+    val ext = raw.substringAfterLast('.', "").lowercase(Locale.US)
+    val safe = app.name.trim()
+        .replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")
+        .trim('_')
+        .take(40)
+        .ifBlank { "ghastly" }
+    return if (wallpaper) {
+        if (ext in listOf("jpg", "jpeg", "png", "webp")) "$safe.$ext" else "$safe.jpg"
+    } else {
+        "$safe.kwgt"
     }
 }

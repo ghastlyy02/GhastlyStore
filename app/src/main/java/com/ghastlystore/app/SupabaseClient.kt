@@ -98,6 +98,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         authorId: String = "",
         isCreatorApp: Boolean = false,
         cardColor: CardColor = CardColor.STANDARD,
+        official: Boolean = false,
         moderationStatus: ModerationStatus = ModerationStatus.APPROVED
     ): StoreApp = withContext(Dispatchers.IO) {
         val screenshotsJson = JSONArray()
@@ -127,11 +128,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("developer_name", developerName)
             put("author_id", authorId)
             put("is_creator_app", isCreatorApp)
+            put("is_official", official)
             put("card_color", cardColor.id)
             put("moderation_status", moderationStatus.id)
         }
 
         val optional = listOf(
+            "is_official",
             "whats_new",
             "likes_count",
             "author_id",
@@ -2059,7 +2062,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         downloads = optInt("downloads", 0),
         developerId = optString("developer_id"),
         developerName = optString("developer_name"),
-        official = optString("id") == OFFICIAL_APP_ID,
+        official = optBoolean("is_official", false) || optString("id") == OFFICIAL_APP_ID,
         createdAt = optString("created_at"),
         authorId = optString("author_id"),
         isCreatorApp = optBoolean("is_creator_app", false) ||

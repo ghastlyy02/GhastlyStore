@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -31,6 +33,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,12 +57,26 @@ import java.util.Locale
  */
 @Composable
 fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues) {
-    val list = state.regularAppsFor(kind)
-    val official = state.officialApp()
-    val creators = state.creatorApps(kind)
-    val creatorRows = buildList {
-        if (kind == StoreKind.APP && official != null) add(official)
-        addAll(creators)
+    // «Ghastly» — только официальные проекты !Ghastly, «Все» — весь каталог.
+    var ghastlyOnly by rememberSaveable { mutableStateOf(false) }
+    // Пустой id — раздел «Все».
+    var sectionId by rememberSaveable {
+        mutableStateOf(if (kind == StoreKind.GAME) StoreKind.GAME.id else "")
+    }
+    var sectionsOpen by remember { mutableStateOf(false) }
+
+    val section = StoreKind.values().firstOrNull { it.id == sectionId }
+    val kinds = if (section == null) StoreKind.sections() else listOf(section)
+
+    fun pick(list: List<StoreApp>): List<StoreApp> =
+        (if (ghastlyOnly) list.filter { it.official } else list)
+            .filter { it.matchesSearch(state.search) }
+            .distinctBy { it.id }
+
+    val creatorRows = pick(kinds.flatMap { state.creatorApps(it) })
+    val regularRows = pick(kinds.flatMap { state.appsFor(it) }).filterNot { it.fromCreator }
+    val stand = state.officialApp()?.takeIf {
+        !ghastlyOnly && (section == null || section == StoreKind.APP)
     }
 
     LazyColumn(
@@ -72,9 +93,10 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = {
                     Text(
-                        when (kind) {
-                            StoreKind.APP -> "Поиск в приложениях"
-                            StoreKind.GAME -> "Поиск в играх"
+                        if (section != null) {
+                            "Поиск: ${section.section.lowercase(Locale.US)}"
+                        } else {
+                            "Поиск по каталогу"
                         }
                     )
                 },
@@ -92,10 +114,23 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         }
 
         item {
+            CatalogPills(ghastlyOnly = ghastlyOnly) { ghastlyOnly = it }
+        }
+
+        item {
+            SectionFilterChip(
+                section = section,
+                expanded = sectionsOpen,
+                onExpandedChange = { sectionsOpen = it },
+                onSelect = { sectionId = it?.id ?: "" }
+            )
+        }
+
+        item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
+                    .padding(top = 2.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
@@ -108,15 +143,15 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (kind == StoreKind.GAME) "Игры" else "Приложения",
+                            text = if (ghastlyOnly) "Ghastly" else section?.section ?: "Каталог",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = if (kind == StoreKind.GAME) {
-                                "Игры сообщества в одном месте"
+                            text = if (ghastlyOnly) {
+                                "Официальные проекты сообщества"
                             } else {
-                                "Приложения сообщества в одном месте"
+                                "Приложения, игры и кастомизация в одном месте"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -135,22 +170,27 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             item { LoadingRow("Загружаем каталог…") }
         }
 
-        if (creatorRows.isNotEmpty()) {
+        if (creatorRows.isNotEmpty() || stand != null) {
             item {
                 Text(
-                    text = "От создателя",
+                    text = if (ghastlyOnly) "От Ghastly" else "От создателя",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
                 )
             }
+            if (stand != null) {
+                item(key = "stand_${stand.id}") {
+                    StoreRow(state = state, app = stand)
+                }
+            }
             items(creatorRows, key = { it.id }) { creatorApp ->
                 StoreRow(state = state, app = creatorApp)
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                if (list.isNotEmpty()) {
+                if (regularRows.isNotEmpty()) {
                     Text(
                         text = "От разработчиков",
                         style = MaterialTheme.typography.titleSmall,
@@ -162,28 +202,132 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
             }
         }
 
-        if (!state.catalogLoading && list.isEmpty()) {
+        if (!state.catalogLoading && regularRows.isEmpty() && creatorRows.isEmpty() && stand == null) {
             item {
                 EmptyHint(
-                    icon = if (kind == StoreKind.GAME) Icons.Rounded.Extension else Icons.Rounded.Apps,
+                    icon = if (ghastlyOnly) Icons.Rounded.Star else Icons.Rounded.Apps,
                     title = if (state.search.isBlank()) "Пока пусто" else "Ничего не нашлось",
                     subtitle = if (state.search.isBlank()) {
                         if (state.canPublishApps) {
-                            "Нажмите «Опубликовать», чтобы добавить ${if (kind == StoreKind.GAME) "первую игру" else "первое приложение"}"
+                            "Нажмите «Опубликовать», чтобы добавить первый проект"
                         } else {
-                            "Здесь появятся публикации разработчиков"
+                            "Здесь появятся публикации сообщества"
                         }
                     } else {
-                        "Попробуйте другой запрос"
+                        "Попробуйте другой запрос или раздел"
                     }
                 )
             }
         }
 
-        items(list, key = { it.id }) { app ->
+        items(regularRows, key = { it.id }) { app ->
             // Карточки каталога участвуют в глобальном рассыпании.
             ShatterPiece(seed = app.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
                 StoreRow(state = state, app = app)
+            }
+        }
+    }
+}
+
+/** Поиск по названию, разработчику и тегам — одинаково для всех разделов. */
+private fun StoreApp.matchesSearch(query: String): Boolean =
+    query.isBlank() ||
+        name.contains(query, ignoreCase = true) ||
+        displayDeveloper.contains(query, ignoreCase = true) ||
+        tags.any { it.contains(query, ignoreCase = true) }
+
+/** Две вкладки-пилюли «Ghastly / Все» в стиле Material You. */
+@Composable
+private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(modifier = Modifier.padding(4.dp)) {
+            listOf(false to "Все", true to "Ghastly").forEach { (official, label) ->
+                val selected = official == ghastlyOnly
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .springClick { onChange(official) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Чип «Раздел: Все ▾» с выпадающим списком разделов каталога. */
+@Composable
+private fun SectionFilterChip(
+    section: StoreKind?,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelect: (StoreKind?) -> Unit
+) {
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .springClick { onExpandedChange(true) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Раздел: ${section?.section ?: "Все"}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            DropdownMenuItem(
+                text = { Text("Все") },
+                onClick = {
+                    onSelect(null)
+                    onExpandedChange(false)
+                }
+            )
+            StoreKind.sections().forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(item.section) },
+                    onClick = {
+                        onSelect(item)
+                        onExpandedChange(false)
+                    }
+                )
             }
         }
     }
@@ -210,7 +354,11 @@ fun StoreRow(state: StoreState, app: StoreApp) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
-        StoreAppIcon(app = app, size = 56.dp)
+        if (app.isFileDrop) {
+            StorePreview(app = app, width = 56.dp, height = 74.dp)
+        } else {
+            StoreAppIcon(app = app, size = 56.dp)
+        }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -271,40 +419,53 @@ fun StoreRow(state: StoreState, app: StoreApp) {
             }
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = null,
-                    tint = StarAmber,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = app.ratingLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = titleColor
-                )
-                Dot()
-                Text(
-                    text = app.displaySize,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = bodyColor,
-                    maxLines = 1
-                )
-                Dot()
-                Text(
-                    text = app.displayDownloads,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (pastel) {
-                        PastelBodyColor
-                    } else if (app.inDevelopment) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                FormatChip(text = app.formatBadge)
+                if (!app.isFileDrop) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = StarAmber,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = app.ratingLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor
+                    )
+                    Dot()
+                    Text(
+                        text = "v${app.version}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = bodyColor,
+                        maxLines = 1
+                    )
+                    Dot()
+                    Text(
+                        text = app.displaySize,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = bodyColor,
+                        maxLines = 1
+                    )
+                }
+                if (app.downloads > 0) {
+                    Dot()
+                    Text(
+                        text = app.displayDownloads,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (pastel) {
+                            PastelBodyColor
+                        } else if (app.inDevelopment) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -318,6 +479,59 @@ private fun Dot() {
         color = MaterialTheme.colorScheme.outline,
         modifier = Modifier.padding(horizontal = 5.dp)
     )
+}
+
+/** Маленькая плашка формата: APK, .KWGT, Фото, Иконки. */
+@Composable
+private fun FormatChip(text: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            maxLines = 1
+        )
+    }
+}
+
+/** Превью обоев и виджетов: вертикальная картинка вместо квадратной иконки. */
+@Composable
+private fun StorePreview(app: StoreApp, width: Dp, height: Dp) {
+    val url = app.iconUrl.ifBlank { app.screenshots.firstOrNull().orEmpty() }
+    Box(
+        modifier = Modifier
+            .size(width = width, height = height)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = app.name.trim().take(1).uppercase(Locale.getDefault()),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (url.isNotBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = "Превью ${app.name}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
 }
 
 /** Иконка приложения 56.dp со скруглением 14.dp и мягким градиентом. */

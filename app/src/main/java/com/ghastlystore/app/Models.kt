@@ -19,13 +19,27 @@ enum class AppTab(val label: String, val shortLabel: String) {
 }
 
 /** Тип публикации: обычное приложение или игра. */
-enum class StoreKind(val label: String, val id: String) {
-    APP("Приложение", "app"),
-    GAME("Игра", "game");
+/**
+ * Тип публикации в каталоге. `id` совпадает со значением колонки `kind`
+ * в Supabase, `section` — подпись раздела в фильтре.
+ */
+enum class StoreKind(val label: String, val id: String, val section: String) {
+    APP("Приложение", "app", "Приложения"),
+    GAME("Игра", "game", "Игры"),
+    LAUNCHER("Лаунчер", "launcher", "Лаунчеры"),
+    WIDGET("Виджет", "widget", "Виджеты"),
+    ICON_PACK("Иконки", "icon_pack", "Иконки"),
+    WALLPAPER("Обои", "wallpaper", "Обои");
 
     companion object {
         fun from(raw: String): StoreKind =
             values().firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: APP
+
+        /** Все разделы каталога в порядке фильтра. */
+        fun sections(): List<StoreKind> = values().toList()
+
+        /** APK-разделы: их можно скачать и установить как приложение. */
+        fun apkKinds(): List<StoreKind> = listOf(APP, GAME, LAUNCHER, ICON_PACK)
     }
 }
 
@@ -471,6 +485,7 @@ class StoreApp(
     val downloads: Int = 0,
     val developerId: String = "",
     val developerName: String = "",
+    /** Колонка `is_official`: проект самого Ghastly, а не сторонняя работа. */
     val official: Boolean = false,
     val createdAt: String = "",
     val authorId: String = "",
@@ -488,6 +503,33 @@ class StoreApp(
 
     val inDevelopment: Boolean get() = status == AppStatus.IN_DEVELOPMENT
     val isGame: Boolean get() = kind == StoreKind.GAME
+    /** Официальный проект Ghastly: колонка `is_official` в таблице apps. */
+    val isOfficial: Boolean get() = official
+    val isLauncher: Boolean get() = kind == StoreKind.LAUNCHER
+    val isWidget: Boolean get() = kind == StoreKind.WIDGET
+    val isIconPack: Boolean get() = kind == StoreKind.ICON_PACK
+    val isWallpaper: Boolean get() = kind == StoreKind.WALLPAPER
+
+    /** Публикация без APK: обои — фото, виджеты — файл .kwgt. */
+    val isFileDrop: Boolean get() = isWallpaper || isWidget
+
+    /** Короткая плашка формата рядом с названием в карточке. */
+    val formatBadge: String
+        get() = when (kind) {
+            StoreKind.WALLPAPER -> "Фото"
+            StoreKind.WIDGET -> ".KWGT"
+            StoreKind.ICON_PACK -> "Иконки"
+            StoreKind.LAUNCHER -> "Лаунчер"
+            else -> "APK"
+        }
+
+    /** Подпись главной кнопки на экране публикации. */
+    val actionLabel: String
+        get() = when {
+            isWallpaper -> "Скачать обои"
+            isWidget -> "Скачать .kwgt"
+            else -> "Скачать"
+        }
     /** Приложение принадлежит создателю: Ghastly Tok или публикация с !Ghastly. */
     val fromCreator: Boolean
         get() = official || isCreatorApp || isOwnerName(developerName) || developerId == OFFICIAL_DEVELOPER_ID

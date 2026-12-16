@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -242,50 +243,52 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.downloadProgress = 0
         state.downloadFraction = 0f
         state.cancelDownloadId = null
-        var installerLaunched = false
-        try {
-            val file = ApkInstaller.download(
-                context = context,
-                url = app.apkUrl,
-                fileName = ApkInstaller.fileNameFor(app.name, app.version),
-                appId = app.id,
-                onProgress = { fraction ->
-                    if (state.cancelDownloadId == app.id) {
-                        throw RuntimeException("Загрузка отменена")
-                    }
+        // Скачивание живёт в постоянном scope ApkInstaller: уход с экрана
+        // и закрытие шторки больше не обрывают загрузку.
+        ApkInstaller.launchDownload(
+            context = context,
+            url = app.apkUrl,
+            fileName = ApkInstaller.fileNameFor(app.name, app.version),
+            appId = app.id,
+            onProgress = { fraction ->
+                if (state.cancelDownloadId == app.id) {
+                    ApkInstaller.cancelDownload()
+                } else {
                     state.downloadFraction = fraction
                     state.downloadProgress = (fraction * 100).toInt()
                 }
-            )
-            state.downloadingId = null
-            state.installStage = InstallStage.INSTALLING
-            if (ApkInstaller.canInstall(context)) {
-                installerLaunched = ApkInstaller.install(context, file)
-                if (!installerLaunched) {
-                    state.toast("Не удалось открыть установщик")
+            },
+            onSuccess = { file ->
+                state.downloadingId = null
+                state.installStage = InstallStage.INSTALLING
+                if (ApkInstaller.canInstall(context)) {
+                    if (!ApkInstaller.install(context, file)) {
+                        state.toast("Не удалось открыть установщик")
+                        state.installStage = InstallStage.IDLE
+                        state.installingId = null
+                    }
+                } else {
+                    pendingInstall = file
+                    state.toast("Разрешите установку из GhastlyStore")
+                    try {
+                        settingsLauncher.launch(ApkInstaller.permissionIntent(context))
+                    } catch (e: Exception) {
+                        state.toast("Откройте настройки и разрешите установку")
+                    }
                 }
-            } else {
-                pendingInstall = file
-                installerLaunched = true
-                state.toast("Разрешите установку из GhastlyStore")
-                try {
-                    settingsLauncher.launch(ApkInstaller.permissionIntent(context))
-                } catch (e: Exception) {
-                    state.toast("Откройте настройки и разрешите установку")
-                }
-            }
-        } catch (e: Exception) {
-            state.toast(e.message ?: "Не удалось скачать APK")
-        } finally {
-            state.cancelDownloadId = null
-            if (!installerLaunched) {
+            },
+            onError = { error ->
+                state.cancelDownloadId = null
                 state.installStage = InstallStage.IDLE
                 state.installingId = null
                 state.downloadingId = null
                 state.downloadFraction = 0f
                 state.downloadProgress = 0
+                if (error !is CancellationException) {
+                    state.toast(error.message ?: "Не удалось скачать APK")
+                }
             }
-        }
+        )
     }
 
     // Возврат из системного установщика: кольцо исчезает, иконка
