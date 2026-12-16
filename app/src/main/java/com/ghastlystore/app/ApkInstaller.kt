@@ -44,13 +44,28 @@ object ApkInstaller {
 
     private var downloadJob: Job? = null
 
+    /** Файл, который прямо сейчас качается, и цель для его удаления. */
+    @Volatile
+    private var currentFile: File? = null
+
     /** Идёт ли сейчас загрузка, запущенная через [launchDownload]. */
     val isDownloading: Boolean get() = downloadJob?.isActive == true
 
-    /** Отмена текущей загрузки: кнопка «Отмена» на экране приложения. */
+    /**
+     * Отмена текущей загрузки: кнопка «Отмена» на экране приложения.
+     * Корутина отменяется мгновенно, а недокачанный файл сразу удаляется,
+     * чтобы следующий запуск не подхватил битый APK из кэша.
+     */
     fun cancelDownload() {
         downloadJob?.cancel()
         downloadJob = null
+        currentFile?.let { file ->
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Throwable) {
+            }
+        }
+        currentFile = null
     }
 
     /**
@@ -68,6 +83,7 @@ object ApkInstaller {
     ): Job {
         val appContext = context.applicationContext
         downloadJob?.cancel()
+        currentFile = null
         val job = downloadScope.launch {
             try {
                 val file = download(
@@ -77,8 +93,10 @@ object ApkInstaller {
                     appId = appId,
                     onProgress = { fraction -> mainHandler.post { onProgress(fraction) } }
                 )
+                currentFile = null
                 mainHandler.post { onSuccess(file) }
             } catch (t: Throwable) {
+                currentFile = null
                 // Отмена — не ошибка сети: экран всё равно должен сбросить состояние.
                 mainHandler.post { onError(t) }
             }
@@ -256,6 +274,7 @@ object ApkInstaller {
     ): File = withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir, "apk").apply { mkdirs() }
         val target = File(directory, fileName)
+        currentFile = target
 
         fun rememberPackage(file: File) {
             val pkg = packageNameOf(context, file) ?: return
@@ -321,8 +340,12 @@ object ApkInstaller {
             onProgress(1f)
             rememberPackage(target)
             target
-        } catch (e: Exception) {
-            target.delete()
+        } catch (e: Throwable) {
+            // Любой обрыв, включая отмену корутины, не оставляет огрызок APK.
+            try {
+                if (target.exists()) target.delete()
+            } catch (_: Throwable) {
+            }
             throw e
         } finally {
             connection.disconnect()

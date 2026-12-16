@@ -108,6 +108,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     // Скачивание обоев / виджета в общую папку телефона (не установка APK).
     var fileBusy by remember(app.id) { mutableStateOf(false) }
     var fileProgress by remember(app.id) { mutableStateOf(0f) }
+    var menuOpen by remember(app.id) { mutableStateOf(false) }
     val context = LocalContext.current
 
     val stage = if (state.installingId == app.id) state.installStage else InstallStage.IDLE
@@ -159,6 +160,38 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             contentDescription = "Редактировать приложение",
                             onClick = { state.openEditApp(app) }
                         )
+                    }
+                    // «Три точки»: служебные действия только для модераторов и создателя.
+                    if (state.canModerate || ownApp) {
+                        Spacer(Modifier.width(6.dp))
+                        Box {
+                            ExpressiveIconBubble(
+                                icon = Icons.Rounded.MoreVert,
+                                contentDescription = "Ещё",
+                                onClick = { menuOpen = true }
+                            )
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false }
+                            ) {
+                                if (app.apkUrl.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Скачать APK в файлы") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            state.downloadApkToFiles(app)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (app.fromCreator) {
                         Spacer(Modifier.width(6.dp))
@@ -365,27 +398,6 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         ) {
                             Text("Отклонить", fontWeight = FontWeight.Bold)
                         }
-                    }
-                }
-            }
-
-            if (state.canModerate && app.apkUrl.isNotBlank()) {
-                item {
-                    OutlinedButton(
-                        onClick = { state.downloadApkToFiles(app) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp)
-                            .height(50.dp),
-                        shape = CircleShape
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Скачать APK в файлы", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1190,10 +1202,13 @@ private fun HeaderChip(text: String, container: Color, contentColor: Color) {
 }
 
 /**
- * Иконка приложения с анимацией как в Google Play: в покое ровно 72.dp,
- * при загрузке уменьшается и обрастает волнистой дугой прогресса,
- * при установке волна плавно гаснет и превращается во вращающееся кольцо,
- * после установки кольцо исчезает, а иконка пружинно возвращается к 72.dp.
+ * Иконка приложения с анимацией загрузки 1-в-1 как в Google Play
+ * (Material 3 Expressive):
+ *  - в покое и после отмены/установки ровно 72.dp (scale = 1f, spring);
+ *  - при скачивании иконка уменьшается до 0.68f, а вокруг неё рисуются
+ *    две дуги с зазором 10°: живая волнистая (загруженное) и ровная
+ *    surfaceVariant (оставшееся), которая тает по мере загрузки;
+ *  - при установке волна гаснет, остаётся ровное вращающееся кольцо.
  */
 @Composable
 private fun DownloadIconStage(
@@ -1210,15 +1225,21 @@ private fun DownloadIconStage(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 350f),
         label = "appIconDownloadScale"
     )
+    // Сглаженный прогресс: дуга не дёргается на скачках сетевых колбэков.
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "downloadAnimatedProgress"
+    )
     // Волна плавно гаснет, когда загрузка сменяется установкой.
     val waveAmount by animateFloatAsState(
         targetValue = if (isDownloading) 1f else 0f,
-        animationSpec = tween(durationMillis = 520),
+        animationSpec = tween(durationMillis = 420),
         label = "downloadWaveAmount"
     )
     val ringAlpha by animateFloatAsState(
         targetValue = if (isInstalling) 1f else 0f,
-        animationSpec = tween(durationMillis = 420),
+        animationSpec = tween(durationMillis = 380),
         label = "installRingAlpha"
     )
     val ringVisibility by animateFloatAsState(
@@ -1227,11 +1248,18 @@ private fun DownloadIconStage(
         label = "installRingVisibility"
     )
 
-    val transition = rememberInfiniteTransition(label = "installRingSpin")
+    val transition = rememberInfiniteTransition(label = "downloadRingAnim")
+    // Фаза волны бежит по дуге.
+    val wavePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing)),
+        label = "downloadWavePhase"
+    )
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
         label = "installRingRotation"
     )
 
@@ -1246,27 +1274,38 @@ private fun DownloadIconStage(
                     height = size.height - inset * 2f
                 )
                 val topLeft = Offset(inset, inset)
-                drawArc(
-                    color = c.surfaceVariant.copy(alpha = ringVisibility),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                if (waveAmount > 0.01f) {
+                val gapAngle = 10f
+                val sweep = 360f * animatedProgress
+
+                // Оставшаяся незагруженная дуга: ровная, с зазором на стыках.
+                val remainingStart = sweep + gapAngle
+                val remainingSweep = (360f - gapAngle - remainingStart).coerceAtLeast(0f)
+                if (remainingSweep > 0.5f && waveAmount > 0.01f) {
+                    drawArc(
+                        color = c.surfaceVariant.copy(alpha = ringVisibility * waveAmount),
+                        startAngle = remainingStart - 90f,
+                        sweepAngle = remainingSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Живая волнистая дуга загруженного.
+                if (waveAmount > 0.01f && animatedProgress > 0.001f) {
                     drawWavyArc(
-                        // При установке волна дорисовывается до полного круга
-                        // и растворяется, уступая место ровному кольцу.
-                        progress = if (isDownloading) progress else 1f,
+                        progress = animatedProgress,
                         color = c.primary.copy(alpha = ringVisibility * waveAmount),
                         topLeft = topLeft,
                         arcSize = arcSize,
                         stroke = stroke,
-                        amplitude = maxAmplitude * waveAmount
+                        amplitude = maxAmplitude * waveAmount,
+                        phase = wavePhase
                     )
                 }
+
+                // Установка: ровное вращающееся кольцо вместо волны.
                 if (ringAlpha > 0.01f) {
                     drawArc(
                         color = c.primary.copy(alpha = ringAlpha),
@@ -1294,27 +1333,38 @@ private fun DownloadIconStage(
     }
 }
 
-/** Синусоидальная дуга прогресса Material 3 Expressive. */
+/**
+ * Волнистая дуга прогресса Material 3 Expressive: идёт от -90° (верх),
+ * синусоида бежит по фазе, а амплитуда плавно затухает к 0 у обоих
+ * концов дуги (<3% и >97%), чтобы стыки с ровной дугой были идеальными.
+ */
 private fun DrawScope.drawWavyArc(
     progress: Float,
     color: Color,
     topLeft: Offset,
     arcSize: Size,
     stroke: Float,
-    amplitude: Float
+    amplitude: Float,
+    phase: Float
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     if (clamped <= 0f) return
     val sweep = 360f * clamped
     val radius = arcSize.minDimension / 2f
     val center = Offset(topLeft.x + arcSize.width / 2f, topLeft.y + arcSize.height / 2f)
-    val steps = 220
+    val steps = 240
     val path = Path()
     for (index in 0..steps) {
         val t = index / steps.toFloat()
         val radians = Math.toRadians((-90f + sweep * t).toDouble())
-        val taper = sin(t * PI).toFloat()
-        val wave = sin(t * PI * 14f) * amplitude * taper
+        // Огибающая: 0 в самом начале (<3%) и в самом конце (>97%).
+        val env = when {
+            t < 0.03f -> t / 0.03f
+            t > 0.97f -> (1f - t) / 0.03f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+        val taper = sin(t * PI).toFloat() * env
+        val wave = sin(t * PI * 14f + phase) * amplitude * taper
         val r = radius + wave
         val x = center.x + (r * cos(radians)).toFloat()
         val y = center.y + (r * sin(radians)).toFloat()

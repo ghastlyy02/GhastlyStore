@@ -305,7 +305,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
      * отзывы, чтобы не оставлять сирот, затем саму запись apps.
      */
     suspend fun deleteApp(appId: String): Boolean = withContext(Dispatchers.IO) {
-        if (appId.isBlank()) return@withContext false
+        if (appId.isBlank()) throw IOException("Пустой id приложения")
+        // Сначала отзывы, потом само приложение реальным HTTP DELETE.
         try {
             request("/rest/v1/reviews?app_id=eq.${enc(appId)}", "DELETE")
         } catch (ignored: Throwable) {
@@ -313,8 +314,17 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
         val (code, body) = request("/rest/v1/apps?id=eq.${enc(appId)}", "DELETE")
         if (code !in 200..299) {
-            // Причину показываем в Toast — молчаливое «не удалилось» бесполезно.
-            throw IOException("Удаление ($code): ${body.take(180)}")
+            // Достаём человекочитаемую причину из ответа Supabase (message/details).
+            val reason = try {
+                val json = JSONObject(body)
+                json.optString("message").ifBlank { json.optString("details") }
+            } catch (ignored: Throwable) {
+                body.trim()
+            }
+            throw IOException(
+                "Не удалось удалить ($code)" +
+                    if (reason.isNotBlank()) ": ${reason.take(180)}" else ""
+            )
         }
         true
     }

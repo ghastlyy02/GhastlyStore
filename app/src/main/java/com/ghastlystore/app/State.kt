@@ -1783,10 +1783,17 @@ class StoreState(
     var cancelDownloadId by mutableStateOf<String?>(null)
 
     fun cancelDownload(app: StoreApp) {
-        if (downloadingId == app.id) {
-            cancelDownloadId = app.id
-            toast("Отменяем загрузку…")
-        }
+        if (downloadingId != app.id && installingId != app.id) return
+        // Мгновенная отмена: рвём корутину ApkInstaller, удаляем недокачанный
+        // файл и сразу возвращаем экран в IDLE (иконка пружинно вернётся к 1f).
+        cancelDownloadId = app.id
+        ApkInstaller.cancelDownload()
+        installStage = InstallStage.IDLE
+        installingId = null
+        downloadingId = null
+        downloadFraction = 0f
+        downloadProgress = 0
+        toast("Загрузка отменена")
     }
 
     /** packageName приложения: из памяти сессии или из LocalPrefs. */
@@ -2639,13 +2646,16 @@ class StoreState(
                     toast("Не удалось удалить приложение")
                     return@launch
                 }
+                // Убираем из всех локальных списков, чтобы карточка не вернулась
+                // после закрытия или перезагрузки каталога.
                 apps.removeAll { it.id == app.id }
                 myApps = myApps.filterNot { it.id == app.id }
+                installedPackages.remove(app.id)
                 if (detailApp?.id == app.id) closeDetail()
                 if (editingApp?.id == app.id) editingApp = null
                 toast("Приложение удалено")
             } catch (e: Exception) {
-                toast(e.message ?: "Не удалось удалить приложение")
+                toast(e.message?.takeIf { it.isNotBlank() } ?: "Не удалось удалить приложение")
             } finally {
                 deletingApp = false
             }

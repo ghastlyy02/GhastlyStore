@@ -899,7 +899,19 @@ fun EditAppSheet(state: StoreState) {
                 }
             }
             if (state.canEditApp(app)) {
-                Spacer(Modifier.height(10.dp))
+                // Визуально отделяем опасное действие от «Сохранить изменения».
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Опасная зона",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { confirmDelete = true },
                     enabled = !state.editingSaving && !state.deletingApp,
@@ -938,12 +950,11 @@ fun EditAppSheet(state: StoreState) {
         AlertDialog(
             onDismissRequest = { if (!state.deletingApp) confirmDelete = false },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = CardShape,
             title = { Text("Удалить приложение?") },
             text = {
-                Text(
-                    "«${app.name}» исчезнет из каталога у всех пользователей. " +
-                        "Это действие нельзя отменить."
-                )
+                Text("Вы правда хотите удалить своё приложение?")
             },
             confirmButton = {
                 TextButton(
@@ -954,7 +965,7 @@ fun EditAppSheet(state: StoreState) {
                     }
                 ) {
                     Text(
-                        text = "Удалить",
+                        text = "Да",
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold
                     )
@@ -965,7 +976,7 @@ fun EditAppSheet(state: StoreState) {
                     enabled = !state.deletingApp,
                     onClick = { confirmDelete = false }
                 ) {
-                    Text("Отмена")
+                    Text("Нет")
                 }
             }
         )
