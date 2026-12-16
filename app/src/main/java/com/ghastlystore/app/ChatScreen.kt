@@ -101,7 +101,16 @@ private val CHAT_REACTIONS = listOf("👀", "🔥", "🎉", "👍", "❤️", "�
  */
 @Composable
 fun ChatScreen(state: StoreState) {
-    val peer = state.dialogTarget ?: return
+    // Ранний return внутри composable ломает стек групп композиции,
+    // поэтому вместо `?: return` — обычное ветвление.
+    val peer = state.dialogTarget
+    if (peer != null) {
+        ChatDialogContent(state = state, peer = peer)
+    }
+}
+
+@Composable
+private fun ChatDialogContent(state: StoreState, peer: Profile) {
     val myId = state.userId
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
@@ -450,7 +459,12 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
 
 @Composable
 private fun DayDivider(label: String) {
-    if (label.isBlank()) return
+    // Без раннего return: пустая метка просто не рисуется.
+    if (label.isNotBlank()) DayDividerContent(label = label)
+}
+
+@Composable
+private fun DayDividerContent(label: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -944,8 +958,7 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
             Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 AwaitingReplyPlate(peer = peer)
             }
-            return@Column
-        }
+        } else {
 
         Row(
             modifier = Modifier
@@ -1061,6 +1074,7 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                     .height(2.dp)
             )
         }
+        }
     }
 }
 
@@ -1142,23 +1156,21 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
             )
         }
 
+        // Никаких ранних return внутри Column: он ломает стек групп
+        // композиции и приложение падает. Только ветвление if / else.
         if (state.chatSearchOpen) {
             ChatSearchPanel(state = state)
-            return@Column
-        }
-
-        when {
-            state.dialogsLoading && state.dialogs.isEmpty() ->
-                LoadingRow("Загружаем диалоги…")
-
-            state.dialogs.isEmpty() -> EmptyHint(
+        } else if (state.dialogsLoading && state.dialogs.isEmpty()) {
+            LoadingRow("Загружаем диалоги…")
+        } else if (state.dialogs.isEmpty()) {
+            EmptyHint(
                 icon = Icons.Rounded.Forum,
                 title = "Диалогов пока нет",
                 subtitle = "Откройте чужой профиль и нажмите «Написать», " +
                     "чтобы начать переписку."
             )
-
-            else -> LazyColumn(
+        } else {
+            LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1214,19 +1226,16 @@ private fun ChatSearchPanel(state: StoreState) {
         )
         Spacer(Modifier.height(10.dp))
 
+        // Ветвление без return: ранний выход из Column разваливает группы.
         if (state.chatSearchBusy) {
             LoadingRow("Ищем…")
-            return
-        }
-        if (state.chatSearchQuery.trim().length < 2) {
+        } else if (state.chatSearchQuery.trim().length < 2) {
             EmptyHint(
                 icon = Icons.Rounded.Search,
                 title = "Начните вводить",
                 subtitle = "Минимум 2 символа: ник без @ или слово из сообщений."
             )
-            return
-        }
-
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
@@ -1297,6 +1306,7 @@ private fun ChatSearchPanel(state: StoreState) {
                     )
                 }
             }
+        }
         }
     }
 }
