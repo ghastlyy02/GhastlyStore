@@ -171,7 +171,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                             size = 112.dp,
                             shape = profile.shape,
                             spin = profile.rotateAvatarShape,
-                            ghostFrame = profile.badges.contains(BadgeKind.CREATOR) &&
+                            ghostFrame = profile.ghostFrame &&
                                 isOwnerName(profile.username)
                         )
                         Spacer(Modifier.height(10.dp))

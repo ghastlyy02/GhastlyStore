@@ -233,15 +233,6 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (app.fromCreator) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Verified,
-                                        contentDescription = "Официально",
-                                        tint = Color(0xFF1E9E55),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -755,6 +746,39 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (app.isThirdParty) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFDCE8FF),
+                            contentColor = Color(0xFF0B3D91),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                Color(0xFF7FA9F5)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = 10.dp,
+                                    vertical = 6.dp
+                                ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = null,
+                                    tint = Color(0xFF3B82F6),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Создано не автором публикации",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = app.description.ifBlank { "Описание пока не добавлено." },
@@ -1047,19 +1071,23 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                         .weight(1f, fill = false)
                         .springClick { state.openUserProfile(review.author) }
                 )
+                // Галочка !Ghastly и бейджи — строго сразу после ника.
                 if (isOwnerName(review.author)) {
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(6.dp))
                     VerifiedBadge(size = 13.dp, onClick = { state.showOwnerBadge = true })
                 }
                 val badges = author?.visibleBadges ?: emptyList()
                 if (badges.isNotEmpty()) {
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(6.dp))
                     BadgesRow(
                         badges = badges,
                         size = 13.dp,
+                        max = 2,
                         onBadgeClick = { state.openBadge(it) }
                     )
                 }
+                // Растяжка — после бейджей: они никогда не улетают вправо.
+                Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = review.date,
@@ -1130,15 +1158,20 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                 )
             }
             Spacer(Modifier.height(6.dp))
-            LikeButton(
-                liked = review.liked,
-                count = review.likes,
-                onClick = { state.toggleLikeReview(review) },
-                compact = true
-            )
-            if (review.likedByAuthor) {
-                Spacer(Modifier.height(4.dp))
-                AuthorLikedBadge()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LikeButton(
+                    liked = review.liked,
+                    count = review.likes,
+                    onClick = { state.toggleLikeReview(review) },
+                    compact = true
+                )
+                // Компактная зелёная плашка — справа от сердечка и счётчика.
+                if (review.likedByAuthor) {
+                    AuthorLikedBadge()
+                }
             }
         }
         }

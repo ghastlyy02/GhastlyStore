@@ -350,8 +350,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             if (id.isBlank()) continue
             val badges = parseStringList(row.opt("badges")).map { it.lowercase() }
             if (isOwnerName(username) ||
-                badges.contains(BadgeKind.MODERATOR.id()) ||
-                badges.contains(BadgeKind.CREATOR.id())
+                badges.contains(BadgeKind.MODERATOR.id())
             ) {
                 result.add(id)
             }
@@ -2160,6 +2159,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         developerName = optString("developer_name"),
         official = optBoolean("is_official", false) || optString("id") == OFFICIAL_APP_ID,
         authorBadge = optString("author_badge"),
+        isThirdParty = optBoolean("is_third_party", false),
         createdAt = optString("created_at"),
         authorId = optString("author_id"),
         isCreatorApp = optBoolean("is_creator_app", false) ||
@@ -2231,7 +2231,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         id = optString("id"),
         username = optString("username"),
         bio = optString("bio"),
-        avatarUrl = optString("avatar_url"),
+        avatarUrl = optString("avatar_url").trim(),
         shape = AvatarShapeKind.from(optString("avatar_shape")),
         rotateAvatarShape = optBoolean("rotate_avatar_shape", false),
         ghostFrame = optBoolean("ghost_frame", false),

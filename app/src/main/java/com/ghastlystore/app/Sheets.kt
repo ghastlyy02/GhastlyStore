@@ -1934,7 +1934,7 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                 size = 76.dp,
                 shape = peer?.shape ?: AvatarShapeKind.COOKIE,
                 spin = peer?.rotateAvatarShape == true,
-                ghostFrame = peer?.badges?.contains(BadgeKind.CREATOR) == true &&
+                ghostFrame = peer?.ghostFrame == true &&
                     isOwnerName(peer?.username ?: username)
             )
             Spacer(Modifier.height(10.dp))

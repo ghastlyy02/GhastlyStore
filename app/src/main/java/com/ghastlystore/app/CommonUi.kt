@@ -699,8 +699,10 @@ private fun CommentRow(
                                 state.openUserProfile(comment.username, comment.userId)
                             }
                     )
+                    // Галочка !Ghastly и бейджи идут строго сразу после ника,
+                    // без растяжки перед ними — никогда не улетают вправо.
                     if (isOwnerName(comment.username)) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         VerifiedBadge(
                             size = 14.dp,
                             onClick = { state.showOwnerBadge = true }
@@ -708,10 +710,11 @@ private fun CommentRow(
                     }
                     val badges = author?.visibleBadges ?: emptyList()
                     if (badges.isNotEmpty()) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         BadgesRow(
                             badges = badges,
                             size = 14.dp,
+                            max = 2,
                             onBadgeClick = { state.openBadge(it) }
                         )
                     }
@@ -755,12 +758,21 @@ private fun CommentRow(
                 Text(text = comment.body, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LikeButton(
-                        liked = comment.liked,
-                        count = comment.likes,
-                        onClick = { state.toggleLikeComment(comment, ownerId) },
-                        compact = true
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LikeButton(
+                            liked = comment.liked,
+                            count = comment.likes,
+                            onClick = { state.toggleLikeComment(comment, ownerId) },
+                            compact = true
+                        )
+                        // Компактная зелёная плашка — строго справа от сердечка.
+                        if (comment.likedByAuthor) {
+                            AuthorLikedBadge()
+                        }
+                    }
                     Spacer(Modifier.width(6.dp))
                     Row(
                         modifier = Modifier
@@ -777,10 +789,6 @@ private fun CommentRow(
                         Spacer(Modifier.width(4.dp))
                         Text("Ответить", style = MaterialTheme.typography.labelMedium)
                     }
-                }
-                if (comment.likedByAuthor) {
-                    Spacer(Modifier.height(4.dp))
-                    AuthorLikedBadge()
                 }
             }
         }

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,12 +72,6 @@ private data class BadgePalette(
 )
 
 private fun badgePalette(kind: BadgeKind): BadgePalette = when (kind) {
-    BadgeKind.CREATOR -> BadgePalette(
-        top = Color(0xFFFFE9A8),
-        middle = Color(0xFFFFC94D),
-        bottom = Color(0xFFE09A12),
-        content = Color(0xFF3A2400)
-    )
     BadgeKind.MODERATOR -> BadgePalette(
         top = Color(0xFFFFB4A6),
         middle = Color(0xFFF4716B),
@@ -91,10 +84,12 @@ private fun badgePalette(kind: BadgeKind): BadgePalette = when (kind) {
         bottom = Color(0xFF3F52C4),
         content = Color.White
     )
-    BadgeKind.TESTER -> BadgePalette(
-        top = Color(0xFFB0F5DD),
-        middle = Color(0xFF4FD0A4),
-        bottom = Color(0xFF167F5C),
+    // «Первопроходец» — эксклюзивная косметическая капсула за тест
+    // до релиза 1.0.0, без каких-либо служебных прав.
+    BadgeKind.EARLY_TESTER -> BadgePalette(
+        top = Color(0xFFD7C4FF),
+        middle = Color(0xFF8B6CF6),
+        bottom = Color(0xFF4B34B8),
         content = Color.White
     )
     BadgeKind.BRO -> BadgePalette(
@@ -174,7 +169,7 @@ fun BadgeChip(
                 )
             }
 
-            BadgeKind.CREATOR -> Icon(
+            BadgeKind.EARLY_TESTER -> Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = kind.label,
                 tint = palette.content,
@@ -183,13 +178,6 @@ fun BadgeChip(
 
             BadgeKind.DEVELOPER -> Icon(
                 imageVector = Icons.Rounded.Code,
-                contentDescription = kind.label,
-                tint = palette.content,
-                modifier = Modifier.size(size * 0.58f)
-            )
-
-            BadgeKind.TESTER -> Icon(
-                imageVector = Icons.Rounded.Science,
                 contentDescription = kind.label,
                 tint = palette.content,
                 modifier = Modifier.size(size * 0.58f)
@@ -214,9 +202,7 @@ fun BadgesRow(
     max: Int = 2,
     onBadgeClick: (BadgeKind) -> Unit = {}
 ) {
-    // Жёлтый бейдж «Создатель» не дублируем: у !Ghastly уже есть
-    // эксклюзивная сине-зелёная галочка создателя рядом с ником.
-    val visible = badges.filter { it != BadgeKind.CREATOR }
+    val visible = badges.distinct()
     if (visible.isEmpty()) return
     Row(
         modifier = modifier,

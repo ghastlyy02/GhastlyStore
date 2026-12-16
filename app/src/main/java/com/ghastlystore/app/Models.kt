@@ -163,11 +163,6 @@ enum class BadgeKind(
     val short: String,
     val description: String
 ) {
-    CREATOR(
-        "Создатель",
-        "CREATOR",
-        "Эксклюзивный бейдж создателя GhastlyStore. Выдаётся вручную или промокодом из Supabase."
-    ),
     MODERATOR(
         "Модератор",
         "MOD",
@@ -178,10 +173,14 @@ enum class BadgeKind(
         "DEV",
         "Бейдж разработчика. Выдаётся после одобрения заявки: 7 быстрых тапов по заголовку GhastlyStore."
     ),
-    TESTER(
-        "Tester",
-        "QA",
-        "Бейдж тестировщика с колбой в мятной капсуле. Выдаётся промокодом из Supabase."
+    /**
+     * «Первопроходец» — чисто косметический бейдж тем, кто тестировал
+     * GhastlyStore до релиза 1.0.0. Служебных прав не даёт.
+     */
+    EARLY_TESTER(
+        "Первопроходец",
+        "EARLY",
+        "Тестировал GhastlyStore до релиза 1.0.0"
     ),
     BRO(
         "BRO",
@@ -190,8 +189,11 @@ enum class BadgeKind(
     );
 
     companion object {
-        fun from(raw: String): BadgeKind? =
-            values().firstOrNull { it.id().equals(raw.trim(), ignoreCase = true) }
+        fun from(raw: String): BadgeKind? {
+            val value = raw.trim().lowercase(Locale.US)
+            if (value == "tester" || value == "qa") return EARLY_TESTER
+            return values().firstOrNull { it.id().equals(value, ignoreCase = true) }
+        }
 
         fun fromList(raw: String): List<BadgeKind> =
             raw.split(',', ';', ' ')
@@ -551,6 +553,8 @@ class StoreApp(
      * "blue" — не моё (чужая работа), "" — обычная публикация.
      */
     val authorBadge: String = "",
+    /** Колонка `is_third_party`: публикация создана не автором. */
+    val isThirdParty: Boolean = false,
     val createdAt: String = "",
     val authorId: String = "",
     val isCreatorApp: Boolean = false,
@@ -661,6 +665,7 @@ class StoreApp(
             developerName = developerName,
             official = official,
             authorBadge = authorBadge,
+            isThirdParty = isThirdParty,
             createdAt = createdAt,
             authorId = authorId,
             isCreatorApp = isCreatorApp,

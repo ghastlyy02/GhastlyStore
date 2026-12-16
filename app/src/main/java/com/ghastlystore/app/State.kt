@@ -284,17 +284,13 @@ class StoreState(
     val canPostNews: Boolean get() = isOwner
     val canPublishApps: Boolean get() = devMode || hasDeveloperBadge
 
-    /** Модерация: владелец, бейдж модератора или создателя. */
+    /** Модерация: владелец аккаунта !Ghastly или бейдж модератора. */
     val canModerate: Boolean
-        get() = isOwner || profile?.badges?.any {
-            it == BadgeKind.MODERATOR || it == BadgeKind.CREATOR
-        } == true
+        get() = isOwner || profile?.badges?.contains(BadgeKind.MODERATOR) == true
 
     val unreadNotifications: Int get() = notifications.count { !it.isRead }
     val ghostFrameEnabled: Boolean
-        get() = profile?.ghostFrame == true &&
-            profile?.badges?.contains(BadgeKind.CREATOR) == true &&
-            isOwner
+        get() = profile?.ghostFrame == true && isOwner
 
     fun toast(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
@@ -775,11 +771,6 @@ class StoreState(
     private fun mergeLocalExtras(remote: Profile): Profile {
         val local = profile ?: remote
         val badges = (remote.badges + local.badges + LocalPrefs.unlockedBadges(context))
-            .filter {
-                it != BadgeKind.CREATOR ||
-                    remote.username.equals(OWNER_USERNAME, ignoreCase = true) ||
-                    local.username.equals(OWNER_USERNAME, ignoreCase = true)
-            }
             .toSet()
         val selected = (if (remote.selectedBadges.isNotEmpty()) remote.selectedBadges else local.selectedBadges)
             .filter { badges.contains(it) }
@@ -823,20 +814,10 @@ class StoreState(
 
     fun saveProfile(username: String, bio: String, shape: AvatarShapeKind) {
         val current = profile ?: return
-        val wasOwner = current.isOwner
         val nowOwner = isOwnerName(username)
-        var badges = current.badges
-        if (nowOwner && !badges.contains(BadgeKind.CREATOR)) {
-            badges = badges + BadgeKind.CREATOR
-            showReward(
-                title = "Поздравляем!",
-                message = "Вы получили бейдж «${BadgeKind.CREATOR.label}»",
-                badge = BadgeKind.CREATOR
-            )
-        }
-        if (wasOwner && !nowOwner) {
-            badges = badges - BadgeKind.CREATOR
-        }
+        val badges = current.badges
+        // Бейдж «Создатель» упразднён: у !Ghastly есть только зелёная
+        // галочка Verified рядом с ником, отдельный бейдж не выдаём.
         val updated = current.copy(
             id = userId,
             username = username.trim(),
@@ -1616,7 +1597,6 @@ class StoreState(
      * никакой промокод не должен открывать роль.
      */
     private val roleBadges = setOf(
-        BadgeKind.CREATOR,
         BadgeKind.MODERATOR,
         BadgeKind.DEVELOPER
     )

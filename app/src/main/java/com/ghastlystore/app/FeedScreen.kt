@@ -201,41 +201,54 @@ fun PostCard(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Ник + галочка + бейджи неразрывной группой слева,
+                        // растяжка и дата — уже после бейджей.
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = post.username.ifBlank { "Пользователь" },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .springClick {
+                                        state.openUserProfile(post.username, post.userId)
+                                    }
+                            )
+                            if (isOwnerName(post.username)) {
+                                Spacer(Modifier.width(6.dp))
+                                VerifiedBadge(
+                                    size = 16.dp,
+                                    onClick = { state.showOwnerBadge = true }
+                                )
+                            }
+                            val authorBadges = author?.visibleBadges ?: emptyList()
+                            if (authorBadges.isNotEmpty()) {
+                                Spacer(Modifier.width(6.dp))
+                                BadgesRow(
+                                    badges = authorBadges,
+                                    size = 16.dp,
+                                    max = 2,
+                                    onBadgeClick = { state.openBadge(it) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = post.username.ifBlank { "Пользователь" },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .springClick {
-                                    state.openUserProfile(post.username, post.userId)
-                                }
+                            text = post.date,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
-                        if (isOwnerName(post.username)) {
-                            Spacer(Modifier.width(5.dp))
-                            VerifiedBadge(
-                                size = 16.dp,
-                                onClick = { state.showOwnerBadge = true }
-                            )
-                        }
-                        val authorBadges = author?.visibleBadges ?: emptyList()
-                        if (authorBadges.isNotEmpty()) {
-                            Spacer(Modifier.width(5.dp))
-                            BadgesRow(
-                                badges = authorBadges,
-                                size = 16.dp,
-                                onBadgeClick = { state.openBadge(it) }
-                            )
-                        }
                     }
-                    Text(
-                        text = post.date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 if (mine || state.canModerate) {
                     Box {
@@ -478,35 +491,43 @@ fun RepostTile(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = reposterName,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .springClick { state.openUserProfile(reposterName) }
-                    )
-                    if (isOwnerName(reposterName)) {
-                        Spacer(Modifier.width(5.dp))
-                        VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
-                    }
-                    val reposterBadges = reposter?.visibleBadges ?: emptyList()
-                    if (reposterBadges.isNotEmpty()) {
-                        Spacer(Modifier.width(5.dp))
-                        BadgesRow(
-                            badges = reposterBadges,
-                            size = 14.dp,
-                            onBadgeClick = { state.openBadge(it) }
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = reposterName,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .springClick { state.openUserProfile(reposterName) }
                         )
+                        if (isOwnerName(reposterName)) {
+                            Spacer(Modifier.width(6.dp))
+                            VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
+                        }
+                        val reposterBadges = reposter?.visibleBadges ?: emptyList()
+                        if (reposterBadges.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            BadgesRow(
+                                badges = reposterBadges,
+                                size = 14.dp,
+                                max = 2,
+                                onBadgeClick = { state.openBadge(it) }
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "репост · ${repost.date}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
-                Text(
-                    text = "репост · ${repost.date}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
             Icon(
                 Icons.Rounded.Repeat,
@@ -564,15 +585,18 @@ fun RepostTile(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     LikeButton(
                         liked = review.liked,
                         count = review.likes,
                         onClick = { state.toggleLikeReview(review) },
                         compact = true
                     )
+                    // Компактная зелёная плашка — строго справа от сердечка.
                     if (review.likedByAuthor) {
-                        Spacer(Modifier.width(6.dp))
                         AuthorLikedBadge()
                     }
                 }
@@ -660,18 +684,21 @@ fun ReviewTile(
                             .springClick { state.openUserProfile(review.author) }
                     )
                     if (isOwnerName(review.author)) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         VerifiedBadge(size = 14.dp, onClick = { state.showOwnerBadge = true })
                     }
                     val reviewBadges = author?.visibleBadges ?: emptyList()
                     if (reviewBadges.isNotEmpty()) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         BadgesRow(
                             badges = reviewBadges,
                             size = 14.dp,
+                            max = 2,
                             onBadgeClick = { state.openBadge(it) }
                         )
                     }
+                    // Растяжка после бейджей: они всегда сразу после ника.
+                    Spacer(Modifier.weight(1f))
                 }
                 Stars(rating = review.stars.toFloat(), starSize = 12.dp)
             }
@@ -683,17 +710,22 @@ fun ReviewTile(
         }
         Spacer(Modifier.height(8.dp))
         Text(text = review.text, style = MaterialTheme.typography.bodySmall)
-        if (review.likedByAuthor) {
-            Spacer(Modifier.height(6.dp))
-            AuthorLikedBadge()
-        }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LikeButton(
-                liked = review.liked,
-                count = review.likes,
-                onClick = { state.toggleLikeReview(review) },
-                compact = true
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LikeButton(
+                    liked = review.liked,
+                    count = review.likes,
+                    onClick = { state.toggleLikeReview(review) },
+                    compact = true
+                )
+                // Компактная зелёная плашка — строго справа от сердечка.
+                if (review.likedByAuthor) {
+                    AuthorLikedBadge()
+                }
+            }
             Spacer(Modifier.weight(1f))
             if (onRepost != null) {
                 TextButton(onClick = onRepost, shape = PillShape) {
