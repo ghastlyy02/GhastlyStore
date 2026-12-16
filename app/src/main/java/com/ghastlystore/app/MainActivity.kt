@@ -485,7 +485,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     }
 
     if (state.nyEventOpen) {
-        NyEventSheet(state)
+        NewYearEventScreen(state)
     }
 
     if (state.funZoneOpen) {

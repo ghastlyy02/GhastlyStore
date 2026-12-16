@@ -354,7 +354,9 @@ fun CookieAvatar(
     shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
     spin: Boolean = true,
     ghostFrame: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    nyOutline: NyOutline? = null,
+    nyAccessory: NyAccessory? = null
 ) {
     val context = LocalContext.current
     // Эксклюзивная обводка создателя показывается автоматически везде,
@@ -381,6 +383,35 @@ fun CookieAvatar(
         }
     }
     val rotationDeg = if (spin) maskAngle else 0f
+
+    // Новогодние обводка и аксессуар: если не переданы явно (например,
+    // в примерочной ларька), берём сохранённый образ по нику.
+    val nyLook = if (nyOutline != null || nyAccessory != null) {
+        NyLook(
+            outline = nyOutline ?: NyOutline.NONE,
+            accessory = nyAccessory ?: NyAccessory.NONE
+        )
+    } else {
+        NyCosmeticsStore.of(name)
+    }
+    val nyAnimated = nyLook.outline != NyOutline.NONE || nyLook.accessory != NyAccessory.NONE
+    var nyPhase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(nyAnimated) {
+        if (!nyAnimated) {
+            nyPhase = 0f
+            return@LaunchedEffect
+        }
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) {
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    nyPhase = (nyPhase + dt * 0.12f) % 1f
+                }
+                last = now
+            }
+        }
+    }
 
     val ghostShell = if (showGhost) {
         val transition = rememberInfiniteTransition(label = "ghostFrame")
@@ -511,6 +542,12 @@ fun CookieAvatar(
                         style = Stroke(width = minSide * 0.045f)
                     )
                 }
+                if (nyLook.outline != NyOutline.NONE) {
+                    drawNyAvatarOutline(nyLook.outline, shape, nyPhase)
+                }
+            }
+            if (nyLook.accessory != NyAccessory.NONE) {
+                drawNyAvatarAccessory(nyLook.accessory, nyPhase)
             }
             if (showGhost) {
                 // 3 парящих привидения по краям контура.
@@ -563,7 +600,9 @@ fun UserAvatar(
     spin: Boolean = false,
     ghostFrame: Boolean = false,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    nyOutline: NyOutline? = null,
+    nyAccessory: NyAccessory? = null
 ) {
     CookieAvatar(
         imageUrl = avatarUrl,
@@ -572,7 +611,9 @@ fun UserAvatar(
         shape = shape,
         spin = spin,
         ghostFrame = ghostFrame,
-        modifier = if (onClick != null) modifier.springClick(onClick) else modifier
+        modifier = if (onClick != null) modifier.springClick(onClick) else modifier,
+        nyOutline = nyOutline,
+        nyAccessory = nyAccessory
     )
 }
 

@@ -32,6 +32,13 @@ object LocalPrefs {
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
     private const val KEY_APP_ICON = "app_icon_alias"
     private const val KEY_SNOWFALL = "new_year_snowfall"
+    private const val KEY_NY_TOKENS = "ny_tokens"
+    private const val KEY_NY_OWNED = "ny_owned"
+    private const val KEY_NY_OUTLINE = "ny_outline"
+    private const val KEY_NY_ACCESSORY = "ny_accessory"
+    private const val KEY_NY_BACKGROUND = "ny_background"
+    private const val KEY_NY_ADVENT = "ny_advent_claimed"
+    private const val KEY_NY_LAST_LOGIN = "ny_last_login"
     private const val KEY_CHAT_READ_PREFIX = "chat_read_"
     private const val APK_PACKAGE_PREFIX = "apk_pkg_"
     private const val KEY_LOCAL_REPOSTS = "local_reposts"
@@ -341,5 +348,61 @@ object LocalPrefs {
         } catch (e: Exception) {
             null
         }
+    }
+
+    // ---------- Новогодний ивент: снежинки, коллекция и Адвент ----------
+    fun nyTokens(context: Context): Int =
+        prefs(context).getInt(KEY_NY_TOKENS, 30)
+
+    fun setNyTokens(context: Context, value: Int) {
+        prefs(context).edit().putInt(KEY_NY_TOKENS, value.coerceAtLeast(0)).apply()
+    }
+
+    fun nyOwned(context: Context): Set<String> {
+        val raw = prefs(context).getString(KEY_NY_OWNED, null) ?: return emptySet()
+        if (raw.isBlank()) return emptySet()
+        return raw.split("|").filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setNyOwned(context: Context, owned: Set<String>) {
+        prefs(context).edit().putString(KEY_NY_OWNED, owned.joinToString("|")).apply()
+    }
+
+    fun nyOutline(context: Context): String =
+        prefs(context).getString(KEY_NY_OUTLINE, "none") ?: "none"
+
+    fun setNyOutline(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_NY_OUTLINE, id).apply()
+    }
+
+    fun nyAccessory(context: Context): String =
+        prefs(context).getString(KEY_NY_ACCESSORY, "none") ?: "none"
+
+    fun setNyAccessory(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_NY_ACCESSORY, id).apply()
+    }
+
+    fun nyBackground(context: Context): String =
+        prefs(context).getString(KEY_NY_BACKGROUND, "none") ?: "none"
+
+    fun setNyBackground(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_NY_BACKGROUND, id).apply()
+    }
+
+    fun nyAdventClaimed(context: Context): Set<String> {
+        val raw = prefs(context).getString(KEY_NY_ADVENT, null) ?: return emptySet()
+        if (raw.isBlank()) return emptySet()
+        return raw.split("|").filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setNyAdventClaimed(context: Context, keys: Set<String>) {
+        prefs(context).edit().putString(KEY_NY_ADVENT, keys.joinToString("|")).apply()
+    }
+
+    fun nyLastLogin(context: Context): String =
+        prefs(context).getString(KEY_NY_LAST_LOGIN, "") ?: ""
+
+    fun setNyLastLogin(context: Context, day: String) {
+        prefs(context).edit().putString(KEY_NY_LAST_LOGIN, day).apply()
     }
 }

@@ -114,6 +114,12 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     .fillMaxWidth()
                     .then(if (shatter.active) Modifier else Modifier.clip(CardShape))
             ) {
+                if (state.nyBackground != NyBackground.NONE) {
+                    NewYearBackgroundArt(
+                        background = state.nyBackground,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

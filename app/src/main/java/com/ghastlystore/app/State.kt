@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -141,6 +142,14 @@ class StoreState(
 
     // Новогодний снегопад поверх всех экранов (до 8 января включительно).
     var snowfallEnabled by mutableStateOf(LocalPrefs.snowfallEnabled(context))
+
+    // Новогодний ивент: снежинки-токены, коллекция и выбранные косметические предметы.
+    var nyTokens by mutableStateOf(LocalPrefs.nyTokens(context))
+    var nyOwned by mutableStateOf(LocalPrefs.nyOwned(context))
+    var nyOutline by mutableStateOf(NyOutline.from(LocalPrefs.nyOutline(context)))
+    var nyAccessory by mutableStateOf(NyAccessory.from(LocalPrefs.nyAccessory(context)))
+    var nyBackground by mutableStateOf(NyBackground.from(LocalPrefs.nyBackground(context)))
+    var nyAdventClaimed by mutableStateOf(LocalPrefs.nyAdventClaimed(context))
 
     // Сезонные оверлеи
     var nyEventOpen by mutableStateOf(false)
@@ -440,6 +449,8 @@ class StoreState(
         authError = null
         authPrefillUser = account.username
         tab = AppTab.APPS
+        syncNyCosmetics()
+        awardNyLoginTokens()
         if (!supabase.isConfigured) return
         scope.launch { loadMyProfile() }
         refreshCatalog()
@@ -490,6 +501,11 @@ class StoreState(
         devRejectReason = ""
         nyEventOpen = false
         funZoneOpen = false
+        NyCosmeticsStore.bindSelf(
+            outline = nyOutline,
+            accessory = nyAccessory,
+            background = nyBackground
+        )
         authMode = AuthMode.LOGIN
         authError = null
         authPrefillUser = ""
@@ -516,7 +532,9 @@ class StoreState(
             }
         }
         profile?.let { profilesById[it.id] = it }
+        syncNyCosmetics()
         refreshBadgeNotice()
+        awardNyLoginTokens()
         if (!supabase.isConfigured) return
         // Аватарка могла остаться локальной после сбоя сети — догружаем.
         retryPendingAvatarUpload()
@@ -772,6 +790,7 @@ class StoreState(
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
                 if (merged.username.isNotBlank()) authorProfiles[merged.username] = merged
+                syncNyCosmetics()
                 refreshBadgeNotice()
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
@@ -856,6 +875,7 @@ class StoreState(
         profile = updated
         LocalPrefs.saveProfile(context, updated)
         profilesById[updated.id] = updated
+        syncNyCosmetics()
         refreshBadgeNotice()
         if (!supabase.isConfigured) {
             successMessage?.let { toast(it) }
@@ -886,6 +906,7 @@ class StoreState(
                 profile = merged
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
+                syncNyCosmetics()
                 successMessage?.let { toast(it) }
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось сохранить профиль")
@@ -1176,6 +1197,7 @@ class StoreState(
         profilesById[updated.id] = updated
         if (updated.username.isNotBlank()) authorProfiles[updated.username] = updated
         LocalPrefs.saveProfile(context, updated)
+        syncNyCosmetics()
         successMessage?.let { toast(it) }
     }
 
@@ -1222,8 +1244,147 @@ class StoreState(
         toast("Стиль интерфейса: ${value.label}")
     }
 
+    init {
+        syncNyCosmetics()
+        awardNyLoginTokens()
+    }
+
     fun openNyEvent() {
+        syncNyCosmetics()
         nyEventOpen = true
+    }
+
+    // --------------------------------------------------- новогодний ивент
+
+    /** Синхронизирует выбранный новогодний образ с CookieAvatar по нику. */
+    private fun syncNyCosmetics() {
+        val me = profile
+        if (me == null) {
+            NyCosmeticsStore.bindSelf(
+                outline = nyOutline,
+                accessory = nyAccessory,
+                background = nyBackground
+            )
+            return
+        }
+        val names = buildList {
+            add(me.username)
+            if (me.displayName.isNotBlank()) add(me.displayName)
+        }.toTypedArray()
+        NyCosmeticsStore.bindSelf(
+            *names,
+            outline = nyOutline,
+            accessory = nyAccessory,
+            background = nyBackground
+        )
+    }
+
+    private fun addNyTokens(amount: Int) {
+        val next = (nyTokens + amount).coerceAtLeast(0)
+        nyTokens = next
+        LocalPrefs.setNyTokens(context, next)
+    }
+
+    /** Ежедневный снежинки-токен за вход в приложение в период ивента. */
+    private fun awardNyLoginTokens() {
+        if (!isNewYearEventActive()) return
+        val today = LocalDate.now().toString()
+        if (LocalPrefs.nyLastLogin(context) == today) return
+        LocalPrefs.setNyLastLogin(context, today)
+        addNyTokens(5)
+    }
+
+    private fun persistNyCosmetics() {
+        LocalPrefs.setNyOwned(context, nyOwned)
+        LocalPrefs.setNyOutline(context, nyOutline.id)
+        LocalPrefs.setNyAccessory(context, nyAccessory.id)
+        LocalPrefs.setNyBackground(context, nyBackground.id)
+        syncNyCosmetics()
+    }
+
+    private fun equipNyReward(reward: NyReward, equip: Boolean = true) {
+        when (reward) {
+            is NyReward.Tokens -> addNyTokens(reward.amount)
+            is NyReward.Outline -> {
+                val itemId = "outline:${reward.outline.id}"
+                if (reward.outline != NyOutline.NONE) {
+                    nyOwned = nyOwned + itemId
+                    if (equip) nyOutline = reward.outline
+                }
+            }
+            is NyReward.Accessory -> {
+                val itemId = "acc:${reward.accessory.id}"
+                if (reward.accessory != NyAccessory.NONE) {
+                    nyOwned = nyOwned + itemId
+                    if (equip) nyAccessory = reward.accessory
+                }
+            }
+            is NyReward.Background -> {
+                val itemId = "bg:${reward.background.id}"
+                if (reward.background != NyBackground.NONE) {
+                    nyOwned = nyOwned + itemId
+                    if (equip) nyBackground = reward.background
+                }
+            }
+        }
+    }
+
+    /** Забирает награду дня Адвент-календаря (только доступный день текущей недели). */
+    fun claimNyAdventReward(dayKey: String, reward: NyReward) {
+        if (!isNewYearEventActive()) {
+            toast("Новогодний ивент ещё не начался")
+            return
+        }
+        if (nyAdventClaimed.contains(dayKey)) return
+        val day = currentNyAdventWeek().firstOrNull { it.key == dayKey } ?: return
+        if (!nyAdventDayAvailable(day.date)) {
+            toast("Этот день ещё не наступил")
+            return
+        }
+        nyAdventClaimed = nyAdventClaimed + dayKey
+        LocalPrefs.setNyAdventClaimed(context, nyAdventClaimed)
+        equipNyReward(day.reward, equip = true)
+        persistNyCosmetics()
+        toast("Награда получена: ${day.reward.title}")
+    }
+
+    /** Покупка предмета в Новогоднем ларьке за снежинки-токены. */
+    fun buyNyItem(item: NyShopItem): Boolean {
+        if (item.id in nyOwned) return true
+        if (nyTokens < item.price) {
+            toast("Не хватает ${item.price - nyTokens} снежинок-токенов")
+            return false
+        }
+        addNyTokens(-item.price)
+        nyOwned = nyOwned + item.id
+        LocalPrefs.setNyOwned(context, nyOwned)
+        toast("Куплено: ${item.title}")
+        return true
+    }
+
+    /** Надеть купленный или полученный предмет. */
+    fun equipNyItem(item: NyShopItem) {
+        if (item.id !in nyOwned) return
+        when {
+            item.background != NyBackground.NONE -> nyBackground = item.background
+            item.outline != NyOutline.NONE -> nyOutline = item.outline
+            item.accessory != NyAccessory.NONE -> nyAccessory = item.accessory
+        }
+        persistNyCosmetics()
+        toast("Надето: ${item.title}")
+    }
+
+    /** Снять предмет, если он сейчас надет. */
+    fun unequipNyItem(item: NyShopItem) {
+        when {
+            item.background != NyBackground.NONE && nyBackground == item.background ->
+                nyBackground = NyBackground.NONE
+            item.outline != NyOutline.NONE && nyOutline == item.outline ->
+                nyOutline = NyOutline.NONE
+            item.accessory != NyAccessory.NONE && nyAccessory == item.accessory ->
+                nyAccessory = NyAccessory.NONE
+        }
+        persistNyCosmetics()
     }
 
     fun openFunZone() {
@@ -2229,6 +2390,7 @@ class StoreState(
             date = todayLabel()
         )
         app.reviews.add(0, review)
+        if (isNewYearEventActive()) addNyTokens(3)
         if (!supabase.isConfigured) {
             toast("Отзыв сохранён на телефоне")
             return
@@ -2996,6 +3158,9 @@ class StoreState(
                     feed.removeAll { it.id == saved.id }
                     feed.add(0, saved)
                     profilesById[userId] = me
+                    if (editing == null && isNewYearEventActive()) {
+                        addNyTokens(5)
+                    }
                 }
                 postComposerOpen = false
                 editingPost = null
