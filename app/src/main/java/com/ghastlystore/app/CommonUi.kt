@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -270,7 +271,7 @@ fun TopStatusHost(modifier: Modifier = Modifier) {
                 animationSpec = androidx.compose.animation.core.tween(240)
             ) { -it } + fadeIn(androidx.compose.animation.core.tween(180)),
             exit = fadeOut(androidx.compose.animation.core.tween(160)) +
-                slideInVertically(
+                slideOutVertically(
                     animationSpec = androidx.compose.animation.core.tween(200)
                 ) { -it / 2 }
         ) {
