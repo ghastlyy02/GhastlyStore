@@ -891,6 +891,8 @@ private fun CommentRow(
                 size = 32.dp,
                 shape = author?.shape ?: AvatarShapeKind.COOKIE,
                 spin = author?.rotateAvatarShape == true,
+                avatarFrame = author?.avatarFrame ?: "",
+                avatarAccessory = author?.avatarAccessory ?: "",
                 onClick = { state.openUserProfile(comment.username, comment.userId) }
             )
             Spacer(Modifier.width(10.dp))

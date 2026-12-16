@@ -203,6 +203,8 @@ fun PostCard(
                     size = 42.dp,
                     shape = author?.shape ?: AvatarShapeKind.COOKIE,
                     spin = author?.rotateAvatarShape == true,
+                    avatarFrame = author?.avatarFrame ?: "",
+                    avatarAccessory = author?.avatarAccessory ?: "",
                     onClick = { state.openUserProfile(post.username, post.userId) }
                 )
                 Spacer(Modifier.width(10.dp))
@@ -472,6 +474,8 @@ fun RepostTile(
     reposterName: String,
     reposterAvatar: String,
     reposterShape: AvatarShapeKind,
+    reposterFrame: String = "",
+    reposterAccessory: String = "",
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
@@ -492,6 +496,8 @@ fun RepostTile(
                 size = 30.dp,
                 shape = reposterShape,
                 spin = state.profileForName(reposterName)?.rotateAvatarShape == true,
+                avatarFrame = reposterFrame,
+                avatarAccessory = reposterAccessory,
                 onClick = { state.openUserProfile(reposterName) }
             )
             Spacer(Modifier.width(8.dp))
@@ -674,6 +680,8 @@ fun ReviewTile(
                 size = 34.dp,
                 shape = author?.shape ?: AvatarShapeKind.COOKIE,
                 spin = author?.rotateAvatarShape == true,
+                avatarFrame = author?.avatarFrame ?: "",
+                avatarAccessory = author?.avatarAccessory ?: "",
                 onClick = { state.openUserProfile(review.author) }
             )
             Spacer(Modifier.width(10.dp))
@@ -837,7 +845,9 @@ private fun CommenterStack(
                     name = comment.username.ifBlank { "?" },
                     size = size - 3.dp,
                     shape = author?.shape ?: AvatarShapeKind.COOKIE,
-                    spin = false
+                    spin = false,
+                    avatarFrame = author?.avatarFrame ?: "",
+                    avatarAccessory = author?.avatarAccessory ?: ""
                 )
             }
         }

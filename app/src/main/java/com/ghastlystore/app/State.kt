@@ -107,9 +107,13 @@ data class CommentPreview(
 /** Разделы настроек профиля (только внешний вид аккаунта). */enum class SettingsSection(val label: String) {
     PROFILE("Профиль"),
     AVATAR("Аватарка"),
+    FRAME("Обводка и аксессуары"),
     BADGES("Бейджи"),
     PANEL("Панелька")
 }
+
+private val NY_OUTLINE_IDS = setOf("ice", "candy", "garland_pro")
+private val NY_ACCESSORY_IDS = setOf("icicle", "hat", "garland", "candy_cane", "royal_santa")
 
 /** Всё состояние приложения: аккаунт, данные, вкладки, диалоги и сеть. */
 class StoreState(
@@ -311,7 +315,12 @@ class StoreState(
 
     val unreadNotifications: Int get() = notifications.count { !it.isRead }
     val ghostFrameEnabled: Boolean
-        get() = profile?.ghostFrame == true && isOwner
+        get() {
+            val me = profile ?: return false
+            if (!me.isOwner) return false
+            val frameId = me.avatarFrame.trim().lowercase()
+            return frameId == "ghost" || (frameId.isEmpty() && me.ghostFrame)
+        }
 
     fun toast(message: String) {
         // Верхняя Material-пилюля вместо белой системной плашки снизу.
@@ -794,13 +803,15 @@ class StoreState(
                 LocalPrefs.saveProfile(context, merged)
                 profilesById[merged.id] = merged
                 if (merged.username.isNotBlank()) authorProfiles[merged.username] = merged
+                syncNyStateFromProfile(merged)
                 syncNyCosmetics()
                 refreshBadgeNotice()
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
-            repostKeys = supabase.fetchRepostKeys(userId) + LocalPrefs.localReposts(context)
-            myReposts = supabase.fetchReposts(userId)
+            val myName = merged.username
+            repostKeys = supabase.fetchRepostKeys(userId, myName) + LocalPrefs.localReposts(context)
+            myReposts = supabase.fetchReposts(userId, myName)
             mergeLocalReposts()
             myPosts = supabase.fetchPostsByUser(userId)
             applyLikedKeys(likedKeys)
@@ -831,10 +842,20 @@ class StoreState(
             it.isNotBlank() && !isLocalAvatarUrl(it)
         }
         val localPublic = local.avatarUrl.takeIf { isRemoteAvatarUrl(it) }
+        val localOutlineId = if (nyOutline != NyOutline.NONE) nyOutline.id else ""
+        val localAccId = if (nyAccessory != NyAccessory.NONE) nyAccessory.id else ""
+        val mergedFrame = remote.avatarFrame.trim().ifBlank {
+            local.avatarFrame.trim().ifBlank { localOutlineId }
+        }
+        val mergedAccessory = remote.avatarAccessory.trim().ifBlank {
+            local.avatarAccessory.trim().ifBlank { localAccId }
+        }
         return remote.copy(
             avatarUrl = pendingLocal ?: remoteAvatar ?: localPublic ?: "",
             rotateAvatarShape = local.rotateAvatarShape,
-            ghostFrame = local.ghostFrame,
+            ghostFrame = mergedFrame == "ghost" || local.ghostFrame,
+            avatarFrame = mergedFrame,
+            avatarAccessory = mergedAccessory,
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
             bannerColor = if (local.bannerColor != 0L) local.bannerColor else remote.bannerColor,
             badges = badges,
@@ -846,7 +867,20 @@ class StoreState(
         if (!supabase.isConfigured) return
         scope.launch {
             try {
-                myApps = supabase.fetchAppsByDeveloper(userId)
+                val username = profile?.username.orEmpty()
+                val remote = supabase.fetchAppsByDeveloper(userId, username)
+                // Не теряем локальные/недавно опубликованные карточки, если
+                // сервер вернул не всё из-за региона или задержки репликации.
+                val merged = (remote + myApps)
+                    .distinctBy { it.id }
+                    .filter { app ->
+                        app.developerId.equals(userId, ignoreCase = true) ||
+                            app.authorId.equals(userId, ignoreCase = true) ||
+                            (username.isNotBlank() && app.developerName.trim()
+                                .equals(username.trim(), ignoreCase = true)) ||
+                            (isOwner && app.fromCreator)
+                    }
+                myApps = merged.ifEmpty { remote }
                 applyLikedKeys(likedKeys)
             } catch (e: Exception) {
                 // оставляем прошлый список
@@ -868,6 +902,7 @@ class StoreState(
             bio = bio.trim(),
             shape = shape,
             ghostFrame = if (nowOwner) current.ghostFrame else false,
+            avatarFrame = if (!nowOwner && current.avatarFrame == "ghost") "" else current.avatarFrame,
             badges = badges,
             selectedBadges = current.selectedBadges.filter { badges.contains(it) }
         )
@@ -903,7 +938,9 @@ class StoreState(
                     badges = updated.badges,
                     selectedBadges = updated.selectedBadges,
                     rotateAvatarShape = updated.rotateAvatarShape,
-                    ghostFrame = updated.ghostFrame,
+                    ghostFrame = updated.avatarFrame == "ghost" || updated.ghostFrame,
+                    avatarFrame = updated.avatarFrame,
+                    avatarAccessory = updated.avatarAccessory,
                     banner = updated.banner,
                     bannerColor = updated.bannerColor
                 )
@@ -1260,6 +1297,24 @@ class StoreState(
 
     // --------------------------------------------------- новогодний ивент
 
+    /** Подтягивает выбранные в профиле обводку/аксессуар в состояние ивента. */
+    private fun syncNyStateFromProfile(me: Profile) {
+        val frame = me.avatarFrame.trim().lowercase()
+        val acc = me.avatarAccessory.trim().lowercase()
+        val outline = NyOutline.from(frame)
+        val nextOutline = if (outline != NyOutline.NONE) outline else NyOutline.NONE
+        if (nextOutline != nyOutline) {
+            nyOutline = nextOutline
+            LocalPrefs.setNyOutline(context, nextOutline.id)
+        }
+        val accessory = NyAccessory.from(acc)
+        val nextAccessory = if (accessory != NyAccessory.NONE) accessory else NyAccessory.NONE
+        if (nextAccessory != nyAccessory) {
+            nyAccessory = nextAccessory
+            LocalPrefs.setNyAccessory(context, nextAccessory.id)
+        }
+    }
+
     /** Синхронизирует выбранный новогодний образ с CookieAvatar по нику. */
     private fun syncNyCosmetics() {
         val me = profile
@@ -1304,6 +1359,30 @@ class StoreState(
         LocalPrefs.setNyAccessory(context, nyAccessory.id)
         LocalPrefs.setNyBackground(context, nyBackground.id)
         syncNyCosmetics()
+        val current = profile ?: return
+        val outlineId = if (nyOutline == NyOutline.NONE) "" else nyOutline.id
+        val accessoryId = if (nyAccessory == NyAccessory.NONE) "" else nyAccessory.id
+        val currentFrame = current.avatarFrame.trim().lowercase()
+        val currentAcc = current.avatarAccessory.trim().lowercase()
+        val frameId = when {
+            outlineId.isNotEmpty() -> outlineId
+            currentFrame in NY_OUTLINE_IDS -> ""
+            else -> currentFrame
+        }
+        val accValue = when {
+            accessoryId.isNotEmpty() -> accessoryId
+            currentAcc in NY_ACCESSORY_IDS -> ""
+            else -> currentAcc
+        }
+        if (frameId != currentFrame || accValue != currentAcc) {
+            persistProfile(
+                current.copy(
+                    avatarFrame = frameId,
+                    avatarAccessory = accValue,
+                    ghostFrame = frameId == "ghost"
+                )
+            )
+        }
     }
 
     private fun equipNyReward(reward: NyReward, equip: Boolean = true) {
@@ -1416,6 +1495,65 @@ class StoreState(
     fun toggleAvatarRotation(value: Boolean) {
         val current = profile ?: return
         persistProfile(current.copy(rotateAvatarShape = value))
+    }
+
+    /** Гардероб профиля: выбирает обводку или полностью выключает её. */
+    fun setAvatarFrame(id: String) {
+        val current = profile ?: return
+        val clean = id.trim().lowercase()
+        val updated = when (clean) {
+            "", "none" -> {
+                nyOutline = NyOutline.NONE
+                LocalPrefs.setNyOutline(context, nyOutline.id)
+                current.copy(avatarFrame = "", ghostFrame = false)
+            }
+            "ghost" -> {
+                if (!current.isOwner) {
+                    toast("Эта обводка доступна только !Ghastly")
+                    return
+                }
+                nyOutline = NyOutline.NONE
+                LocalPrefs.setNyOutline(context, nyOutline.id)
+                current.copy(avatarFrame = "ghost", ghostFrame = true)
+            }
+            else -> {
+                val outline = NyOutline.from(clean)
+                if (outline == NyOutline.NONE) return
+                if (!nyOwned.contains("outline:${outline.id}")) {
+                    toast("Сначала разблокируйте эту обводку в Новогоднем ивенте")
+                    return
+                }
+                nyOutline = outline
+                LocalPrefs.setNyOutline(context, outline.id)
+                current.copy(avatarFrame = outline.id, ghostFrame = false)
+            }
+        }
+        persistProfile(updated, "Обводка сохранена")
+    }
+
+    /** Гардероб профиля: выбирает аксессуар или выключает его. */
+    fun setAvatarAccessory(id: String) {
+        val current = profile ?: return
+        val clean = id.trim().lowercase()
+        val updated = when (clean) {
+            "", "none" -> {
+                nyAccessory = NyAccessory.NONE
+                LocalPrefs.setNyAccessory(context, nyAccessory.id)
+                current.copy(avatarAccessory = "")
+            }
+            else -> {
+                val accessory = NyAccessory.from(clean)
+                if (accessory == NyAccessory.NONE) return
+                if (!nyOwned.contains("acc:${accessory.id}")) {
+                    toast("Сначала разблокируйте этот аксессуар в Новогоднем ивенте")
+                    return
+                }
+                nyAccessory = accessory
+                LocalPrefs.setNyAccessory(context, accessory.id)
+                current.copy(avatarAccessory = accessory.id)
+            }
+        }
+        persistProfile(updated, "Аксессуар сохранён")
     }
 
     fun setBanner(style: BannerStyle) {
@@ -3341,8 +3479,11 @@ class StoreState(
             return
         }
         scope.launch {
+            val username = profile?.username.orEmpty()
             try {
-                myReposts = supabase.fetchReposts(userId)
+                val remote = supabase.fetchReposts(userId, username)
+                val merged = (remote + myReposts).distinctBy { it.key }
+                myReposts = merged
             } catch (e: Exception) {
                 // Оставляем то, что уже есть в памяти.
             }

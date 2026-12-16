@@ -479,7 +479,8 @@ fun PresenceAvatar(peer: Profile?, name: String, size: androidx.compose.ui.unit.
             size = size,
             shape = peer?.shape ?: AvatarShapeKind.COOKIE,
             spin = peer?.rotateAvatarShape == true,
-            ghostFrame = peer?.ghostFrame == true && peer.isOwner,
+            avatarFrame = peer?.avatarFrame ?: "",
+            avatarAccessory = peer?.avatarAccessory ?: "",
             onClick = onClick
         )
         if (peer?.isOnline() == true) {

@@ -233,6 +233,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (app.isGhastlyAuthor) {
+                                    Spacer(Modifier.width(6.dp))
+                                    VerifiedBadge(size = 18.dp, onClick = { state.showOwnerBadge = true })
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1056,6 +1060,8 @@ private fun ReviewRow(state: StoreState, review: Review, app: StoreApp) {
                 size = 36.dp,
                 shape = author?.shape ?: AvatarShapeKind.COOKIE,
                 spin = author?.rotateAvatarShape == true,
+                avatarFrame = author?.avatarFrame ?: "",
+                avatarAccessory = author?.avatarAccessory ?: "",
                 onClick = { state.openUserProfile(review.author) }
             )
             Spacer(Modifier.width(10.dp))
@@ -1385,19 +1391,25 @@ private fun DrawScope.drawWavyArc(
     val sweep = 360f * clamped
     val radius = arcSize.minDimension / 2f
     val center = Offset(topLeft.x + arcSize.width / 2f, topLeft.y + arcSize.height / 2f)
+    // Постоянная длина волны в пикселях: частота не зависит от процента
+    // загрузки, поэтому на 1% нет сжатой гармошки — волна равномерно
+    // удлиняется по кругу до 100%.
+    val wavelength = 16.dp.toPx().coerceAtLeast(1f)
+    val arcLength = radius * Math.toRadians(sweep.toDouble()).toFloat()
+    val edgeFade = minOf(arcLength * 0.35f, 3.dp.toPx()).coerceAtLeast(0.001f)
     val steps = 240
     val path = Path()
     for (index in 0..steps) {
         val t = index / steps.toFloat()
         val radians = Math.toRadians((-90f + sweep * t).toDouble())
-        // Огибающая: 0 в самом начале (<3%) и в самом конце (>97%).
-        val env = when {
-            t < 0.03f -> t / 0.03f
-            t > 0.97f -> (1f - t) / 0.03f
-            else -> 1f
-        }.coerceIn(0f, 1f)
-        val taper = sin(t * PI).toFloat() * env
-        val wave = sin(t * PI * 14f + phase) * amplitude * taper
+        val distance = arcLength * t
+        // Плавное затухание амплитуды только у самых концов дуги.
+        val env = minOf(
+            distance / edgeFade,
+            (arcLength - distance) / edgeFade
+        ).coerceIn(0f, 1f)
+        val taper = env * env * (3f - 2f * env)
+        val wave = sin(distance / wavelength * (PI * 2).toFloat() + phase) * amplitude * taper
         val r = radius + wave
         val x = center.x + (r * cos(radians)).toFloat()
         val y = center.y + (r * sin(radians)).toFloat()

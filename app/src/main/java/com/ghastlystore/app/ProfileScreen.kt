@@ -92,6 +92,26 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         }
     }
 
+    val myUsername = profile?.username?.trim().orEmpty()
+    val ownerAccount = profile?.isOwner == true
+    // Показываем абсолютно все свои публикации, даже если фильтр в облаке
+    // не сработал из-за author_id/author_name или смены региона.
+    val allMyApps = (state.myApps + state.apps)
+        .distinctBy { it.id }
+        .filter { app ->
+            app.developerId.equals(state.userId, ignoreCase = true) ||
+                app.authorId.equals(state.userId, ignoreCase = true) ||
+                (myUsername.isNotBlank() && app.developerName.equals(myUsername, ignoreCase = true)) ||
+                (ownerAccount && (
+                    app.official ||
+                        app.isCreatorApp ||
+                        app.developerId.equals(OFFICIAL_DEVELOPER_ID, ignoreCase = true) ||
+                        isOwnerName(app.developerName)
+                    ))
+        }
+    val allMyReposts = state.myReposts
+        .distinctBy { it.key }
+
     LaunchedEffect(state.profileTab) {
         if (state.supabase.isConfigured) state.loadMyProfile()
         // Вкладка «Репосты» всегда перечитывает список: оптимистичные
@@ -144,7 +164,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             size = 128.dp,
                             shape = shape,
                             spin = profile?.rotateAvatarShape == true,
-                            ghostFrame = state.ghostFrameEnabled,
+                            avatarFrame = profile?.avatarFrame ?: "",
+                            avatarAccessory = profile?.avatarAccessory ?: "",
                             modifier = Modifier,
                             onClick = {
                                 if (!state.avatarUploading) pickAvatar.launch("image/*")
@@ -358,7 +379,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             }
 
             ProfileTab.REPOSTS -> {
-                val reposts = state.myReposts.distinctBy { it.key }
+                val reposts = allMyReposts
                 if (reposts.isEmpty()) {
                     item {
                         EmptyHint(
@@ -375,6 +396,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             reposterName = profile?.displayName ?: "Вы",
                             reposterAvatar = profile?.avatarUrl ?: "",
                             reposterShape = profile?.shape ?: AvatarShapeKind.COOKIE,
+                            reposterFrame = profile?.avatarFrame ?: "",
+                            reposterAccessory = profile?.avatarAccessory ?: "",
                             onClick = {
                                 state.repostTarget = RepostTarget(
                                     kind = repost.kind,
@@ -420,7 +443,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     }
                 }
 
-                if (state.myApps.isEmpty()) {
+                if (allMyApps.isEmpty()) {
                     item {
                         EmptyHint(
                             icon = Icons.Rounded.Extension,
@@ -433,7 +456,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         )
                     }
                 } else {
-                    items(state.myApps, key = { it.id }) { app ->
+                    items(allMyApps, key = { it.id }) { app ->
                         Column {
                             StoreRow(state = state, app = app)
                             Text(
@@ -641,6 +664,7 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                     onBioChange = { bio = it }
                 )
                 SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar)
+                SettingsSection.FRAME -> FrameSection(state)
                 SettingsSection.BADGES -> BadgesSection(state, seen)
                 SettingsSection.PANEL -> PanelSection(state)
             }
@@ -676,7 +700,8 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
                         size = 120.dp,
                         shape = profile.shape,
                         spin = profile.rotateAvatarShape,
-                        ghostFrame = state.ghostFrameEnabled
+                        avatarFrame = profile.avatarFrame,
+                        avatarAccessory = profile.avatarAccessory
                     )
                     Surface(
                         shape = CircleShape,
@@ -800,19 +825,218 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
             }
         }
 
-        if (state.ghostFrameEnabled) {
+        if (profile.avatarFrame == "ghost") {
             Spacer(Modifier.height(12.dp))
             Surface(
                 shape = SmallShape,
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
-                    text = "Эксклюзивная обводка создателя включена: переливается и выпускает привидений.",
+                    text = "Эксклюзивная обводка создателя включена: сияет изумрудно-лазурным контуром и выпускает мини-привидений.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FrameSection(state: StoreState) {
+    val profile = state.profile ?: return
+    val isOwner = profile.isOwner
+    val frames = buildList {
+        add("" to "Без обводки")
+        if (isOwner) add("ghost" to "Обводка создателя · привидения")
+        listOf(NyOutline.ICE, NyOutline.CANDY, NyOutline.GARLAND_PRO).forEach { outline ->
+            if (state.nyOwned.contains("outline:${outline.id}")) {
+                add(outline.id to outline.title)
+            }
+        }
+    }
+    val accessories = buildList {
+        add("" to "Без аксессуара")
+        listOf(
+            NyAccessory.ICICLE,
+            NyAccessory.HAT,
+            NyAccessory.GARLAND,
+            NyAccessory.CANDY_CANE,
+            NyAccessory.ROYAL_SANTA
+        ).forEach { accessory ->
+            if (state.nyOwned.contains("acc:${accessory.id}")) {
+                add(accessory.id to accessory.title)
+            }
+        }
+    }
+
+    Column {
+        Text(
+            text = "Обводка и аксессуары",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Выберите обводку и аксессуар для аватарки. Выбор сохраняется в профиле и виден другим пользователям.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(14.dp))
+
+        // Живой предпросмотр текущего образа.
+        Surface(
+            shape = CardShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CookieAvatar(
+                    imageUrl = profile.avatarUrl,
+                    name = profile.displayName,
+                    size = 112.dp,
+                    shape = profile.shape,
+                    spin = profile.rotateAvatarShape,
+                    avatarFrame = profile.avatarFrame,
+                    avatarAccessory = profile.avatarAccessory
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = profile.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = if (profile.avatarFrame.isBlank()) {
+                        "Обводка выключена"
+                    } else {
+                        "Обводка: ${frames.firstOrNull { it.first == profile.avatarFrame }?.second ?: profile.avatarFrame}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (profile.avatarAccessory.isNotBlank()) {
+                    Text(
+                        text = "Аксессуар: ${accessories.firstOrNull { it.first == profile.avatarAccessory }?.second ?: profile.avatarAccessory}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Обводка",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        frames.forEach { (id, title) ->
+            val selected = profile.avatarFrame == id
+            Surface(
+                shape = SmallShape,
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .springClick { state.setAvatarFrame(id) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CookieAvatar(
+                        imageUrl = "",
+                        name = profile.displayName,
+                        size = 46.dp,
+                        shape = profile.shape,
+                        spin = false,
+                        avatarFrame = id,
+                        avatarAccessory = ""
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Выбрано",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Аксессуар",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        accessories.forEach { (id, title) ->
+            val selected = profile.avatarAccessory == id
+            Surface(
+                shape = SmallShape,
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .springClick { state.setAvatarAccessory(id) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CookieAvatar(
+                        imageUrl = "",
+                        name = profile.displayName,
+                        size = 46.dp,
+                        shape = profile.shape,
+                        spin = false,
+                        avatarFrame = "",
+                        avatarAccessory = id
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "Выбрано",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Новые обводки и аксессуары открываются в Новогоднем ивенте и Адвент-календаре.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

@@ -388,6 +388,10 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                if (app.isGhastlyAuthor) {
+                    Spacer(Modifier.width(5.dp))
+                    VerifiedBadge(size = 15.dp, onClick = { state.showOwnerBadge = true })
+                }
                 if (state.canEditApp(app)) {
                     Spacer(Modifier.width(6.dp))
                     Box(

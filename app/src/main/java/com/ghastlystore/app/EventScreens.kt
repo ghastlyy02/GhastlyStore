@@ -403,7 +403,9 @@ fun FunZoneScreen(state: StoreState) {
                                 name = profile?.displayName ?: "Печенька",
                                 shape = chosenShape,
                                 size = 84.dp,
-                                spin = true
+                                spin = true,
+                                avatarFrame = profile?.avatarFrame ?: "",
+                                avatarAccessory = profile?.avatarAccessory ?: ""
                             )
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {

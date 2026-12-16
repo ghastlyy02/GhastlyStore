@@ -175,8 +175,8 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                                 size = 112.dp,
                                 shape = profile.shape,
                                 spin = profile.rotateAvatarShape,
-                                ghostFrame = profile.ghostFrame &&
-                                    isOwnerName(profile.username)
+                                avatarFrame = profile.avatarFrame,
+                                avatarAccessory = profile.avatarAccessory
                             )
                             // Зелёный кружок онлайна по last_seen_at.
                             if (profile.isOnline()) {

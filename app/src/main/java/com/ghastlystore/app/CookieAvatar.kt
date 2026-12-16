@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -356,12 +358,30 @@ fun CookieAvatar(
     ghostFrame: Boolean = false,
     modifier: Modifier = Modifier,
     nyOutline: NyOutline? = null,
-    nyAccessory: NyAccessory? = null
+    nyAccessory: NyAccessory? = null,
+    avatarFrame: String = "",
+    avatarAccessory: String = ""
 ) {
     val context = LocalContext.current
-    // Эксклюзивная обводка создателя показывается автоматически везде,
-    // где встречается ник !Ghastly, без дополнительных флагов на экранах.
-    val showGhost = ghostFrame || isOwnerName(name)
+    // Каждый пользователь показывает строго свою обводку и аксессуар
+    // из своего Profile. Пустая строка = никакой обводки.
+    val frameId = avatarFrame.trim().lowercase()
+    val accessoryId = avatarAccessory.trim().lowercase()
+    val showGhost = frameId == "ghost" || (frameId.isEmpty() && ghostFrame)
+    val frameOutline = when (frameId) {
+        "ice" -> NyOutline.ICE
+        "candy" -> NyOutline.CANDY
+        "garland_pro" -> NyOutline.GARLAND_PRO
+        else -> NyOutline.NONE
+    }
+    val frameAccessory = when (accessoryId) {
+        "icicle" -> NyAccessory.ICICLE
+        "hat" -> NyAccessory.HAT
+        "garland" -> NyAccessory.GARLAND
+        "candy_cane" -> NyAccessory.CANDY_CANE
+        "royal_santa" -> NyAccessory.ROYAL_SANTA
+        else -> NyAccessory.NONE
+    }
     // Вращение считаем по кадрам, а не через rememberInfiniteTransition:
     // если в системе отключены анимации, infinite-переход замирает и форма
     // «не крутится». withFrameNanos работает в любом случае.
@@ -384,15 +404,16 @@ fun CookieAvatar(
     }
     val rotationDeg = if (spin) maskAngle else 0f
 
-    // Новогодние обводка и аксессуар: если не переданы явно (например,
-    // в примерочной ларька), берём сохранённый образ по нику.
+    // Новогодние обводка и аксессуар: явные параметры нужны только для
+    // примерочной, в остальных местах берём поля avatar_frame/avatar_accessory
+    // конкретного пользователя (без глобального налипания по нику).
     val nyLook = if (nyOutline != null || nyAccessory != null) {
         NyLook(
             outline = nyOutline ?: NyOutline.NONE,
             accessory = nyAccessory ?: NyAccessory.NONE
         )
     } else {
-        NyCosmeticsStore.of(name)
+        NyLook(outline = frameOutline, accessory = frameAccessory)
     }
     val nyAnimated = nyLook.outline != NyOutline.NONE || nyLook.accessory != NyAccessory.NONE
     var nyPhase by remember { mutableFloatStateOf(0f) }
@@ -413,28 +434,26 @@ fun CookieAvatar(
         }
     }
 
-    val ghostShell = if (showGhost) {
-        val transition = rememberInfiniteTransition(label = "ghostFrame")
-        val shimmer by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = LinearEasing)
-            ),
-            label = "ghostShimmer"
-        )
-        val floatPhase by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 7800, easing = LinearEasing)
-            ),
-            label = "ghostFloat"
-        )
-        Pair(shimmer, floatPhase)
-    } else {
-        Pair(0f, 0f)
-    }
+    // Анимации обводки создателя запускаем всегда (без условного remember),
+    // а рисуем их только когда showGhost == true.
+    val ghostTransition = rememberInfiniteTransition(label = "ghostFrame")
+    val ghostShimmer by ghostTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5200, easing = LinearEasing)
+        ),
+        label = "ghostShimmer"
+    )
+    val ghostFloat by ghostTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7800, easing = LinearEasing)
+        ),
+        label = "ghostFloat"
+    )
+    val ghostShell = if (showGhost) Pair(ghostShimmer, ghostFloat) else Pair(0f, 0f)
 
     // Локальный файл (filesDir/avatar_... через file://, content:// или путь)
     // декодируем через BitmapFactory сразу, без сети и Coil. Сетевой
@@ -526,20 +545,61 @@ fun CookieAvatar(
                     }
                 }
                 if (showGhost) {
-                    val ringInset = minSide * 0.055f
+                    val ringInset = minSide * 0.05f
                     val ringPath = avatarShapePath(this.size, shape, 0f, inset = ringInset)
+                    val shimmer = ghostShell.first / 360f
+                    // Мягкое изумрудно-лазурное сияние вокруг контура.
+                    val glowBrush = Brush.sweepGradient(
+                        0.0f to GhostGreen.copy(alpha = 0.30f),
+                        0.30f to GhostBlue.copy(alpha = 0.34f),
+                        0.55f to Color(0xFF8B7BFF).copy(alpha = 0.26f),
+                        0.80f to GhostBlue.copy(alpha = 0.30f),
+                        1.0f to GhostGreen.copy(alpha = 0.30f),
+                        center = center
+                    )
+                    drawPath(
+                        path = ringPath,
+                        brush = glowBrush,
+                        style = Stroke(width = minSide * 0.13f)
+                    )
                     val brush = Brush.sweepGradient(
-                        0.0f to GhostBlue,
-                        0.28f to GhostGreen,
-                        0.52f to Color(0xFF7F7BFF),
-                        0.76f to GhostGreen,
-                        1.0f to GhostBlue,
+                        0.0f to GhostGreen,
+                        0.22f to Color(0xFF9CFFEA),
+                        0.45f to GhostBlue,
+                        0.68f to Color(0xFF6E8BFF),
+                        0.86f to GhostBlue,
+                        1.0f to GhostGreen,
                         center = center
                     )
                     drawPath(
                         path = ringPath,
                         brush = brush,
-                        style = Stroke(width = minSide * 0.045f)
+                        style = Stroke(width = minSide * 0.052f, cap = StrokeCap.Round)
+                    )
+                    // Бегущие белые блики по контуру.
+                    drawPath(
+                        path = ringPath,
+                        color = Color.White.copy(alpha = 0.78f),
+                        style = Stroke(
+                            width = minSide * 0.015f,
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(
+                                intervals = floatArrayOf(minSide * 0.14f, minSide * 0.62f),
+                                phase = shimmer * minSide
+                            )
+                        )
+                    )
+                    // Второй тонкий контур внутри для эффекта стеклянной кромки.
+                    val innerRing = avatarShapePath(
+                        this.size,
+                        shape,
+                        0f,
+                        inset = ringInset + minSide * 0.032f
+                    )
+                    drawPath(
+                        path = innerRing,
+                        color = Color.White.copy(alpha = 0.22f),
+                        style = Stroke(width = minSide * 0.010f)
                     )
                 }
                 if (nyLook.outline != NyOutline.NONE) {
@@ -550,24 +610,79 @@ fun CookieAvatar(
                 drawNyAvatarAccessory(nyLook.accessory, nyPhase)
             }
             if (showGhost) {
-                // 3 парящих привидения по краям контура.
-                val ghostRadius = minSide * 0.085f
-                val orbit = minSide * 0.42f
-                for (index in 0 until 3) {
-                    val baseAngle = (index * (2 * PI / 3)).toFloat()
+                val shimmer = ghostShell.first / 360f
+                // Блики-звёздочки, облетающие контур в противофазе привидениям.
+                val orbit = minSide * 0.43f
+                for (index in 0 until 4) {
+                    val angle = -ghostShell.second * 0.7f + index * (PI / 2.0).toFloat()
+                    val sx = center.x + orbit * cos(angle)
+                    val sy = center.y + orbit * sin(angle)
+                    val pulse = 0.65f + 0.35f * sin(ghostShell.second * 2f + index).toFloat()
+                    val len = minSide * 0.055f * pulse
+                    val sparkColor = if (index % 2 == 0) {
+                        Color(0xFFFFF6C2).copy(alpha = 0.85f)
+                    } else {
+                        Color.White.copy(alpha = 0.85f)
+                    }
+                    drawLine(
+                        color = sparkColor,
+                        start = Offset(sx - len, sy),
+                        end = Offset(sx + len, sy),
+                        strokeWidth = minSide * 0.014f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = sparkColor,
+                        start = Offset(sx, sy - len),
+                        end = Offset(sx, sy + len),
+                        strokeWidth = minSide * 0.014f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = minSide * 0.014f * pulse,
+                        center = Offset(sx, sy)
+                    )
+                }
+                // 4 парящих мини-привидения с мягким ореолом.
+                val ghostRadius = minSide * 0.075f
+                for (index in 0 until 4) {
+                    val baseAngle = (index * (2 * PI / 4)).toFloat()
                     val phase = baseAngle + ghostShell.second
-                    val bob = sin(ghostShell.second * 2f + index) * (minSide * 0.018f)
+                    val bob = sin(ghostShell.second * 2f + index * 1.3f) * (minSide * 0.020f)
                     val centerGhost = Offset(
                         x = center.x + orbit * cos(phase),
                         y = center.y + orbit * sin(phase) + bob
                     )
-                    val alpha = 0.75f + 0.25f * sin(ghostShell.second + index).toFloat()
+                    val alpha = 0.78f + 0.22f * sin(ghostShell.second + index).toFloat()
                     val body = if (index % 2 == 0) GhostGreen else GhostBlue
+                    // Ореол вокруг привидения.
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                body.copy(alpha = 0.34f),
+                                body.copy(alpha = 0f)
+                            ),
+                            center = centerGhost,
+                            radius = ghostRadius * 2.1f
+                        ),
+                        radius = ghostRadius * 2.1f,
+                        center = centerGhost
+                    )
                     drawGhost(
                         center = centerGhost,
                         radius = ghostRadius,
-                        body = body.copy(alpha = alpha.coerceIn(0.6f, 1f)),
-                        eyes = Color(0xFF0B1220).copy(alpha = 0.75f)
+                        body = body.copy(alpha = alpha.coerceIn(0.65f, 1f)),
+                        eyes = Color(0xFF071826).copy(alpha = 0.8f)
+                    )
+                    // Маленький блик на макушке привидения.
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.55f * shimmer + 0.25f),
+                        radius = ghostRadius * 0.20f,
+                        center = Offset(
+                            centerGhost.x - ghostRadius * 0.28f,
+                            centerGhost.y - ghostRadius * 0.38f
+                        )
                     )
                 }
             }
@@ -602,7 +717,9 @@ fun UserAvatar(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     nyOutline: NyOutline? = null,
-    nyAccessory: NyAccessory? = null
+    nyAccessory: NyAccessory? = null,
+    avatarFrame: String = "",
+    avatarAccessory: String = ""
 ) {
     CookieAvatar(
         imageUrl = avatarUrl,
@@ -613,7 +730,9 @@ fun UserAvatar(
         ghostFrame = ghostFrame,
         modifier = if (onClick != null) modifier.springClick(onClick) else modifier,
         nyOutline = nyOutline,
-        nyAccessory = nyAccessory
+        nyAccessory = nyAccessory,
+        avatarFrame = avatarFrame,
+        avatarAccessory = avatarAccessory
     )
 }
 

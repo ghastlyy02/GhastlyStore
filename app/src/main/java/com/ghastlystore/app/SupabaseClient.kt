@@ -42,10 +42,12 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     val isConfigured: Boolean = base.startsWith("https://") && key.isNotBlank()
 
-    private val profileColumns =
+    private val profileColumnsBase =
         "id,username,bio,avatar_url,avatar_shape,rotate_avatar_shape,ghost_frame," +
             "banner,banner_color,badges,selected_badges"
+    private val profileColumns = "$profileColumnsBase,avatar_frame,avatar_accessory"
     private val profileColumnsPresence = "$profileColumns,last_seen_at"
+    private val profileColumnsNoFrame = "$profileColumnsBase,last_seen_at"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
     private val profileColumnsLegacy = "id,username,bio,avatar_url"
@@ -63,22 +65,40 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         result
     }
 
-    /** Публикации конкретного разработчика (вкладка «Игры и приложения»). */
-    suspend fun fetchAppsByDeveloper(developerId: String): List<StoreApp> =
-        withContext(Dispatchers.IO) {
-            if (developerId.isBlank()) return@withContext emptyList()
-            val (code, body) = request(
-                "/rest/v1/apps?developer_id=eq.${enc(developerId)}&select=*&order=created_at.desc",
-                "GET"
-            )
-            if (code !in 200..299) return@withContext emptyList()
-            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
-            val result = ArrayList<StoreApp>(array.length())
-            for (index in 0 until array.length()) {
-                result.add(array.getJSONObject(index).toStoreApp())
-            }
-            result
+    /**
+     * Публикации конкретного разработчика.
+     * Фильтруем на клиенте по developer_id/author_id/developer_name без учёта
+     * регистра — так в профиле видны все свои приложения независимо от
+     * региона/VPN и старых записей, где заполнен только ник автора.
+     */
+    suspend fun fetchAppsByDeveloper(
+        developerId: String,
+        authorName: String = ""
+    ): List<StoreApp> = withContext(Dispatchers.IO) {
+        val cleanId = developerId.trim()
+        val cleanName = authorName.trim().removePrefix("@")
+        if (cleanId.isBlank() && cleanName.isBlank()) return@withContext emptyList()
+        val (code, body) = request(
+            "/rest/v1/apps?select=*&order=created_at.desc",
+            "GET"
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+        val result = ArrayList<StoreApp>(array.length())
+        for (index in 0 until array.length()) {
+            val app = array.getJSONObject(index).toStoreApp()
+            val mine = (cleanId.isNotBlank() && (
+                app.developerId.equals(cleanId, ignoreCase = true) ||
+                    app.authorId.equals(cleanId, ignoreCase = true)
+                )) ||
+                (cleanName.isNotBlank() && (
+                    app.developerName.trim().equals(cleanName, ignoreCase = true) ||
+                        (isOwnerName(cleanName) && app.fromCreator)
+                    ))
+            if (mine) result.add(app)
         }
+        result
+    }
 
     suspend fun createApp(
         name: String,
@@ -1032,12 +1052,26 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                         "&select=$profileColumns&order=username.asc&limit=12",
                     "GET"
                 )
-                if (modern.first in 200..299) modern else {
+                val noFrame = if (modern.first in 200..299) modern else {
                     request(
                         "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
-                            "&select=$profileColumnsMid&order=username.asc&limit=12",
+                            "&select=$profileColumnsNoFrame&order=username.asc&limit=12",
                         "GET"
                     )
+                }
+                if (noFrame.first in 200..299) noFrame else {
+                    val base = request(
+                        "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                            "&select=$profileColumnsBase&order=username.asc&limit=12",
+                        "GET"
+                    )
+                    if (base.first in 200..299) base else {
+                        request(
+                            "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                                "&select=$profileColumnsMid&order=username.asc&limit=12",
+                            "GET"
+                        )
+                    }
                 }
             }
         }
@@ -1280,6 +1314,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         if (presence.first in 200..299) return presence
         val modern = request("/rest/v1/profiles?$filter&select=$profileColumns&limit=1", "GET")
         if (modern.first in 200..299) return modern
+        val noFrame = request("/rest/v1/profiles?$filter&select=$profileColumnsNoFrame&limit=1", "GET")
+        if (noFrame.first in 200..299) return noFrame
+        val base = request("/rest/v1/profiles?$filter&select=$profileColumnsBase&limit=1", "GET")
+        if (base.first in 200..299) return base
         val mid = request("/rest/v1/profiles?$filter&select=$profileColumnsMid&limit=1", "GET")
         if (mid.first in 200..299) return mid
         return request("/rest/v1/profiles?$filter&select=$profileColumnsLegacy&limit=1", "GET")
@@ -1391,8 +1429,24 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                     "GET"
                 )
             }
-            val fallback = if (modern.first in 200..299) {
+            val noFrame = if (modern.first in 200..299) {
                 modern
+            } else {
+                request(
+                    "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsNoFrame",
+                    "GET"
+                )
+            }
+            val base = if (noFrame.first in 200..299) {
+                noFrame
+            } else {
+                request(
+                    "/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsBase",
+                    "GET"
+                )
+            }
+            val fallback = if (base.first in 200..299) {
+                base
             } else {
                 request("/rest/v1/profiles?username=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
             }
@@ -1425,8 +1479,24 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                     "GET"
                 )
             }
-            val fallback = if (modern.first in 200..299) {
+            val noFrame = if (modern.first in 200..299) {
                 modern
+            } else {
+                request(
+                    "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsNoFrame",
+                    "GET"
+                )
+            }
+            val base = if (noFrame.first in 200..299) {
+                noFrame
+            } else {
+                request(
+                    "/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsBase",
+                    "GET"
+                )
+            }
+            val fallback = if (base.first in 200..299) {
+                base
             } else {
                 request("/rest/v1/profiles?id=in.${enc(list)}&select=$profileColumnsLegacy", "GET")
             }
@@ -1462,6 +1532,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("avatar_shape", profile.shape.id)
             put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
+            put("avatar_frame", profile.avatarFrame)
+            put("avatar_accessory", profile.avatarAccessory)
             put("banner", profile.banner.id)
             put("banner_color", profile.bannerColor)
             put("badges", badgesJson)
@@ -1480,6 +1552,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 "badges",
                 "banner_color",
                 "banner",
+                "avatar_accessory",
+                "avatar_frame",
                 "ghost_frame",
                 "rotate_avatar_shape",
                 "avatar_shape"
@@ -1591,27 +1665,40 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     // --------------------------------------------------------------- reposts
 
+    /** Проверяет, принадлежит ли строка reposts текущему пользователю. */
+    private fun isMyRepostRow(obj: JSONObject, userId: String, authorName: String): Boolean {
+        val ids = listOf(
+            obj.optString("user_id"),
+            obj.optString("author_id")
+        ).map { it.trim() }.filter { it.isNotBlank() }
+        if (userId.isNotBlank() && ids.any { it.equals(userId, ignoreCase = true) }) return true
+        val cleanName = authorName.trim().removePrefix("@")
+        if (cleanName.isNotBlank()) {
+            val names = listOf(
+                obj.optString("author_name"),
+                obj.optString("user_name"),
+                obj.optString("username")
+            ).map { it.trim() }.filter { it.isNotBlank() }
+            if (names.any { it.equals(cleanName, ignoreCase = true) }) return true
+        }
+        return false
+    }
+
     /** Ключи вида «review:uuid» / «post:uuid» — что я уже репостнул. */
-    suspend fun fetchRepostKeys(userId: String): Set<String> = withContext(Dispatchers.IO) {
-        val modern = request(
-            "/rest/v1/reposts?user_id=eq.${enc(userId)}&select=review_id,post_id&limit=300",
+    suspend fun fetchRepostKeys(
+        userId: String,
+        authorName: String = ""
+    ): Set<String> = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/reposts?select=*&order=created_at.desc&limit=500",
             "GET"
         )
-        val body: String
-        if (modern.first in 200..299) {
-            body = modern.second
-        } else {
-            val legacy = request(
-                "/rest/v1/reposts?user_id=eq.${enc(userId)}&select=review_id&limit=300",
-                "GET"
-            )
-            if (legacy.first !in 200..299) return@withContext emptySet()
-            body = legacy.second
-        }
+        if (code !in 200..299) return@withContext emptySet()
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         val result = HashSet<String>()
         for (index in 0 until array.length()) {
             val row = array.getJSONObject(index)
+            if (!isMyRepostRow(row, userId, authorName)) continue
             val reviewId = row.optString("review_id")
             val postId = row.optString("post_id")
             if (reviewId.isNotBlank()) result.add(repostKey(RepostKind.REVIEW, reviewId))
@@ -1620,26 +1707,15 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         result
     }
 
-    suspend fun fetchReposts(userId: String): List<RepostItem> = withContext(Dispatchers.IO) {
-        val modern = request(
-            "/rest/v1/reposts?user_id=eq.${enc(userId)}" +
-                "&select=id,review_id,post_id,note,created_at&order=created_at.desc&limit=100",
+    suspend fun fetchReposts(
+        userId: String,
+        authorName: String = ""
+    ): List<RepostItem> = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/reposts?select=*&order=created_at.desc&limit=500",
             "GET"
         )
-        val hasNotes = modern.first in 200..299
-        val body: String
-        if (hasNotes) {
-            body = modern.second
-        } else {
-            // Старая схема без note/post_id.
-            val legacy = request(
-                "/rest/v1/reposts?user_id=eq.${enc(userId)}" +
-                    "&select=id,review_id,created_at&order=created_at.desc&limit=100",
-                "GET"
-            )
-            if (legacy.first !in 200..299) return@withContext emptyList()
-            body = legacy.second
-        }
+        if (code !in 200..299) return@withContext emptyList()
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
         if (array.length() == 0) return@withContext emptyList()
 
@@ -1654,9 +1730,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val rows = ArrayList<Row>(array.length())
         for (index in 0 until array.length()) {
             val obj = array.getJSONObject(index)
+            if (!isMyRepostRow(obj, userId, authorName)) continue
             val reviewId = obj.optString("review_id")
-            val postId = if (hasNotes) obj.optString("post_id") else ""
-            val note = if (hasNotes) obj.optString("note") else ""
+            val postId = obj.optString("post_id")
+            val note = obj.optString("note")
             when {
                 reviewId.isNotBlank() -> rows.add(
                     Row(obj.optString("id"), RepostKind.REVIEW, reviewId, note, obj.optString("created_at"))
@@ -2294,6 +2371,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         shape = AvatarShapeKind.from(optString("avatar_shape")),
         rotateAvatarShape = optBoolean("rotate_avatar_shape", false),
         ghostFrame = optBoolean("ghost_frame", false),
+        avatarFrame = optString("avatar_frame").trim(),
+        avatarAccessory = optString("avatar_accessory").trim(),
         banner = BannerStyle.from(optString("banner")),
         bannerColor = optLong("banner_color", 0L),
         badges = BadgeKind.fromList(parseStringList(opt("badges")).joinToString(",")).toSet(),

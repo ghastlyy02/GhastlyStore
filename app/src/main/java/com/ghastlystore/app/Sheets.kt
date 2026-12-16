@@ -2204,8 +2204,8 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
                 size = 76.dp,
                 shape = peer?.shape ?: AvatarShapeKind.COOKIE,
                 spin = peer?.rotateAvatarShape == true,
-                ghostFrame = peer?.ghostFrame == true &&
-                    isOwnerName(peer?.username ?: username)
+                avatarFrame = peer?.avatarFrame ?: "",
+                avatarAccessory = peer?.avatarAccessory ?: ""
             )
             Spacer(Modifier.height(10.dp))
             // Все бейджи профиля — над ником, как и в полноэкранных профилях.

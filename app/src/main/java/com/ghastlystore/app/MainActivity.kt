@@ -641,7 +641,8 @@ private fun AppHeader(state: StoreState) {
             size = 42.dp,
             shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
             spin = state.profile?.rotateAvatarShape == true,
-            ghostFrame = state.ghostFrameEnabled
+            avatarFrame = state.profile?.avatarFrame ?: "",
+            avatarAccessory = state.profile?.avatarAccessory ?: ""
         )
         Spacer(Modifier.width(12.dp))
         Column(

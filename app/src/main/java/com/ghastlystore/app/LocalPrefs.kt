@@ -306,6 +306,8 @@ object LocalPrefs {
             put("avatar_shape", profile.shape.id)
             put("rotate_avatar_shape", profile.rotateAvatarShape)
             put("ghost_frame", profile.ghostFrame)
+            put("avatar_frame", profile.avatarFrame)
+            put("avatar_accessory", profile.avatarAccessory)
             put("banner", profile.banner.id)
             put("banner_color", profile.bannerColor)
             put("badges", badges)
@@ -340,6 +342,8 @@ object LocalPrefs {
                 shape = AvatarShapeKind.from(json.optString("avatar_shape")),
                 rotateAvatarShape = json.optBoolean("rotate_avatar_shape", false),
                 ghostFrame = json.optBoolean("ghost_frame", false),
+                avatarFrame = json.optString("avatar_frame", ""),
+                avatarAccessory = json.optString("avatar_accessory", ""),
                 banner = BannerStyle.from(json.optString("banner")),
                 bannerColor = json.optLong("banner_color", 0L),
                 badges = badges,

@@ -345,6 +345,10 @@ data class Profile(
     val shape: AvatarShapeKind = AvatarShapeKind.COOKIE,
     val rotateAvatarShape: Boolean = false,
     val ghostFrame: Boolean = false,
+    /** Колонка `avatar_frame`: id выбранной обводки ("" — без обводки). */
+    val avatarFrame: String = "",
+    /** Колонка `avatar_accessory`: id выбранного аксессуара ("" — без аксессуара). */
+    val avatarAccessory: String = "",
     val banner: BannerStyle = BannerStyle.PLAIN,
     val bannerColor: Long = 0L,
     val badges: Set<BadgeKind> = emptySet(),
