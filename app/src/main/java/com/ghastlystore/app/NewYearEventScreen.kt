@@ -1,20 +1,30 @@
 package com.ghastlystore.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,12 +52,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,6 +71,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -66,18 +79,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // ------------------------------------------------------------ новогодние награды
 
@@ -253,15 +271,26 @@ object NyCosmeticsStore {
 
 private val NY_ADVENT_POOL = listOf(
     NyReward.Tokens(5),
-    NyReward.Outline(NyOutline.ICE),
-    NyReward.Accessory(NyAccessory.ICICLE),
+    NyReward.Outline(NyOutline.CANDY),
+    NyReward.Accessory(NyAccessory.CANDY_CANE),
     NyReward.Tokens(8),
-    NyReward.Accessory(NyAccessory.HAT),
-    NyReward.Accessory(NyAccessory.GARLAND),
-    NyReward.Background(NyBackground.GARLAND_TOP),
+    NyReward.Background(NyBackground.WINTER_TALE_LIVE),
+    NyReward.Accessory(NyAccessory.ICICLE),
     NyReward.Tokens(10),
+    NyReward.Outline(NyOutline.GARLAND_PRO),
+    NyReward.Accessory(NyAccessory.ROYAL_SANTA),
     NyReward.Tokens(12),
-    NyReward.Tokens(15)
+    NyReward.Background(NyBackground.AURORA_TREES),
+    NyReward.Accessory(NyAccessory.HAT),
+    NyReward.Tokens(15),
+    NyReward.Outline(NyOutline.ICE),
+    NyReward.Background(NyBackground.GARLAND_TOP),
+    NyReward.Accessory(NyAccessory.GARLAND),
+    NyReward.Tokens(7),
+    NyReward.Tokens(9),
+    NyReward.Tokens(11),
+    NyReward.Tokens(14),
+    NyReward.Tokens(18)
 )
 
 data class NyAdventDay(
@@ -270,6 +299,20 @@ data class NyAdventDay(
     val reward: NyReward,
     val key: String
 )
+
+/** Награда конкретной даты: пул плавно сдвигается каждую неделю. */
+private fun nyAdventRewardFor(date: LocalDate): NyReward {
+    val anchor = if (date.monthValue == 1) {
+        LocalDate.of(date.year - 1, 12, 1)
+    } else {
+        LocalDate.of(date.year, 12, 1)
+    }
+    val daysSince = ChronoUnit.DAYS.between(anchor, date).coerceAtLeast(0L)
+    val weekIndex = (daysSince / 7L).toInt()
+    val dayInWeek = (daysSince % 7L).toInt()
+    val offset = (weekIndex * 5) % NY_ADVENT_POOL.size
+    return NY_ADVENT_POOL[(offset + dayInWeek) % NY_ADVENT_POOL.size]
+}
 
 /**
  * Семь дней текущей недели, отсчитываемой от 1 декабря.
@@ -284,16 +327,67 @@ fun currentNyAdventWeek(today: LocalDate = LocalDate.now()): List<NyAdventDay> {
     val daysSince = ChronoUnit.DAYS.between(anchor, today).coerceAtLeast(0L)
     val weekIndex = (daysSince / 7L).toInt().coerceAtLeast(0)
     val weekStart = anchor.plusDays(weekIndex * 7L)
-    val offset = (weekIndex * 2) % NY_ADVENT_POOL.size
     return (0 until 7).map { index ->
         val date = weekStart.plusDays(index.toLong())
         NyAdventDay(
             index = index,
             date = date,
-            reward = NY_ADVENT_POOL[(offset + index) % NY_ADVENT_POOL.size],
+            reward = nyAdventRewardFor(date),
             key = "ny:${date.year}:${date.dayOfYear}"
         )
     }
+}
+
+/**
+ * Видимая сетка Адвент-календаря: открытые прошлые окошки + все дни
+ * начиная с сегодняшнего до Нового года (в январе — до конца ивента).
+ */
+private fun nyAdventCountdownDays(
+    today: LocalDate,
+    claimedKeys: Set<String>
+): List<NyAdventDay> {
+    val end = if (today.monthValue == 1) {
+        LocalDate.of(today.year, 1, 8)
+    } else {
+        LocalDate.of(today.year, 12, 31)
+    }
+    val list = mutableListOf<NyAdventDay>()
+    // Открытые прошлые дни текущей недели показываем как трофеи с галочкой.
+    val week = currentNyAdventWeek(today)
+    week.forEach { day ->
+        if (day.date.isBefore(today) && claimedKeys.contains(day.key)) {
+            list += day
+        }
+    }
+    if (!today.isAfter(end)) {
+        var date = today
+        var index = list.size
+        while (!date.isAfter(end)) {
+            list += NyAdventDay(
+                index = index,
+                date = date,
+                reward = nyAdventRewardFor(date),
+                key = "ny:${date.year}:${date.dayOfYear}"
+            )
+            date = date.plusDays(1)
+            index++
+        }
+    }
+    return list
+}
+
+private fun nyMillisUntilMidnight(): Long {
+    val now = LocalDateTime.now()
+    val next = now.toLocalDate().plusDays(1).atStartOfDay()
+    return ChronoUnit.MILLIS.between(now, next).coerceAtLeast(0L)
+}
+
+private fun formatNyCountdown(millis: Long): String {
+    val totalSeconds = (millis / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(Locale.ROOT, "%02d:%02d:%02d", hours, minutes, seconds)
 }
 
 fun nyAdventDayAvailable(date: LocalDate, today: LocalDate = LocalDate.now()): Boolean {
@@ -1276,128 +1370,576 @@ private fun NyTabPill(
 @Composable
 private fun NyAdventSection(state: StoreState) {
     val today = LocalDate.now()
-    val days = currentNyAdventWeek(today)
     val active = isNewYearEventActive(today)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "7 дней текущей недели",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold
-        )
-        Text(
-            text = "Каждую неделю набор наград обновляется. Забирай снежинки и предметы до Нового года!",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (!active) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Ивент завершился 8 января. До встречи в декабре!",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
+    val days = nyAdventCountdownDays(today, state.nyAdventClaimed)
+    val countdownMs by produceState(initialValue = nyMillisUntilMidnight()) {
+        while (true) {
+            value = nyMillisUntilMidnight()
+            delay(500)
         }
-        days.forEach { day ->
-            val claimed = state.nyAdventClaimed.contains(day.key)
-            val claimable = active && !claimed && nyAdventDayAvailable(day.date, today)
-            val isToday = day.date == today
-            val rewardItem = nyRewardShopItem(day.reward)
-            val rewardEquipped = when (val reward = day.reward) {
-                is NyReward.Outline -> state.nyOutline == reward.outline
-                is NyReward.Accessory -> state.nyAccessory == reward.accessory
-                is NyReward.Background -> state.nyBackground == reward.background
-                is NyReward.Tokens -> false
-            }
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = if (isToday) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = if (isToday) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
+    }
+    val countdown = formatNyCountdown(countdownMs)
+    var celebrationReward by remember { mutableStateOf<NyReward?>(null) }
+    var celebrationDate by remember { mutableStateOf(today) }
+    var celebrationVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(celebrationVisible) {
+        if (celebrationVisible) {
+            delay(3200)
+            celebrationVisible = false
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "adventBackdrop")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(18000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "adventBackdropPhase"
+    )
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(30.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF8E1C24), Color(0xFFB71C1C))
+                    )
+                )
+        ) {
+            // Полотно календаря: падающий снег, гирлянда и еловые ветки.
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    drawAdventBackdrop(phase)
+                }
+                TopGarlandBar(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    bulbCount = 15,
+                    height = 26.dp
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 42.dp, bottom = 18.dp)
                 ) {
-                    NyRewardArt(
-                        reward = day.reward,
-                        modifier = Modifier.size(52.dp)
+                    Text(
+                        text = "Адвент-календарь",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFFFF4D6)
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = nyAdventDayLabel(day, today),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isToday) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = day.reward.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = when {
-                                claimed -> "Получено"
-                                claimable -> "Доступно сейчас"
-                                day.date.isAfter(today) -> "Откроется ${day.date.format(NyDateFormatter)}"
-                                else -> "Недоступно"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    when {
-                        claimed && rewardItem != null -> Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (rewardEquipped) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier.springClick {
-                                if (rewardEquipped) state.unequipNyItem(rewardItem)
-                                else state.equipNyItem(rewardItem)
-                            }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Открывай по одному окошку каждый день до Нового года. Каждую неделю — новые подарки!",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFE6C7).copy(alpha = 0.86f)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0x40000000),
+                        contentColor = Color(0xFFFFE9A8),
+                        border = BorderStroke(1.dp, Color(0x66FFD54F))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (rewardEquipped) "Надето" else "Надеть",
+                                text = "⏳ До нового окошка",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                maxLines = 1
+                                color = Color(0xFFFFE6C7)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = countdown,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFFE082)
                             )
                         }
-                        claimed -> Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Получено",
-                            tint = Color(0xFF22C55E),
-                            modifier = Modifier.size(24.dp)
-                        )
-                        claimable -> Button(
-                            onClick = { state.claimNyAdventReward(day.key, day.reward) },
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    }
+                    if (!active) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0x33FFFFFF),
+                            contentColor = Color.White,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Забрать", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = "Ивент завершился 8 января. До встречи в декабре!",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(12.dp)
+                            )
                         }
-                        else -> Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Закрыто",
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    days.chunked(4).forEach { rowDays ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowDays.forEach { day ->
+                                val claimed = state.nyAdventClaimed.contains(day.key)
+                                val rewardItem = nyRewardShopItem(day.reward)
+                                val rewardEquipped = when (val reward = day.reward) {
+                                    is NyReward.Outline -> state.nyOutline == reward.outline
+                                    is NyReward.Accessory -> state.nyAccessory == reward.accessory
+                                    is NyReward.Background -> state.nyBackground == reward.background
+                                    is NyReward.Tokens -> false
+                                }
+                                NyAdventDoor(
+                                    day = day,
+                                    today = today,
+                                    claimed = claimed,
+                                    active = active,
+                                    rewardEquipped = rewardEquipped,
+                                    rewardItem = rewardItem,
+                                    countdown = countdown,
+                                    onOpen = {
+                                        state.claimNyAdventReward(day.key, day.reward)
+                                        celebrationReward = day.reward
+                                        celebrationDate = day.date
+                                        celebrationVisible = true
+                                    },
+                                    onEquipToggle = {
+                                        if (rewardItem != null) {
+                                            if (rewardEquipped) state.unequipNyItem(rewardItem)
+                                            else state.equipNyItem(rewardItem)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(4 - rowDays.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
         }
+
+        // Поздравительное уведомление вылетает сверху карточки.
+        AnimatedVisibility(
+            visible = celebrationVisible,
+            enter = slideInVertically(tween(360)) { -it } +
+                fadeIn(tween(240)) +
+                scaleIn(tween(320), initialScale = 0.92f),
+            exit = slideOutVertically(tween(280)) { -it } + fadeOut(tween(220)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10f)
+                .padding(horizontal = 10.dp, vertical = 12.dp)
+        ) {
+            celebrationReward?.let { reward ->
+                NyAdventCelebration(reward = reward, date = celebrationDate)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NyAdventDoor(
+    day: NyAdventDay,
+    today: LocalDate,
+    claimed: Boolean,
+    active: Boolean,
+    rewardEquipped: Boolean,
+    rewardItem: NyShopItem?,
+    countdown: String,
+    onOpen: () -> Unit,
+    onEquipToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isToday = day.date == today
+    val isFuture = day.date.isAfter(today)
+    val claimable = active && isToday && !claimed
+    var justOpened by remember(day.key) { mutableStateOf(false) }
+    val flip by animateFloatAsState(
+        targetValue = if (justOpened || claimed) 180f else 0f,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "adventDoorFlip"
+    )
+    val showBack = if (isToday) flip >= 90f else claimed
+    val layerRotation = if (showBack) flip - 180f else flip
+    val interaction = when {
+        claimable -> Modifier.springClick {
+            justOpened = true
+            onOpen()
+        }
+        claimed && rewardItem != null -> Modifier.springClick(onEquipToggle)
+        else -> Modifier
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    rotationY = layerRotation
+                    cameraDistance = 12f * density
+                }
+                .then(
+                    if (isToday && !claimed) {
+                        Modifier.shadow(
+                            elevation = 12.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            ambientColor = Color(0x99FFD54F),
+                            spotColor = Color(0x99FFD54F)
+                        )
+                    } else Modifier
+                )
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    when {
+                        showBack -> Brush.verticalGradient(
+                            listOf(Color(0xFFFFF8E7), Color(0xFFF7E3B5))
+                        )
+                        isToday -> Brush.linearGradient(
+                            listOf(Color(0xFFFFF6D0), Color(0xFFFFD54F))
+                        )
+                        else -> Brush.verticalGradient(
+                            listOf(Color(0xFF74151C), Color(0xFF4E0A10))
+                        )
+                    }
+                )
+                .border(
+                    BorderStroke(
+                        if (isToday && !showBack) 2.dp else 1.5.dp,
+                        if (showBack) Color(0xFFFFD54F)
+                        else if (isToday) Color(0xFFFFF3C4)
+                        else Color(0x80FFD54F)
+                    ),
+                    RoundedCornerShape(18.dp)
+                )
+                .then(interaction),
+            contentAlignment = Alignment.Center
+        ) {
+            if (showBack) {
+                NyRewardArt(
+                    reward = day.reward,
+                    modifier = Modifier.size(38.dp),
+                    size = 38.dp
+                )
+                // Галочка полученного трофея.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF22C55E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Получено",
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = day.date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    color = if (isToday) Color(0xFF8E1C24) else Color(0xFFFFE082),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 7.dp, top = 5.dp)
+                )
+                NyAdventBow(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 5.dp, top = 4.dp),
+                    size = 21.dp
+                )
+                Text(
+                    text = "?",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 30.sp,
+                    color = if (isToday) Color(0xFF8E1C24) else Color(0xFFFFE082),
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                if (isToday) {
+                    Text(
+                        text = "❄",
+                        fontSize = 10.sp,
+                        color = Color(0xFF8E1C24).copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 5.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        val caption: String
+        val captionColor: Color
+        when {
+            claimed && isToday -> {
+                caption = "${day.date.format(NyDateFormatter)} · получено"
+                captionColor = Color(0xFFFFE6C7)
+            }
+            claimed && rewardItem != null -> {
+                caption = if (rewardEquipped) "Надето ✓ · ${day.reward.title}"
+                else "Надеть · ${day.reward.title}"
+                captionColor = Color(0xFFFFE6C7)
+            }
+            claimed -> {
+                caption = day.reward.title
+                captionColor = Color(0xFFFFE6C7)
+            }
+            isToday && !active -> {
+                caption = "Ивент завершён"
+                captionColor = Color.White.copy(alpha = 0.72f)
+            }
+            isToday -> {
+                caption = "Нажми, чтобы открыть подарок!"
+                captionColor = Color(0xFFFFF0B8)
+            }
+            day.date == today.plusDays(1) -> {
+                caption = "Откроется завтра • ${day.date.format(NyDateFormatter)}\n$countdown"
+                captionColor = Color(0xFFFFE6C7)
+            }
+            isFuture -> {
+                caption = "Откроется ${day.date.format(NyDateFormatter)}"
+                captionColor = Color.White.copy(alpha = 0.72f)
+            }
+            else -> {
+                caption = "Недоступно"
+                captionColor = Color.White.copy(alpha = 0.72f)
+            }
+        }
+        Text(
+            text = caption,
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = if (isToday && !claimed) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = captionColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun NyAdventCelebration(
+    reward: NyReward,
+    date: LocalDate,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFFFFF8E1),
+        contentColor = Color(0xFF5D1218),
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.5.dp, Color(0xFFFFD54F))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NyRewardArt(
+                reward = reward,
+                modifier = Modifier.size(40.dp),
+                size = 40.dp
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Поздравляем! 🎉",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Окошко ${date.format(NyDateFormatter)} открыто: ${reward.title}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF8E1C24)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NyAdventBow(
+    modifier: Modifier = Modifier,
+    size: Dp = 22.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val knot = Offset(w * 0.5f, h * 0.52f)
+        val ribbon = Color(0xFFFF5A6E)
+        val ribbonDark = Color(0xFFC81E3A)
+        val left = Path().apply {
+            moveTo(knot.x, knot.y)
+            cubicTo(w * 0.08f, h * 0.02f, w * 0.00f, h * 0.62f, knot.x, knot.y)
+            close()
+        }
+        val right = Path().apply {
+            moveTo(knot.x, knot.y)
+            cubicTo(w * 0.92f, h * 0.02f, w * 1.00f, h * 0.62f, knot.x, knot.y)
+            close()
+        }
+        drawPath(left, ribbon)
+        drawPath(right, ribbon)
+        drawLine(
+            color = ribbonDark,
+            start = knot,
+            end = Offset(w * 0.30f, h * 0.98f),
+            strokeWidth = w * 0.13f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = ribbonDark,
+            start = knot,
+            end = Offset(w * 0.70f, h * 0.98f),
+            strokeWidth = w * 0.13f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = Color(0xFFFFE082), radius = w * 0.13f, center = knot)
+    }
+}
+
+private fun DrawScope.drawAdventBackdrop(phase: Float) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val unit = 1.dp.toPx()
+    val twoPi = (PI * 2.0).toFloat()
+    val glowCenter = Offset(w * 0.5f, 0f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color(0x44FFE082), Color(0x00FFE082)),
+            center = glowCenter,
+            radius = w * 0.85f
+        ),
+        radius = w * 0.85f,
+        center = glowCenter
+    )
+    // Еловые ветки в верхних углах.
+    val branchScale = (w / 360f).coerceIn(0.72f, 1.25f)
+    drawPineBough(
+        start = Offset(-2f * unit, h * 0.012f),
+        end = Offset(w * 0.28f, h * 0.105f),
+        scale = branchScale,
+        color = Color(0xFF0E4D2B)
+    )
+    drawPineBough(
+        start = Offset(-2f * unit, h * 0.075f),
+        end = Offset(w * 0.22f, h * 0.17f),
+        scale = branchScale * 0.9f,
+        color = Color(0xFF16633A)
+    )
+    drawPineBough(
+        start = Offset(w + 2f * unit, h * 0.012f),
+        end = Offset(w * 0.72f, h * 0.105f),
+        scale = branchScale,
+        color = Color(0xFF0E4D2B)
+    )
+    drawPineBough(
+        start = Offset(w + 2f * unit, h * 0.075f),
+        end = Offset(w * 0.78f, h * 0.17f),
+        scale = branchScale * 0.9f,
+        color = Color(0xFF16633A)
+    )
+    // Мелкий падающий снег.
+    for (index in 0 until 44) {
+        val depth = ((index * 53 + 19) % 100) / 100f
+        val seedX = ((index * 241 + 37) % 1000) / 1000f
+        val speed = 0.35f + depth * 0.55f
+        val progress = (phase * speed + ((index * 97) % 100) / 100f) % 1f
+        val sway = sin(phase * twoPi * (0.7f + (index % 4) * 0.2f) + index * 1.3f) *
+            (4f + depth * 8f) * unit
+        val fx = seedX * w + sway
+        val fy = progress * (h + 24f * unit) - 12f * unit
+        if (fx < -4f * unit || fx > w + 4f * unit) continue
+        val fade = sin(progress * PI).toFloat().coerceIn(0f, 1f)
+        val baseRadius = (0.8f + depth * 1.25f) * unit
+        val alpha = (0.16f + depth * 0.42f) * fade
+        if (alpha <= 0.01f) continue
+        val center = Offset(fx, fy)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(
+                    Color.White.copy(alpha = alpha),
+                    Color(0xFFFFF1D6).copy(alpha = alpha * 0.5f),
+                    Color.White.copy(alpha = 0f)
+                ),
+                center = center,
+                radius = baseRadius * 2.3f
+            ),
+            radius = baseRadius * 2.3f,
+            center = center
+        )
+    }
+}
+
+private fun DrawScope.drawPineBough(
+    start: Offset,
+    end: Offset,
+    scale: Float,
+    color: Color
+) {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    val len = sqrt(dx * dx + dy * dy)
+    if (len <= 0f) return
+    val nx = -dy / len
+    val ny = dx / len
+    drawLine(
+        color = color,
+        start = start,
+        end = end,
+        strokeWidth = 2.6f * scale,
+        cap = StrokeCap.Round
+    )
+    val needlePairs = 11
+    for (i in 0 until needlePairs) {
+        val t = 0.10f + i * (0.86f / needlePairs)
+        val px = start.x + dx * t
+        val py = start.y + dy * t
+        val needleLen = (13f - t * 6f) * scale
+        for (side in listOf(-1f, 1f)) {
+            val ex = px + dx / len * needleLen * 0.45f + nx * side * needleLen
+            val ey = py + dy / len * needleLen * 0.45f + ny * side * needleLen
+            drawLine(
+                color = color.copy(alpha = 0.94f),
+                start = Offset(px, py),
+                end = Offset(ex, ey),
+                strokeWidth = 1.8f * scale,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+    for (i in 0 until 5) {
+        val t = 0.18f + i * 0.16f
+        val px = start.x + dx * t
+        val py = start.y + dy * t
+        drawCircle(
+            color = Color.White.copy(alpha = 0.55f),
+            radius = 1.3f * scale,
+            center = Offset(px, py - 1.5f * scale)
+        )
     }
 }
 
@@ -1451,6 +1993,14 @@ private fun NyRewardArt(
             NyAccessory.HAT -> NewYearHatReward(modifier = modifier, size = size)
             NyAccessory.GARLAND -> MiniGarlandReward(modifier = modifier, size = size)
             NyAccessory.CANDY_CANE -> CandyCaneReward(modifier = modifier, size = size)
+            NyAccessory.ROYAL_SANTA -> Box(
+                modifier = modifier,
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawNyAvatarAccessory(NyAccessory.ROYAL_SANTA, 0.35f)
+                }
+            }
             else -> SnowflakeTokenReward(modifier = modifier, size = size)
         }
         is NyReward.Background -> Box(
