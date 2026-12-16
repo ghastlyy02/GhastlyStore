@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,24 +75,41 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
     val kinds = section?.takeIf { baseKinds.contains(it) }?.let { listOf(it) } ?: baseKinds
 
     // Единый список: без деления на «От создателя» и «От разработчиков».
-    // В «Ghastly» остаются только работы автора !Ghastly (в том числе
-    // старые посты без флага is_official).
-    val rows = kinds
-        .flatMap { state.appsFor(it) }
-        // Во вкладке «Ghastly» — всё, что опубликовано !Ghastly:
-        // официальные проекты, creator-приложения и старые посты по нику.
-        .filter {
-            !ghastlyOnly ||
-                it.official ||
-                it.fromCreator ||
-                it.developerName.trim().equals("!Ghastly", ignoreCase = true)
+    // Фильтрация обёрнута в derivedStateOf: пересчёт идёт только при смене
+    // каталога/вкладки/поиска, а не на каждую рекомпозицию экрана.
+    val rows by remember(kind, sectionId, ghastlyOnly) {
+        derivedStateOf {
+            val baseKindsNow = if (kind == StoreKind.GAME) {
+                listOf(StoreKind.GAME)
+            } else {
+                StoreKind.sections().filterNot { it == StoreKind.GAME }
+            }
+            val sectionNow = StoreKind.values().firstOrNull { it.id == sectionId }
+            val kindsNow = sectionNow?.takeIf { baseKindsNow.contains(it) }
+                ?.let { listOf(it) }
+                ?: baseKindsNow
+            kindsNow
+                .flatMap { state.appsFor(it) }
+                // Во вкладке «Ghastly» — всё, что опубликовано !Ghastly:
+                // официальные проекты, creator-приложения и старые посты по нику.
+                .filter {
+                    !ghastlyOnly ||
+                        it.official ||
+                        it.fromCreator ||
+                        it.developerName.trim().equals("!Ghastly", ignoreCase = true)
+                }
+                .distinctBy { it.id }
+                // Работы самого Ghastly — сверху, остальное в прежнем порядке.
+                .sortedByDescending { it.isGhastlyAuthor }
         }
-        .distinctBy { it.id }
-        // Работы самого Ghastly — сверху, остальное в прежнем порядке.
-        .sortedByDescending { it.isGhastlyAuthor }
+    }
 
-    val stand = state.officialApp()?.takeIf {
-        kind == StoreKind.APP && (section == null || section == StoreKind.APP)
+    val stand by remember(kind, sectionId) {
+        derivedStateOf {
+            state.officialApp()?.takeIf {
+                kind == StoreKind.APP && (section == null || section == StoreKind.APP)
+            }
+        }
     }
 
     LazyColumn(

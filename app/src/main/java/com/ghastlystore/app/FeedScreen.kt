@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +63,15 @@ import coil.compose.AsyncImage
 /** Лента сообщества: посты обычных пользователей, отдельно от официальных новостей. */
 @Composable
 fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
-    val query = state.feedQuery.trim()
-    val visible = state.feed.filter { post ->
-        query.isBlank() ||
-            post.content.contains(query, ignoreCase = true) ||
-            post.username.contains(query, ignoreCase = true)
+    val visible by remember {
+        derivedStateOf {
+            val query = state.feedQuery.trim()
+            state.feed.filter { post ->
+                query.isBlank() ||
+                    post.content.contains(query, ignoreCase = true) ||
+                    post.username.contains(query, ignoreCase = true)
+            }
+        }
     }
 
     LazyColumn(

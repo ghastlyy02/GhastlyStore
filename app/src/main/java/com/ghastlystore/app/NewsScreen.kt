@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,14 +61,18 @@ import coil.compose.AsyncImage
 
 @Composable
 fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
-    val query = state.newsQuery.trim()
-    val selected = state.selectedNewsCategories
-    val visible = state.news.filter { item ->
-        val byQuery = query.isBlank() ||
-            item.title.contains(query, ignoreCase = true) ||
-            item.content.contains(query, ignoreCase = true)
-        val byCategory = selected.isEmpty() || item.category in selected
-        byQuery && byCategory
+    val visible by remember {
+        derivedStateOf {
+            val query = state.newsQuery.trim()
+            val selected = state.selectedNewsCategories
+            state.news.filter { item ->
+                val byQuery = query.isBlank() ||
+                    item.title.contains(query, ignoreCase = true) ||
+                    item.content.contains(query, ignoreCase = true)
+                val byCategory = selected.isEmpty() || item.category in selected
+                byQuery && byCategory
+            }
+        }
     }
 
     LazyColumn(
