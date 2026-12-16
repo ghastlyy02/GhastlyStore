@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
@@ -371,7 +372,7 @@ private fun MessageReactionOverlay(
             AnimatedVisibility(
                 visibleState = pillVisible,
                 enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.82f),
-                exit = fadeIn(tween(100))
+                exit = fadeOut(tween(100))
             ) {
                 ReactionPill(
                     selectedEmoji = state.chatReactions[message.id],
@@ -393,7 +394,7 @@ private fun MessageReactionOverlay(
             AnimatedVisibility(
                 visibleState = actionsVisible,
                 enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 4 },
-                exit = fadeIn(tween(100))
+                exit = fadeOut(tween(100))
             ) {
                 MessageActionPanel(
                     message = message,
