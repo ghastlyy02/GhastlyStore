@@ -61,6 +61,7 @@ import coil.compose.AsyncImage
 
 @Composable
 fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
+    val selected = state.selectedNewsCategories
     val visible by remember {
         derivedStateOf {
             val query = state.newsQuery.trim()

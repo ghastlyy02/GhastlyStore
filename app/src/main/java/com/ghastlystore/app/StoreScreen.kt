@@ -205,10 +205,11 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         }
 
         // Карточка-визитка !Ghastly — над общим списком, без заголовков-секций.
-        if (stand != null) {
-            item(key = "stand_${stand.id}") {
-                ShatterPiece(seed = stand.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
-                    StoreRow(state = state, app = stand)
+        val standApp = stand
+        if (standApp != null) {
+            item(key = "stand_${standApp.id}") {
+                ShatterPiece(seed = standApp.id.hashCode(), modifier = Modifier.fillMaxWidth()) {
+                    StoreRow(state = state, app = standApp)
                 }
             }
         }

@@ -63,6 +63,7 @@ import coil.compose.AsyncImage
 /** Лента сообщества: посты обычных пользователей, отдельно от официальных новостей. */
 @Composable
 fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
+    val query = state.feedQuery.trim()
     val visible by remember {
         derivedStateOf {
             val query = state.feedQuery.trim()
