@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -117,7 +119,7 @@ private val SnowSoft = Color(0xFFDCE9FF)
 fun NewYearGhastlyMascot(
     modifier: Modifier = Modifier,
     size: Dp = 92.dp,
-    bubbleOffsetY: Dp = (-60).dp
+    bubbleOffsetY: Dp = (-76).dp
 ) {
     val transition = rememberInfiniteTransition(label = "mascotFloat")
     val floatPhase by transition.animateFloat(
@@ -146,6 +148,9 @@ fun NewYearGhastlyMascot(
     }
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        // Облачко речи всегда поверх тела Гастли (zIndex 10) и с запасом
+        // сверху, чтобы при парении/подпрыгивании тело не перекрывало текст.
+        val safeBubbleOffset = minOf(bubbleOffsetY, (-64).dp)
         AnimatedVisibility(
             visible = bubbleVisible,
             enter = fadeIn(tween(150)) + scaleIn(tween(190), initialScale = 0.84f) +
@@ -153,7 +158,8 @@ fun NewYearGhastlyMascot(
             exit = fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(y = bubbleOffsetY)
+                .offset(y = safeBubbleOffset)
+                .zIndex(10f)
                 .widthIn(min = 150.dp, max = 230.dp)
         ) {
             Surface(
@@ -209,6 +215,384 @@ fun NewYearGhastlyMascot(
         ) {
             drawGhastlyMascot()
         }
+    }
+}
+
+/**
+ * Уютная новогодняя сцена: глубокое зимнее небо, мягкий снег, наряженная
+ * ёлка с шарами и звездой, подарки с бантами и парящий Гастли в колпаке.
+ */
+@Composable
+fun NewYearGhastlyStage(
+    modifier: Modifier = Modifier,
+    height: Dp = 236.dp
+) {
+    val transition = rememberInfiniteTransition(label = "nyStage")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "nyStagePhase"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(28.dp))
+        ) {
+            drawWinterStageScene(phase)
+        }
+        // Гастли парит справа от ёлки; облачко речи с zIndex(10) строго над ним.
+        NewYearGhastlyMascot(
+            size = 106.dp,
+            bubbleOffsetY = (-80).dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 14.dp)
+                .zIndex(2f)
+        )
+    }
+}
+
+private fun DrawScope.drawWinterStageScene(phase: Float) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val twoPi = (PI * 2.0).toFloat()
+    val unit = 1.dp.toPx()
+
+    // Глубокий зимний ночной градиент.
+    drawRect(
+        brush = Brush.verticalGradient(
+            listOf(
+                Color(0xFF061123),
+                Color(0xFF0D254C),
+                Color(0xFF17406F),
+                Color(0xFF2A5F95)
+            ),
+            startY = 0f,
+            endY = h
+        )
+    )
+
+    // Мягкое лунное сияние в правом верхнем углу.
+    val moonCenter = Offset(w * 0.83f, h * 0.17f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(
+                Color(0x66BFE4FF),
+                Color(0x2E9BCBFF),
+                Color.White.copy(alpha = 0f)
+            ),
+            center = moonCenter,
+            radius = h * 0.42f
+        ),
+        radius = h * 0.42f,
+        center = moonCenter
+    )
+    drawCircle(
+        color = Color(0xDDEEF6FF),
+        radius = h * 0.05f,
+        center = moonCenter
+    )
+
+    // Звёзды и мягкие снежинки в воздухе.
+    for (i in 0 until 28) {
+        val sx = ((i * 173 + 41) % 1000) / 1000f * w
+        val sy = ((i * 97 + 13) % 1000) / 1000f * h * 0.66f
+        val twinkle = 0.45f + 0.55f * sin(phase * twoPi * (0.6f + (i % 4) * 0.25f) + i).toFloat()
+        val sr = (0.8f + (i % 3) * 0.5f) * unit
+        drawCircle(
+            color = Color(0xFFE8F4FF).copy(alpha = (0.18f + 0.42f * twinkle).coerceIn(0f, 0.7f)),
+            radius = sr,
+            center = Offset(sx, sy)
+        )
+    }
+    for (i in 0 until 20) {
+        val seed = ((i * 433 + 71) % 1000) / 1000f
+        val depth = ((i * 71 + 29) % 100) / 100f
+        val progress = (phase * (0.45f + depth * 0.55f) + ((i * 173) % 100) / 100f) % 1f
+        val fx = seed * w + sin(phase * twoPi * (0.7f + depth * 0.4f) + i) * (6f + depth * 9f) * unit
+        val fy = progress * h
+        val radius = (1.5f + depth * 2.0f) * 0.5f * unit
+        val alpha = (0.18f + depth * 0.34f) * sin(progress * PI).toFloat().coerceAtLeast(0f)
+        if (fx in 0f..w && fy in 0f..h && alpha > 0.01f) {
+            val c = Offset(fx, fy)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        Color.White.copy(alpha = alpha),
+                        Color(0xFFEAF4FF).copy(alpha = alpha * 0.5f),
+                        Color.White.copy(alpha = 0f)
+                    ),
+                    center = c,
+                    radius = radius * 2.2f
+                ),
+                radius = radius * 2.2f,
+                center = c
+            )
+        }
+    }
+
+    // Снежный сугроб-основание.
+    val groundTop = h * 0.78f
+    val ground = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, groundTop + h * 0.02f)
+        cubicTo(
+            w * 0.18f, groundTop - h * 0.04f,
+            w * 0.34f, groundTop + h * 0.05f,
+            w * 0.52f, groundTop + h * 0.01f
+        )
+        cubicTo(
+            w * 0.70f, groundTop - h * 0.03f,
+            w * 0.86f, groundTop + h * 0.05f,
+            w, groundTop
+        )
+        lineTo(w, h)
+        close()
+    }
+    drawPath(
+        path = ground,
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFFEAF5FF), Color(0xFFC2DDF9), Color(0xFF93B9E6)),
+            startY = groundTop - h * 0.05f,
+            endY = h
+        )
+    )
+    drawOval(
+        color = Color.White.copy(alpha = 0.30f),
+        topLeft = Offset(w * 0.06f, groundTop + h * 0.04f),
+        size = Size(w * 0.44f, h * 0.07f)
+    )
+
+    // Наряженная пушистая ёлка слева.
+    val treeBaseY = groundTop + h * 0.07f
+    val treeCx = w * 0.28f
+    val treeH = h * 0.58f
+    val treeW = w * 0.30f
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF7A4A21), Color(0xFF4E2C12))),
+        topLeft = Offset(treeCx - treeW * 0.07f, treeBaseY - h * 0.06f),
+        size = Size(treeW * 0.14f, h * 0.10f),
+        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+    )
+    val tierCount = 4
+    for (tier in 0 until tierCount) {
+        val topY = treeBaseY - treeH + treeH * tier * 0.17f
+        val bottomY = treeBaseY - treeH + treeH * (0.38f + tier * 0.17f)
+        val spread = treeW * (0.28f + tier * 0.10f)
+        val tierPath = Path().apply {
+            moveTo(treeCx, topY)
+            lineTo(treeCx + spread, bottomY)
+            val bumps = 4
+            for (b in 0 until bumps) {
+                val startX = treeCx + spread - (spread * 2f) * b / bumps
+                val endX = treeCx + spread - (spread * 2f) * (b + 1) / bumps
+                quadraticBezierTo(
+                    (startX + endX) / 2f,
+                    bottomY + h * 0.022f,
+                    endX,
+                    bottomY
+                )
+            }
+            close()
+        }
+        drawPath(
+            path = tierPath,
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF25A957), Color(0xFF127A3D), Color(0xFF0A5A2E)),
+                startY = topY,
+                endY = bottomY
+            )
+        )
+        // Пушистая снежная шапка на ярусе.
+        val snowCap = Path().apply {
+            val span = bottomY - topY
+            moveTo(treeCx, topY)
+            lineTo(treeCx + spread * 0.62f, topY + span * 0.62f)
+            quadraticBezierTo(
+                treeCx + spread * 0.28f,
+                topY + span * 0.46f,
+                treeCx,
+                topY + span * 0.56f
+            )
+            quadraticBezierTo(
+                treeCx - spread * 0.28f,
+                topY + span * 0.46f,
+                treeCx - spread * 0.62f,
+                topY + span * 0.62f
+            )
+            close()
+        }
+        drawPath(snowCap, Color.White.copy(alpha = 0.72f + tier * 0.04f))
+    }
+
+    // Переливающиеся шары на ёлке.
+    val ornaments = listOf(
+        Triple(-0.12f, 0.70f, Color(0xFFFF5A6E)),
+        Triple(0.11f, 0.60f, Color(0xFFFFD54F)),
+        Triple(-0.17f, 0.48f, Color(0xFF5AB8FF)),
+        Triple(0.16f, 0.39f, Color(0xFF5BE37D)),
+        Triple(-0.09f, 0.29f, Color(0xFFF472B6)),
+        Triple(0.08f, 0.18f, Color(0xFFFF8A5B))
+    )
+    ornaments.forEachIndexed { index, (dx, yFrac, color) ->
+        val pulse = 0.62f + 0.38f * sin(phase * twoPi * 1.4f + index * 1.1f).toFloat()
+        val c = Offset(treeCx + treeW * dx, treeBaseY - treeH + treeH * yFrac)
+        val r = h * 0.020f
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(color.copy(alpha = 0.52f * pulse), color.copy(alpha = 0f)),
+                center = c,
+                radius = r * 2.8f
+            ),
+            radius = r * 2.8f,
+            center = c
+        )
+        drawCircle(color = color, radius = r, center = c)
+        drawCircle(
+            color = Color.White.copy(alpha = 0.78f),
+            radius = r * 0.32f,
+            center = Offset(c.x - r * 0.28f, c.y - r * 0.30f)
+        )
+    }
+
+    // Сияющая звезда на макушке.
+    val starCenter = Offset(treeCx, treeBaseY - treeH - h * 0.012f)
+    val starPulse = 0.78f + 0.22f * sin(phase * twoPi * 1.1f).toFloat()
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(
+                Color(0x99FFE680),
+                Color(0x33FFD54F),
+                Color.White.copy(alpha = 0f)
+            ),
+            center = starCenter,
+            radius = h * 0.11f
+        ),
+        radius = h * 0.11f,
+        center = starCenter
+    )
+    drawSparkle(starCenter.x, starCenter.y, h * 0.047f * starPulse, Color(0xFFFFD54F))
+    drawSparkle(starCenter.x, starCenter.y, h * 0.026f * starPulse, Color(0xFFFFFBEB))
+
+    // Стопка праздничных подарков с бантами и бликами под ёлкой.
+    fun drawGift(
+        left: Float,
+        top: Float,
+        boxW: Float,
+        boxH: Float,
+        topColor: Color,
+        bottomColor: Color,
+        ribbon: Color
+    ) {
+        drawOval(
+            color = Color(0x33101838),
+            topLeft = Offset(left - boxW * 0.10f, top + boxH * 0.86f),
+            size = Size(boxW * 1.20f, boxH * 0.24f)
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                listOf(topColor, bottomColor),
+                startY = top + boxH * 0.14f,
+                endY = top + boxH
+            ),
+            topLeft = Offset(left, top + boxH * 0.16f),
+            size = Size(boxW, boxH * 0.84f),
+            cornerRadius = CornerRadius(boxW * 0.12f, boxW * 0.12f)
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                listOf(topColor.copy(alpha = 0.98f), bottomColor),
+                startY = top,
+                endY = top + boxH * 0.30f
+            ),
+            topLeft = Offset(left - boxW * 0.06f, top),
+            size = Size(boxW * 1.12f, boxH * 0.24f),
+            cornerRadius = CornerRadius(boxW * 0.09f, boxW * 0.09f)
+        )
+        drawRoundRect(
+            color = ribbon,
+            topLeft = Offset(left + boxW * 0.42f, top),
+            size = Size(boxW * 0.16f, boxH),
+            cornerRadius = CornerRadius(boxW * 0.04f, boxW * 0.04f)
+        )
+        drawRoundRect(
+            color = ribbon,
+            topLeft = Offset(left - boxW * 0.06f, top + boxH * 0.34f),
+            size = Size(boxW * 1.12f, boxH * 0.14f),
+            cornerRadius = CornerRadius(boxW * 0.04f, boxW * 0.04f)
+        )
+        drawOval(
+            color = ribbon,
+            topLeft = Offset(left + boxW * 0.16f, top - boxH * 0.16f),
+            size = Size(boxW * 0.34f, boxH * 0.22f)
+        )
+        drawOval(
+            color = ribbon.copy(alpha = 0.84f),
+            topLeft = Offset(left + boxW * 0.50f, top - boxH * 0.16f),
+            size = Size(boxW * 0.34f, boxH * 0.22f)
+        )
+        drawCircle(
+            color = Color(0xFFFFF4C2).copy(alpha = 0.85f),
+            radius = boxW * 0.075f,
+            center = Offset(left + boxW * 0.5f, top - boxH * 0.04f)
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.30f),
+            start = Offset(left + boxW * 0.14f, top + boxH * 0.34f),
+            end = Offset(left + boxW * 0.14f, top + boxH * 0.78f),
+            strokeWidth = boxW * 0.055f,
+            cap = StrokeCap.Round
+        )
+    }
+    drawGift(
+        left = treeCx - treeW * 0.52f,
+        top = treeBaseY - h * 0.015f,
+        boxW = w * 0.10f,
+        boxH = h * 0.11f,
+        topColor = Color(0xFFFF5A6E),
+        bottomColor = Color(0xFFB91C3C),
+        ribbon = Color(0xFFFFE082)
+    )
+    drawGift(
+        left = treeCx - treeW * 0.10f,
+        top = treeBaseY + h * 0.015f,
+        boxW = w * 0.12f,
+        boxH = h * 0.095f,
+        topColor = Color(0xFF5AB8FF),
+        bottomColor = Color(0xFF2563EB),
+        ribbon = Color(0xFFFFF1B8)
+    )
+    drawGift(
+        left = treeCx + treeW * 0.24f,
+        top = treeBaseY - h * 0.005f,
+        boxW = w * 0.09f,
+        boxH = h * 0.115f,
+        topColor = Color(0xFFB388FF),
+        bottomColor = Color(0xFF6D3FD1),
+        ribbon = Color(0xFF5BE37D)
+    )
+
+    // Несколько искрящихся бликов в воздухе.
+    for (i in 0 until 5) {
+        val sx = w * (0.10f + i * 0.17f)
+        val sy = h * (0.20f + ((i * 37) % 40) / 100f)
+        val twinkle = 0.5f + 0.5f * sin(phase * twoPi * 0.8f + i * 1.7f).toFloat()
+        drawSparkle(
+            sx,
+            sy,
+            (2.4f + i * 0.4f) * unit * twinkle,
+            Color(0xFFFFF6C2).copy(alpha = 0.55f + 0.35f * twinkle)
+        )
     }
 }
 
@@ -372,7 +756,7 @@ private fun DrawScope.drawSparkle(cx: Float, cy: Float, r: Float, color: Color) 
 fun GlobalSnowfallOverlay(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    flakeCount: Int = 44
+    flakeCount: Int = 68
 ) {
     if (!enabled) return
     val transition = rememberInfiniteTransition(label = "globalSnowfall")
@@ -380,7 +764,7 @@ fun GlobalSnowfallOverlay(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(18000, easing = LinearEasing),
+            animation = tween(22000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "globalSnowfallPhase"
@@ -391,38 +775,49 @@ fun GlobalSnowfallOverlay(
         if (w <= 0f || h <= 0f) return@Canvas
         val unit = 1.dp.toPx()
         val twoPi = (PI * 2.0).toFloat()
-        val count = flakeCount.coerceIn(8, 120)
+        val count = flakeCount.coerceIn(12, 160)
+        val sideMargin = 28.dp.toPx()
+        fun smoothStep(x: Float): Float {
+            val c = x.coerceIn(0f, 1f)
+            return c * c * (3f - 2f * c)
+        }
         for (index in 0 until count) {
-            val seedX = ((index * 618_033 + 97) % 1000) / 1000f
-            val speed = 0.48f + ((index * 37) % 55) / 100f
-            val progress = (phase * speed + ((index * 131) % 100) / 100f) % 1f
-            val drift = sin(phase * twoPi * (1f + (index % 4) * 0.35f) + index * 1.27f) *
-                (5f + (index % 5) * 2.2f) * unit
-            val rawX = seedX * w + drift
-            val fx = ((rawX % w) + w) % w
-            val fy = progress * (h + 24f * unit) - 12f * unit
-            val sizeFactor = 1.1f + ((index * 17) % 7) * 0.45f
-            val radius = sizeFactor * unit
-            val baseAlpha = 0.24f + ((index * 23) % 56) / 100f
-            // Плавное появление сверху и растворение у нижнего края.
-            val edgeFade = min(1f, progress * 8f) * min(1f, (1f - progress) * 6f)
-            val alpha = (baseAlpha * edgeFade).coerceIn(0f, 0.86f)
-            if (alpha <= 0.01f) continue
-            if (index % 7 == 0) {
-                drawSnowflakeSymbol(
-                    cx = fx,
-                    cy = fy,
-                    r = radius * 2.6f,
-                    color = Color.White.copy(alpha = alpha * 0.9f),
-                    strokeWidth = radius * 0.62f
-                )
-            } else {
-                drawCircle(
-                    color = Color.White.copy(alpha = alpha),
-                    radius = radius,
-                    center = Offset(fx, fy)
-                )
-            }
+            val seedX = ((index * 7919 + 131) % 1000) / 1000f
+            val depth = ((index * 53 + 17) % 100) / 100f
+            // Разная глубина: дальние снежинки меньше, медленнее и прозрачнее.
+            val speed = 0.28f + depth * 0.52f + ((index * 11) % 9) * 0.015f
+            val progress = (phase * speed + ((index * 137) % 100) / 100f) % 1f
+            val swayFreq = 0.60f + ((index * 13) % 70) / 100f
+            val swayAmp = (8f + depth * 18f) * unit
+            val drift = sin(phase * twoPi * swayFreq + index * 1.37f) * swayAmp +
+                sin(phase * twoPi * (swayFreq * 0.5f) + index * 0.71f) * swayAmp * 0.35f
+            val fx = seedX * (w + sideMargin * 2f) + drift - sideMargin
+            if (fx < -sideMargin || fx > w + sideMargin) continue
+            val fy = progress * (h + 44.dp.toPx()) - 22.dp.toPx()
+            // Размер снежинки 1.5.dp…3.5.dp с мягким радиальным градиентом.
+            val diameter = (1.5f + depth * 2.0f) * unit
+            val radius = diameter / 2f
+            val softRadius = radius * 2.3f
+            val baseAlpha = 0.16f + depth * 0.34f
+            // Плавное появление сверху и мягкое растворение у нижнего края.
+            val fadeIn = smoothStep(progress / 0.07f)
+            val fadeOut = smoothStep((1f - progress) / 0.22f)
+            val alpha = baseAlpha * fadeIn * fadeOut
+            if (alpha <= 0.006f) continue
+            val center = Offset(fx, fy)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        Color.White.copy(alpha = alpha),
+                        Color(0xFFEAF4FF).copy(alpha = alpha * 0.55f),
+                        Color.White.copy(alpha = 0f)
+                    ),
+                    center = center,
+                    radius = softRadius
+                ),
+                radius = softRadius,
+                center = center
+            )
         }
     }
 }

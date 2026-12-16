@@ -5,9 +5,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,6 +104,8 @@ import java.io.File
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Настройки в эстетике Google Pixel / Material You Expressive:
@@ -207,6 +216,8 @@ fun AppSettingsSheet(state: StoreState) {
                     state.openNyEvent()
                 }
             )
+            Spacer(Modifier.height(10.dp))
+            SnowToggleRow(state)
 
             Spacer(Modifier.height(18.dp))
             PromoCard(state = state)
@@ -518,42 +529,6 @@ private fun AppearanceBento(state: StoreState) {
                 color = c.onSurfaceVariant
             )
 
-            // Новогодний снегопад: работает везде до 8 января включительно.
-            val nyActive = isNewYearEventActive()
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = c.surfaceContainerLowest.copy(alpha = 0.55f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Новогодний снегопад",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (nyActive) {
-                                "Снежинки поверх всех экранов · до 8 января"
-                            } else {
-                                "Ивент завершён · вернётся в декабре"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = nyActive && state.snowfallEnabled,
-                        onCheckedChange = { state.toggleSnowfall(it) },
-                        enabled = nyActive
-                    )
-                }
-            }
         }
     }
 }
@@ -1054,67 +1029,170 @@ private fun SettingsTile(
 
 @Composable
 private fun EventTeaser(onClick: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "eventTeaser")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "eventTeaserPhase"
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(112.dp)
-            .clip(RoundedCornerShape(26.dp))
+            .height(180.dp)
+            .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF25395F), Color(0xFF3C5A86))
+                    colors = listOf(
+                        Color(0xFF06132B),
+                        Color(0xFF0D2B58),
+                        Color(0xFF1B4D8F),
+                        Color(0xFF2F72BD)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(1100f, 900f)
                 )
             )
             .clipToBounds()
             .springClick(onClick)
     ) {
-        Icon(
-            Icons.Rounded.AcUnit,
-            contentDescription = null,
-            tint = Color(0xFFECF3FF).copy(alpha = 0.14f),
+        // Мягкое лунное сияние и мерцающие снежинки на фоне.
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val moon = Offset(w * 0.72f, h * 0.24f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0x44BFE4FF), Color.White.copy(alpha = 0f)),
+                    center = moon,
+                    radius = h * 0.62f
+                ),
+                radius = h * 0.62f,
+                center = moon
+            )
+            val twoPi = (PI * 2.0).toFloat()
+            val unit = 1.dp.toPx()
+            for (index in 0 until 24) {
+                val sx = ((index * 173 + 41) % 1000) / 1000f * w
+                val sy = ((index * 97 + 13) % 1000) / 1000f * h * 0.88f
+                val twinkle = 0.42f + 0.58f *
+                    sin(phase * twoPi * (0.5f + (index % 3) * 0.28f) + index * 1.1f).toFloat()
+                val r = (1.5f + ((index * 17) % 5) * 0.4f) * unit
+                val c = Offset(sx, sy)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.45f * twinkle),
+                            Color(0xFFEAF4FF).copy(alpha = 0.18f * twinkle),
+                            Color.White.copy(alpha = 0f)
+                        ),
+                        center = c,
+                        radius = r * 2.4f
+                    ),
+                    radius = r * 2.4f,
+                    center = c
+                )
+            }
+        }
+
+        // Переливающаяся гирлянда сверху.
+        TopGarlandBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            bulbCount = 15,
+            height = 26.dp
+        )
+
+        // Векторная нарядная ёлочка справа.
+        DecoratedTreeReward(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .offset(x = 16.dp, y = 18.dp)
-                .size(104.dp)
+                .padding(end = 10.dp, bottom = 4.dp),
+            size = 118.dp
         )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(start = 16.dp, end = 128.dp, top = 38.dp, bottom = 14.dp)
         ) {
             Text(
                 text = "Новогодний ивент",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFFECF3FF)
+                color = Color(0xFFF4F9FF)
             )
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = "Зимнее обновление уже на подходе",
+                text = "Адвент-календарь, ларёк и снежинки уже ждут",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFECF3FF).copy(alpha = 0.78f)
+                color = Color(0xFFD9E9FF).copy(alpha = 0.86f)
             )
             Spacer(Modifier.weight(1f))
             Surface(
                 shape = PillShape,
-                color = Color(0xFFECF3FF).copy(alpha = 0.16f),
-                contentColor = Color(0xFFECF3FF)
+                color = Color(0xFFEAF5FF),
+                contentColor = Color(0xFF0B2A52),
+                shadowElevation = 3.dp,
+                modifier = Modifier.springClick(onClick)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Скоро появится ❄️",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
+                        text = "Открыть ивент ❄️",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SnowToggleRow(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    val active = isNewYearEventActive()
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = c.surfaceContainerLow.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.32f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Новогодний снег",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (active) {
+                        "Мягкие снежинки поверх всех экранов"
+                    } else {
+                        "Ивент завершён · вернётся в декабре"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = active && state.snowfallEnabled,
+                onCheckedChange = { state.toggleSnowfall(it) },
+                enabled = active
+            )
         }
     }
 }

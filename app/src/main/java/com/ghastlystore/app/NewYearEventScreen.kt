@@ -1187,33 +1187,22 @@ fun NewYearEventScreen(state: StoreState) {
 
                     Spacer(Modifier.height(16.dp))
 
-                    // Живой маскот с поздравлениями по нажатию.
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            NewYearGhastlyMascot(size = 92.dp)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Гастли поздравляет!",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "Нажми на маскота — он скажет пожелание",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
+                    // Уютная зимняя сцена с парящим Гастли в колпаке.
+                    NewYearGhastlyStage(height = 236.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Гастли поздравляет!",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Нажми на Гастли — он скажет пожелание",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
 
                     Spacer(Modifier.height(16.dp))
 
