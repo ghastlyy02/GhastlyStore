@@ -30,6 +30,7 @@ object LocalPrefs {
     private const val KEY_SEEN_BADGES = "seen_badges"
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
+    private const val KEY_APP_ICON = "app_icon_alias"
     private const val APK_PACKAGE_PREFIX = "apk_pkg_"
     private const val KEY_LOCAL_REPOSTS = "local_reposts"
 
@@ -104,6 +105,16 @@ object LocalPrefs {
 
     fun setVideoAutoplay(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_VIDEO_AUTOPLAY, enabled).apply()
+    }
+
+    // ---------- иконка приложения ----------
+
+    /** Выбранный alias иконки: `.IconDefault`, `.IconMinecraft`, `.IconIos26`, `.IconPink`. */
+    fun appIcon(context: Context): String =
+        prefs(context).getString(KEY_APP_ICON, ".IconDefault") ?: ".IconDefault"
+
+    fun setAppIcon(context: Context, alias: String) {
+        prefs(context).edit().putString(KEY_APP_ICON, alias).apply()
     }
 
     // ---------- APK ----------

@@ -9,7 +9,7 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher_default"
         android:label="GhastlyStore"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -19,13 +19,68 @@
             android:exported="true"
             android:label="GhastlyStore"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
 
+        <!--
+            Четыре сменные иконки рабочего стола. Активен ровно один alias:
+            остальные три приложение выключает через PackageManager.
+        -->
+
+        <!-- 1. Material You, сине-лавандовый градиент Pixel (по умолчанию) -->
+        <activity-alias
+            android:name=".IconDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_default"
+            android:label="GhastlyStore"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- 2. Пиксельная иконка в стиле Minecraft -->
+        <activity-alias
+            android:name=".IconMinecraft"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_minecraft"
+            android:label="GhastlyStore"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 3. Стеклянная иконка в стиле iOS 26 Liquid Glass -->
+        <activity-alias
+            android:name=".IconIos26"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ios26"
+            android:label="GhastlyStore"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 4. Material You на пастельно-розовом фоне -->
+        <activity-alias
+            android:name=".IconPink"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pink"
+            android:label="GhastlyStore"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Экран ошибки: отдельный процесс, чтобы пережить падение основного -->
         <activity

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Адаптивная иконка GhastlyStore: вариант "ios26". -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_ios26_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_ios26_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_ios26_fg" />
+</adaptive-icon>

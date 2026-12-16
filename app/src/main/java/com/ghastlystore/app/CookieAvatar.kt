@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
@@ -212,16 +213,32 @@ private fun DrawScope.drawGhost(
     )
 }
 
-private val avatarMemoryCache = object : LruCache<String, ImageBitmap>(64) {}
+/**
+ * Кэш декодированных аватарок. Ограничен не числом записей, а памятью:
+ * восьмая часть кучи процесса, поэтому длинная лента не раздувает Bitmap-и.
+ */
+private val avatarMemoryCache = object : LruCache<String, ImageBitmap>(
+    (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceAtLeast(4 * 1024)
+) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int =
+        (value.width.toLong() * value.height * 4L / 1024L).toInt().coerceAtLeast(1)
+}
 
-private fun decodeSampleSize(width: Int, height: Int): Int {
+/** Во сколько раз уменьшить картинку, чтобы она была не больше [target] пикселей. */
+private fun decodeSampleSize(width: Int, height: Int, target: Int): Int {
     var sample = 1
-    while (width / sample > 1024 || height / sample > 1024) sample *= 2
+    while (width / sample > target || height / sample > target) sample *= 2
     return sample
 }
 
+/** Размер, в который реально рисуется аватарка: dp × плотность, с разумным потолком. */
+private fun avatarTargetPx(context: Context, size: Dp): Int {
+    val px = (size.value * context.resources.displayMetrics.density).toInt()
+    return px.coerceIn(64, 512)
+}
+
 /** Декодирует локальное фото (file://, content:// или полный путь) с downscale. */
-private fun decodeLocalAvatar(context: Context, raw: String): ImageBitmap? {
+private fun decodeLocalAvatar(context: Context, raw: String, targetPx: Int): ImageBitmap? {
     return runCatching {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return@runCatching null
@@ -243,7 +260,8 @@ private fun decodeLocalAvatar(context: Context, raw: String): ImageBitmap? {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
         val options = BitmapFactory.Options().apply {
-            inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight)
+            inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight, targetPx)
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         val bitmap = when {
             filePath != null -> BitmapFactory.decodeFile(filePath, options)
@@ -257,7 +275,7 @@ private fun decodeLocalAvatar(context: Context, raw: String): ImageBitmap? {
 }
 
 /** Скачивает сетевой avatarUrl в фоне через HttpURLConnection и декодирует в Bitmap. */
-private fun loadRemoteAvatar(raw: String): ImageBitmap? {
+private fun loadRemoteAvatar(raw: String, targetPx: Int): ImageBitmap? {
     return runCatching {
         val connection = URL(raw).openConnection() as HttpURLConnection
         try {
@@ -274,7 +292,8 @@ private fun loadRemoteAvatar(raw: String): ImageBitmap? {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
             val options = BitmapFactory.Options().apply {
-                inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight)
+                inSampleSize = decodeSampleSize(bounds.outWidth, bounds.outHeight, targetPx)
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
         } finally {
@@ -360,27 +379,30 @@ fun CookieAvatar(
         it.startsWith("http://", ignoreCase = true) ||
             it.startsWith("https://", ignoreCase = true)
     }
+    // Ключ кэша включает размер: аватарка 36.dp не должна декодироваться в 512px.
+    val targetPx = avatarTargetPx(context, size)
+    val cacheKey = if (requestKey.isEmpty()) "" else "$requestKey@$targetPx"
     val imageBitmap by produceState<ImageBitmap?>(
-        initialValue = if (requestKey.isEmpty()) null else avatarMemoryCache.get(requestKey),
-        key1 = requestKey
+        initialValue = if (cacheKey.isEmpty()) null else avatarMemoryCache.get(cacheKey),
+        key1 = cacheKey
     ) {
-        if (requestKey.isEmpty()) {
+        if (cacheKey.isEmpty()) {
             value = null
             return@produceState
         }
-        val cached = avatarMemoryCache.get(requestKey)
+        val cached = avatarMemoryCache.get(cacheKey)
         if (cached != null) {
             value = cached
             return@produceState
         }
         val loaded = withContext(Dispatchers.IO) {
             when {
-                isLocalImage -> decodeLocalAvatar(context, requestKey)
-                remoteUrl != null -> loadRemoteAvatar(remoteUrl)
+                isLocalImage -> decodeLocalAvatar(context, requestKey, targetPx)
+                remoteUrl != null -> loadRemoteAvatar(remoteUrl, targetPx)
                 else -> null
             }
         }
-        if (loaded != null) avatarMemoryCache.put(requestKey, loaded)
+        if (loaded != null) avatarMemoryCache.put(cacheKey, loaded)
         value = loaded
     }
     val hasPhoto = imageBitmap != null

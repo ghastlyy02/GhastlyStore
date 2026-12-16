@@ -1,10 +1,14 @@
 package com.ghastlystore.app
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -66,17 +71,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
@@ -87,9 +97,14 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsSheet(state: StoreState) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        // Шторка не закрывается свайпом вниз при прокрутке: только «Назад» или пузырёк.
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     val context = state.context
     val scope = rememberCoroutineScope()
+    val dismiss = { state.appSettingsOpen = false }
 
     var confirmLogout by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -105,8 +120,9 @@ fun AppSettingsSheet(state: StoreState) {
     }
 
     ModalBottomSheet(
-        onDismissRequest = { state.appSettingsOpen = false },
+        onDismissRequest = dismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -114,11 +130,29 @@ fun AppSettingsSheet(state: StoreState) {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 30.dp)
+                .padding(top = 12.dp, bottom = 30.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PinnedBackBubble(onClick = dismiss)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "Настройки",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.weight(1f))
+                // Симметричный отступ, чтобы заголовок стоял по центру.
+                Spacer(Modifier.size(40.dp))
+            }
+            Spacer(Modifier.height(10.dp))
             SettingsHero(state)
             Spacer(Modifier.height(16.dp))
             AppearanceBento(state)
+            Spacer(Modifier.height(16.dp))
+            AppIconBento(state)
             Spacer(Modifier.height(20.dp))
             SectionLabel(
                 title = "Полезные настройки",
@@ -470,6 +504,150 @@ private fun AppearanceBento(state: StoreState) {
                 style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant
             )
+        }
+    }
+}
+
+// ------------------------------------------------------- иконка приложения
+
+/** Четыре сменные иконки: alias в манифесте + адаптивный ресурс для превью. */
+private enum class AppIconOption(
+    val alias: String,
+    val title: String,
+    @DrawableRes val iconRes: Int
+) {
+    DEFAULT(".IconDefault", "Pixel", R.mipmap.ic_launcher_default),
+    MINECRAFT(".IconMinecraft", "Minecraft", R.mipmap.ic_launcher_minecraft),
+    IOS26(".IconIos26", "iOS 26", R.mipmap.ic_launcher_ios26),
+    PINK(".IconPink", "Розовая", R.mipmap.ic_launcher_pink)
+}
+
+/**
+ * Бенто-блок «Иконка приложения»: живой предпросмотр четырёх иконок
+ * и переключение alias через PackageManager (выбор помнит LocalPrefs).
+ */
+@Composable
+private fun AppIconBento(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    val context = state.context
+    var selected by remember { mutableStateOf(LocalPrefs.appIcon(context)) }
+    var busy by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = c.surfaceContainerHigh
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+            Text(
+                text = "Иконка приложения",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Значок на рабочем столе сменится через пару секунд",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppIconOption.values().forEach { option ->
+                    val active = option.alias == selected
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    if (active) {
+                                        c.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        c.surfaceContainerLowest.copy(alpha = 0.55f)
+                                    }
+                                )
+                                .border(
+                                    width = if (active) 2.dp else 1.dp,
+                                    color = if (active) c.primary else c.outlineVariant.copy(alpha = 0.4f),
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                .springClick {
+                                    if (!active && !busy) {
+                                        busy = true
+                                        selected = option.alias
+                                        LocalPrefs.setAppIcon(context, option.alias)
+                                        applyAppIcon(context, option.alias)
+                                        busy = false
+                                        state.toast("Иконка «${option.title}» включена")
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LauncherIconPreview(resId = option.iconRes, size = 46.dp)
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = option.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) c.primary else c.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Рисует адаптивную иконку в Bitmap — Compose не умеет painterResource для adaptive-icon. */
+@Composable
+private fun LauncherIconPreview(@DrawableRes resId: Int, size: Dp) {
+    val context = LocalContext.current
+    val bitmap = remember(resId) {
+        runCatching {
+            val drawable = ContextCompat.getDrawable(context, resId)
+                ?: return@runCatching null
+            val px = 144
+            val target = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(target)
+            drawable.setBounds(0, 0, px, px)
+            drawable.draw(canvas)
+            target.asImageBitmap()
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            modifier = Modifier.size(size)
+        )
+    }
+}
+
+/**
+ * Включает выбранный alias и выключает остальные три.
+ * DONT_KILL_APP — иначе смена иконки закрывает запущенное приложение.
+ */
+private fun applyAppIcon(context: Context, alias: String) {
+    val pm = context.packageManager
+    val packageName = context.packageName
+    AppIconOption.values().forEach { option ->
+        val component = ComponentName(packageName, packageName + option.alias)
+        val state = if (option.alias == alias) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        runCatching {
+            pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
         }
     }
 }
