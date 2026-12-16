@@ -31,6 +31,7 @@ object LocalPrefs {
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
     private const val KEY_APP_ICON = "app_icon_alias"
+    private const val KEY_CHAT_READ_PREFIX = "chat_read_"
     private const val APK_PACKAGE_PREFIX = "apk_pkg_"
     private const val KEY_LOCAL_REPOSTS = "local_reposts"
 
@@ -107,6 +108,19 @@ object LocalPrefs {
         prefs(context).edit().putBoolean(KEY_VIDEO_AUTOPLAY, enabled).apply()
     }
 
+    // ---------- чаты ----------
+
+    /** ISO-метка последнего прочитанного сообщения в диалоге с peerId. */
+    fun chatReadMarker(context: Context, peerId: String): String {
+        if (peerId.isBlank()) return ""
+        return prefs(context).getString(KEY_CHAT_READ_PREFIX + peerId, "") ?: ""
+    }
+
+    fun setChatReadMarker(context: Context, peerId: String, createdAt: String) {
+        if (peerId.isBlank() || createdAt.isBlank()) return
+        prefs(context).edit().putString(KEY_CHAT_READ_PREFIX + peerId, createdAt).apply()
+    }
+
     // ---------- иконка приложения ----------
 
     /** Выбранный alias иконки: `.IconDefault`, `.IconMinecraft`, `.IconIos26`, `.IconPink`. */
@@ -171,11 +185,11 @@ object LocalPrefs {
 
     fun selectedBadges(context: Context): List<BadgeKind> {
         val raw = prefs(context).getString(KEY_SELECTED_BADGES, null) ?: return emptyList()
-        return BadgeKind.fromList(raw).take(2)
+        return BadgeKind.fromList(raw)
     }
 
     fun setSelectedBadges(context: Context, badges: List<BadgeKind>) {
-        val joined = badges.distinct().take(2).joinToString(",") { it.id() }
+        val joined = badges.distinct().joinToString(",") { it.id() }
         prefs(context).edit().putString(KEY_SELECTED_BADGES, joined).apply()
     }
 
@@ -311,7 +325,7 @@ object LocalPrefs {
                 banner = BannerStyle.from(json.optString("banner")),
                 bannerColor = json.optLong("banner_color", 0L),
                 badges = badges,
-                selectedBadges = selected.take(2)
+                selectedBadges = selected
             )
         } catch (e: Exception) {
             null

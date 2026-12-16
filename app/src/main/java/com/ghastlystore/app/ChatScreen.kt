@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,13 +38,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Reply
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +78,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,11 +91,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Эмодзи-реакции в пилюле над сообщением. */
+private val CHAT_REACTIONS = listOf("👀", "🔥", "🎉", "👍", "❤️", "😂")
+
 /**
- * Личный диалог в стиле Material You:
- * шапка с аватаркой и ником, группировка сообщений по дням,
- * бабблы с мини-аватаркой у последнего сообщения серии и
- * капсула ввода с быстрыми реакциями и отправкой фото.
+ * Личный диалог в стиле Telegram:
+ * плавающие пузырьки «Назад» и «Три точки», закреп сверху,
+ * бабблы с хвостиками, цитаты ответов, двойные галочки и реакции.
  */
 @Composable
 fun ChatScreen(state: StoreState) {
@@ -90,6 +106,7 @@ fun ChatScreen(state: StoreState) {
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val entries = remember(state.messages) { buildChatEntries(state.messages) }
+    var selected by remember(peer.id) { mutableStateOf<DirectMessage?>(null) }
 
     LaunchedEffect(peer.id) {
         while (true) {
@@ -112,47 +129,100 @@ fun ChatScreen(state: StoreState) {
         state.messageError?.let { snackbar.showSnackbar(it) }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { ChatTopBar(state = state, peer = peer) },
-        bottomBar = { ChatInputBar(state = state, peer = peer) }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (entries.isEmpty()) {
-                ChatEmptyHint()
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 10.dp,
-                        bottom = 14.dp
-                    )
-                ) {
-                    items(entries, key = { it.key }) { entry ->
-                        val message = entry.message
-                        if (message == null) {
-                            DayDivider(label = entry.dayLabel.orEmpty())
-                        } else {
-                            ShatterPiece(seed = message.id.hashCode()) {
-                                ChatMessageRow(
-                                    state = state,
-                                    message = message,
-                                    mine = message.senderId == myId,
-                                    peer = peer,
-                                    lastInSeries = entry.lastInSeries
-                                )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = { ChatTopBar(state = state, peer = peer) },
+            bottomBar = { ChatInputBar(state = state, peer = peer) }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (entries.isEmpty()) {
+                    ChatEmptyHint()
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 10.dp,
+                            bottom = 14.dp
+                        )
+                    ) {
+                        items(entries, key = { it.key }) { entry ->
+                            val message = entry.message
+                            if (message == null) {
+                                DayDivider(label = entry.dayLabel.orEmpty())
+                            } else {
+                                ShatterPiece(seed = message.id.hashCode()) {
+                                    ChatMessageRow(
+                                        state = state,
+                                        message = message,
+                                        mine = message.senderId == myId,
+                                        peer = peer,
+                                        lastInSeries = entry.lastInSeries,
+                                        onSelect = { selected = message }
+                                    )
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Меню сообщения: затемнение, пилюля реакций над бабблом и действия под ним.
+        selected?.let { message ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .springClick { selected = null },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .springClick { },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    ReactionPill(
+                        selectedEmoji = state.chatReactions[message.id],
+                        onPick = { emoji ->
+                            state.setChatReaction(message, emoji)
+                            selected = null
+                        }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    MessageOverlayBubble(state = state, message = message, mine = message.senderId == myId)
+                    Spacer(Modifier.height(12.dp))
+                    MessageActionPanel(
+                        message = message,
+                        onReply = {
+                            state.replyTo(message)
+                            selected = null
+                        },
+                        onCopy = { state.copyChatText(message.body) },
+                        onPin = {
+                            state.pinChatMessage(message)
+                            selected = null
+                        },
+                        onDelete = {
+                            state.deleteChatMessage(message)
+                            selected = null
+                        }
+                    )
                 }
             }
         }
@@ -182,84 +252,196 @@ private fun ChatEmptyHint() {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Напишите первым — сообщение появится у собеседника.",
+            text = "Отправьте одно приветствие — переписка откроется после ответа.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            textAlign = TextAlign.Center
         )
+    }
+}
+
+/** Аватарка с зелёным кружком онлайна в правом нижнем углу. */
+@Composable
+fun PresenceAvatar(peer: Profile?, name: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Box(contentAlignment = Alignment.BottomEnd) {
+        UserAvatar(
+            avatarUrl = peer?.avatarUrl ?: "",
+            name = name,
+            size = size,
+            shape = peer?.shape ?: AvatarShapeKind.COOKIE,
+            spin = peer?.rotateAvatarShape == true,
+            ghostFrame = peer?.ghostFrame == true &&
+                peer.badges.contains(BadgeKind.CREATOR) &&
+                peer.isOwner,
+            onClick = onClick
+        )
+        if (peer?.isOnline() == true) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 1.dp, y = 1.dp)
+                    .size(size * 0.28f)
+                    .clip(CircleShape)
+                    .background(Color(0xFF22C55E))
+                    .border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = CircleShape
+                    )
+            )
+        }
     }
 }
 
 @Composable
 private fun ChatTopBar(state: StoreState, peer: Profile) {
     val badges = peer.visibleBadges
+    val online = peer.isOnline()
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { state.closeChat() }) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад")
-            }
-            UserAvatar(
-                avatarUrl = peer.avatarUrl,
-                name = peer.displayName,
-                size = 42.dp,
-                shape = peer.shape,
-                spin = peer.rotateAvatarShape == true,
-                ghostFrame = peer.ghostFrame &&
-                    peer.badges.contains(BadgeKind.CREATOR) &&
-                    peer.isOwner,
-                onClick = { state.openUserProfile(peer.username, peer.id) }
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(
+        Column {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .springClick { state.openUserProfile(peer.username, peer.id) }
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = peer.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (peer.isOwner) {
-                        Spacer(Modifier.width(5.dp))
-                        VerifiedBadge(size = 15.dp, onClick = { state.showOwnerBadge = true })
-                    }
-                    if (badges.isNotEmpty()) {
-                        Spacer(Modifier.width(5.dp))
-                        BadgesRow(
-                            badges = badges,
-                            size = 16.dp,
-                            onBadgeClick = { state.openBadge(it) }
+                PinnedBackBubble(onClick = { state.closeChat() })
+                Spacer(Modifier.width(6.dp))
+                PresenceAvatar(
+                    peer = peer,
+                    name = peer.displayName,
+                    size = 42.dp,
+                    onClick = { state.openUserProfile(peer.username, peer.id) }
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .springClick { state.openUserProfile(peer.username, peer.id) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = peer.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (peer.isOwner) {
+                            Spacer(Modifier.width(5.dp))
+                            VerifiedBadge(size = 15.dp, onClick = { state.showOwnerBadge = true })
+                        }
+                        if (badges.isNotEmpty()) {
+                            Spacer(Modifier.width(5.dp))
+                            BadgesRow(
+                                badges = badges,
+                                size = 16.dp,
+                                onBadgeClick = { state.openBadge(it) }
+                            )
+                        }
                     }
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (state.messagesLoading && state.messages.isEmpty()) {
-                            "загружаем переписку…"
-                        } else {
-                            "личный диалог"
+                        text = when {
+                            state.messagesLoading && state.messages.isEmpty() -> "загружаем переписку…"
+                            online -> "в сети"
+                            else -> peer.presenceText()
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (online) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (online) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                Spacer(Modifier.width(4.dp))
+                Box {
+                    ExpressiveIconBubble(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "Действия диалога",
+                        onClick = { menuOpen = true }
+                    )
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Обновить переписку") },
+                            onClick = {
+                                menuOpen = false
+                                state.refreshMessages()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Поиск по сообщениям") },
+                            onClick = {
+                                menuOpen = false
+                                state.closeChat()
+                                state.openChatSearch()
+                            }
+                        )
+                        if (state.chatPinned != null) {
+                            DropdownMenuItem(
+                                text = { Text("Открепить сообщение") },
+                                onClick = {
+                                    menuOpen = false
+                                    state.pinChatMessage(null)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Закреплённое сообщение — полоской под шапкой.
+            state.chatPinned?.let { pinned ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = pinned.body.ifBlank { "фото" },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .springClick { state.pinChatMessage(null) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Открепить",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -297,12 +479,14 @@ private fun ChatMessageRow(
     message: DirectMessage,
     mine: Boolean,
     peer: Profile,
-    lastInSeries: Boolean
+    lastInSeries: Boolean,
+    onSelect: () -> Unit
 ) {
     // Плавное появление новых сообщений: лёгкий подъём, масштаб и фейд.
     val appears = remember(message.id) {
         MutableTransitionState(false).apply { targetState = true }
     }
+    val reaction = state.chatReactions[message.id]
     AnimatedVisibility(
         visibleState = appears,
         enter = fadeIn(tween(180)) +
@@ -319,12 +503,10 @@ private fun ChatMessageRow(
         ) {
             if (!mine) {
                 if (lastInSeries) {
-                    UserAvatar(
-                        avatarUrl = peer.avatarUrl,
+                    PresenceAvatar(
+                        peer = peer,
                         name = peer.displayName,
                         size = 28.dp,
-                        shape = peer.shape,
-                        spin = peer.rotateAvatarShape == true,
                         onClick = { state.openUserProfile(peer.username, peer.id) }
                     )
                 } else {
@@ -375,66 +557,325 @@ private fun ChatMessageRow(
                 )
             }
 
-            Surface(
-                shape = shape,
-                color = Color.Transparent,
-                contentColor = if (mine) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                },
-                border = if (state.uiStyle == UiStyle.GLASS) {
-                    BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                    )
-                } else {
-                    null
-                },
-                modifier = Modifier.widthIn(max = 300.dp)
-            ) {
-                Box(modifier = Modifier.background(brush)) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
-                    ) {
-                        if (message.hasMedia) {
-                            AsyncImage(
-                                model = message.mediaUrl,
-                                contentDescription = "Фото в сообщении",
-                                modifier = Modifier
-                                    .widthIn(max = 230.dp)
-                                    .heightIn(max = 260.dp)
-                                    .clip(RoundedCornerShape(16.dp)),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                            )
-                            if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
-                        }
-                        if (message.body.isNotBlank()) {
-                            Text(
-                                text = message.body,
-                                style = MaterialTheme.typography.bodyMedium,
-                                letterSpacing = 0.1.sp
-                            )
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = timeLabel(message),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (mine) {
-                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                            },
-                            modifier = Modifier.align(Alignment.End)
+            Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                Surface(
+                    shape = shape,
+                    color = Color.Transparent,
+                    contentColor = if (mine) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    border = if (state.uiStyle == UiStyle.GLASS) {
+                        BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                         )
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 300.dp)
+                        .springClick(onSelect)
+                ) {
+                    Box(modifier = Modifier.background(brush)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                        ) {
+                            state.chatReplyQuotes[message.id]?.let { quote ->
+                                ReplyQuote(text = quote)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            if (message.hasMedia) {
+                                AsyncImage(
+                                    model = message.mediaUrl,
+                                    contentDescription = "Фото в сообщении",
+                                    modifier = Modifier
+                                        .widthIn(max = 230.dp)
+                                        .heightIn(max = 260.dp)
+                                        .clip(RoundedCornerShape(16.dp)),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                )
+                                if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
+                            }
+                            if (message.body.isNotBlank()) {
+                                Text(
+                                    text = message.body,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    letterSpacing = 0.1.sp
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.align(Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = timeLabel(message),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (mine) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                                    }
+                                )
+                                if (mine) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoneAll,
+                                        contentDescription = "Доставлено",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+                if (reaction != null) {
+                    ReactionBadge(emoji = reaction)
                 }
             }
         }
     }
 }
 
-/** Аккуратная капсула ввода: быстрые реакции, фото и отправка. */
+/** Цитата ответа внутри баббла. */
+@Composable
+private fun ReplyQuote(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.10f))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        )
+    }
+}
+
+@Composable
+private fun ReactionBadge(emoji: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.padding(top = 2.dp)
+    ) {
+        Text(
+            text = emoji,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+        )
+    }
+}
+
+/** Пилюля реакций над сообщением. */
+@Composable
+private fun ReactionPill(selectedEmoji: String?, onPick: (String) -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        tonalElevation = 6.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CHAT_REACTIONS.forEach { emoji ->
+                val active = emoji == selectedEmoji
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            else Color.Transparent
+                        )
+                        .springClick { onPick(emoji) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Text(text = emoji, fontSize = 20.sp)
+                }
+            }
+        }
+    }
+}
+
+/** Увеличенный баббл выбранного сообщения по центру экрана. */
+@Composable
+private fun MessageOverlayBubble(state: StoreState, message: DirectMessage, mine: Boolean) {
+    val container = if (mine) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = container,
+        contentColor = if (mine) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        modifier = Modifier.widthIn(max = 300.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (message.hasMedia) {
+                AsyncImage(
+                    model = message.mediaUrl,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .widthIn(max = 220.dp)
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+                if (message.body.isNotBlank()) Spacer(Modifier.height(6.dp))
+            }
+            if (message.body.isNotBlank()) {
+                Text(text = message.body, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = timeLabel(message),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
+/** Действия под сообщением: Ответить, Копировать, Закрепить, Удалить. */
+@Composable
+private fun MessageActionPanel(
+    message: DirectMessage,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onPin: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        tonalElevation = 6.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ActionButton(
+                icon = Icons.Rounded.Reply,
+                label = "Ответить",
+                enabled = true,
+                onClick = onReply
+            )
+            ActionButton(
+                icon = Icons.Rounded.ContentCopy,
+                label = "Копировать",
+                enabled = message.body.isNotBlank(),
+                onClick = onCopy
+            )
+            ActionButton(
+                icon = Icons.Rounded.PushPin,
+                label = "Закрепить",
+                enabled = true,
+                onClick = onPin
+            )
+            ActionButton(
+                icon = Icons.Rounded.Delete,
+                label = "Удалить",
+                enabled = true,
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .springClick { if (enabled) onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .widthIn(min = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) tint else tint.copy(alpha = 0.35f),
+            maxLines = 1
+        )
+    }
+}
+
+/** Плашка ожидания ответа вместо поля ввода после первого приветствия. */
+@Composable
+private fun AwaitingReplyPlate(peer: Profile) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = "Ждём ответа ${peer.displayName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Переписка откроется сразу после ответа",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** Аккуратная капсула ввода: ответ-цитата, реакции, фото и отправка. */
 @Composable
 private fun ChatInputBar(state: StoreState, peer: Profile) {
     var draft by remember(peer.id) { mutableStateOf("") }
@@ -443,7 +884,8 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
     ) { uri ->
         if (uri != null) state.sendImage(uri)
     }
-    val canSend = draft.isNotBlank() && !state.messagesSending
+    val locked = state.chatIsLocked()
+    val canSend = draft.isNotBlank() && !state.messagesSending && !locked
 
     Column(
         modifier = Modifier
@@ -453,6 +895,57 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
             .imePadding()
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        state.chatReplyTo?.let { reply ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Ответ ${reply.senderName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = reply.body.ifBlank { "фото" },
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .springClick { state.replyTo(null) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Отменить ответ",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (locked) {
+            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                AwaitingReplyPlate(peer = peer)
+            }
+            return@Column
+        }
 
         Row(
             modifier = Modifier
@@ -596,7 +1089,8 @@ private fun appendText(current: String, text: String): String =
     if (current.isBlank()) text else "$current $text"
 
 /**
- * Список диалогов. Используется как вкладка «Чаты» в нижней навигации.
+ * Мессенджер: список чатов как в Telegram (аватарка, ник, время,
+ * превью, непрочитанные) и поиск по людям и словам в сообщениях.
  */
 @Composable
 fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValues()) {
@@ -617,24 +1111,40 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Чаты",
+                    text = "Мессенджер",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Личные переписки с сообществом",
+                    text = if (state.chatSearchOpen) {
+                        "Поиск по людям и сообщениям"
+                    } else {
+                        "Личные переписки с сообществом"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = { state.refreshDialogs() }) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Обновить диалоги"
-                )
-            }
+            ExpressiveIconBubble(
+                icon = if (state.chatSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = "Поиск",
+                onClick = {
+                    if (state.chatSearchOpen) state.closeChatSearch() else state.openChatSearch()
+                }
+            )
+            Spacer(Modifier.width(6.dp))
+            ExpressiveIconBubble(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = "Обновить диалоги",
+                onClick = { state.refreshDialogs() }
+            )
+        }
+
+        if (state.chatSearchOpen) {
+            ChatSearchPanel(state = state)
+            return@Column
         }
 
         when {
@@ -658,6 +1168,7 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
                     DialogRow(
                         dialog = dialog,
                         peer = peer,
+                        unread = state.chatUnread[dialog.peerId] ?: 0,
                         onBadgeClick = { state.openBadge(it) },
                         onOpenProfile = {
                             if (peer != null) {
@@ -680,15 +1191,205 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
     }
 }
 
+/** Поиск: люди по @username и найденные сообщения. */
+@Composable
+private fun ChatSearchPanel(state: StoreState) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TextField(
+            value = state.chatSearchQuery,
+            onValueChange = { state.searchChats(it) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            placeholder = { Text("Ник или слово из переписки") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            singleLine = true,
+            shape = CircleShape,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (state.chatSearchBusy) {
+            LoadingRow("Ищем…")
+            return
+        }
+        if (state.chatSearchQuery.trim().length < 2) {
+            EmptyHint(
+                icon = Icons.Rounded.Search,
+                title = "Начните вводить",
+                subtitle = "Минимум 2 символа: ник без @ или слово из сообщений."
+            )
+            return
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (state.chatFoundPeople.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Люди",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 2.dp)
+                    )
+                }
+                items(state.chatFoundPeople, key = { "p-${it.id}" }) { person ->
+                    PersonResultRow(
+                        person = person,
+                        onClick = {
+                            state.closeChatSearch()
+                            state.openChat(person)
+                        }
+                    )
+                }
+            }
+            if (state.chatFoundMessages.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Сообщения",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp)
+                    )
+                }
+                items(state.chatFoundMessages, key = { "m-${it.id}" }) { message ->
+                    val peerId = if (message.senderId == state.userId) {
+                        message.recipientId
+                    } else {
+                        message.senderId
+                    }
+                    val peerName = if (message.senderId == state.userId) {
+                        message.recipientName
+                    } else {
+                        message.senderName
+                    }
+                    MessageResultRow(
+                        message = message,
+                        onClick = {
+                            state.closeChatSearch()
+                            val cached = state.profileById(peerId)
+                            if (cached != null) {
+                                state.openChat(cached)
+                            } else {
+                                state.openChatByName(peerName)
+                            }
+                        }
+                    )
+                }
+            }
+            if (state.chatFoundPeople.isEmpty() && state.chatFoundMessages.isEmpty()) {
+                item {
+                    Text(
+                        text = "Никого и ничего не нашли",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonResultRow(person: Profile, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick(onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PresenceAvatar(peer = person, name = person.displayName, size = 42.dp, onClick = onClick)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = person.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = person.presenceText(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (person.isOnline()) Color(0xFF22C55E)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageResultRow(message: DirectMessage, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick(onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = message.senderName.ifBlank { "Сообщение" },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = message.date,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = message.body.ifBlank { "фото" },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @Composable
 private fun DialogRow(
     dialog: DialogSummary,
     peer: Profile?,
+    unread: Int,
     onBadgeClick: (BadgeKind) -> Unit,
     onOpenProfile: () -> Unit,
     onClick: () -> Unit
 ) {
     val badges = peer?.visibleBadges ?: emptyList()
+    val online = peer?.isOnline() == true
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -704,12 +1405,10 @@ private fun DialogRow(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            UserAvatar(
-                avatarUrl = peer?.avatarUrl ?: "",
+            PresenceAvatar(
+                peer = peer,
                 name = dialog.peerName,
-                size = 46.dp,
-                shape = peer?.shape ?: AvatarShapeKind.COOKIE,
-                spin = peer?.rotateAvatarShape == true,
+                size = 52.dp,
                 onClick = onOpenProfile
             )
             Spacer(Modifier.width(12.dp))
@@ -739,23 +1438,44 @@ private fun DialogRow(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (dialog.lastText.isBlank()) "фото" else {
-                        (if (dialog.outbound) "Вы: " else "") + dialog.lastText
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = when {
+                            online -> "в сети"
+                            dialog.lastText.isBlank() -> "фото"
+                            else -> (if (dialog.outbound) "Вы: " else "") + dialog.lastText
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (online) Color(0xFF22C55E)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = dialog.lastDate,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = dialog.lastDate,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (unread > 0) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                if (unread > 0) {
+                    Spacer(Modifier.height(3.dp))
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                        Text(
+                            text = unread.coerceAtMost(99).toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

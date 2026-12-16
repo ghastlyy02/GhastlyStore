@@ -296,13 +296,22 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val hostActivity = context as? ComponentActivity
     DisposableEffect(hostActivity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && state.installStage != InstallStage.IDLE) {
-                state.installStage = InstallStage.IDLE
-                state.installingId = null
-                state.downloadingId = null
-                state.downloadFraction = 0f
-                state.downloadProgress = 0
-                state.detailApp?.let { state.refreshInstalledState(it) }
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    state.presenceActive = true
+                    if (state.installStage != InstallStage.IDLE) {
+                        state.installStage = InstallStage.IDLE
+                        state.installingId = null
+                        state.downloadingId = null
+                        state.downloadFraction = 0f
+                        state.downloadProgress = 0
+                        state.detailApp?.let { state.refreshInstalledState(it) }
+                    }
+                }
+                // Свернули приложение — перестаём светиться «в сети».
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> state.presenceActive = false
+                else -> Unit
             }
         }
         hostActivity?.lifecycle?.addObserver(observer)

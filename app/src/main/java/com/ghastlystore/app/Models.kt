@@ -6,6 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -14,7 +20,7 @@ enum class AppTab(val label: String, val shortLabel: String) {
     GAMES("Игры", "Игры"),
     FEED("Лента", "Лента"),
     NEWS("Новости", "Новости"),
-    CHATS("Чаты", "Чаты"),
+    CHATS("Мессенджер", "Мессенджер"),
     PROFILE("Профиль", "Профиль")
 }
 
@@ -339,7 +345,9 @@ data class Profile(
     val banner: BannerStyle = BannerStyle.PLAIN,
     val bannerColor: Long = 0L,
     val badges: Set<BadgeKind> = emptySet(),
-    val selectedBadges: List<BadgeKind> = emptyList()
+    val selectedBadges: List<BadgeKind> = emptyList(),
+    /** Колонка `last_seen_at` в profiles: ISO-время последней активности. */
+    val lastSeenAt: String = ""
 ) {
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }
@@ -350,6 +358,57 @@ data class Profile(
      */
     val visibleBadges: List<BadgeKind>
         get() = selectedBadges.filter { badges.contains(it) }.distinct().take(2)
+
+    /** Время последней активности в миллисах; null — если метки нет или она битая. */
+    fun lastSeenMillis(): Long? {
+        val raw = lastSeenAt.trim()
+        if (raw.isEmpty()) return null
+        return runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+            .recoverCatching { Instant.parse(raw).toEpochMilli() }
+            .recoverCatching {
+                LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC).toEpochMilli()
+            }
+            .getOrNull()
+    }
+
+    /** Зелёный кружок: активность меньше 2 минут назад. */
+    fun isOnline(now: Long = System.currentTimeMillis()): Boolean {
+        val seen = lastSeenMillis() ?: return false
+        return now - seen < ONLINE_WINDOW_MS
+    }
+
+    /**
+     * Статус под ником: «в сети», «был(а) 5 мин. назад», «был(а) сегодня в 14:20»,
+     * «был(а) вчера в 23:10», «был(а) 21 декабря». Пустая метка — «был(а) давно».
+     */
+    fun presenceText(now: Long = System.currentTimeMillis()): String {
+        val seen = lastSeenMillis() ?: return "был(а) давно"
+        val diff = (now - seen).coerceAtLeast(0L)
+        if (diff < ONLINE_WINDOW_MS) return "в сети"
+        if (diff < 60L * 60_000L) {
+            val minutes = (diff / 60_000L).coerceAtLeast(1L)
+            return "был(а) $minutes мин. назад"
+        }
+        val zone = ZoneId.systemDefault()
+        val seenAt = Instant.ofEpochMilli(seen).atZone(zone)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val time = seenAt.format(TIME_FORMAT)
+        return when (seenAt.toLocalDate()) {
+            today -> "был(а) сегодня в $time"
+            today.minusDays(1) -> "был(а) вчера в $time"
+            else -> "был(а) ${seenAt.dayOfMonth} ${MONTHS_RU[seenAt.monthValue - 1]}"
+        }
+    }
+
+    companion object {
+        /** Окно «в сети»: 2 минуты. */
+        const val ONLINE_WINDOW_MS = 2L * 60_000L
+        private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val MONTHS_RU = listOf(
+            "января", "февраля", "марта", "апреля", "мая", "июня",
+            "июля", "августа", "сентября", "октября", "ноября", "декабря"
+        )
+    }
 }
 
 /** Счётчики и состояние подписки для мини-карточки и профиля. */

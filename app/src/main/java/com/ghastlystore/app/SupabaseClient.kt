@@ -45,6 +45,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val profileColumns =
         "id,username,bio,avatar_url,avatar_shape,rotate_avatar_shape,ghost_frame," +
             "banner,banner_color,badges,selected_badges"
+    private val profileColumnsPresence = "$profileColumns,last_seen_at"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
     private val profileColumnsLegacy = "id,username,bio,avatar_url"
@@ -936,6 +937,57 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             parseMessages(body)
         }
 
+    /** Поиск по словам в переписке пользователя (входящие и исходящие). */
+    suspend fun searchMessages(meId: String, query: String): List<DirectMessage> =
+        withContext(Dispatchers.IO) {
+            val clean = query.trim()
+            if (meId.isBlank() || clean.length < 2) return@withContext emptyList()
+            val pattern = "*${clean.replace("*", "")}*"
+            val or = "(sender_id.eq.$meId,recipient_id.eq.$meId)"
+            val (code, body) = request(
+                "/rest/v1/direct_messages?or=${enc(or)}&body=ilike.${enc(pattern)}" +
+                    "&select=*&order=created_at.desc&limit=40",
+                "GET"
+            )
+            if (code !in 200..299) return@withContext emptyList()
+            parseMessages(body)
+        }
+
+    /** Удаление своего сообщения: серверная политика решает окончательно. */
+    suspend fun deleteMessage(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (id.isBlank() || id.startsWith("local-")) return@withContext false
+        val (code, _) = request("/rest/v1/direct_messages?id=eq.${enc(id)}", "DELETE")
+        code in 200..299
+    }
+
+    /** Поиск людей по нику (без @) — для поиска в мессенджере. */
+    suspend fun searchProfiles(query: String): List<Profile> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.length < 2) return@withContext emptyList()
+        val pattern = "*${clean.replace("*", "")}*"
+        val presence = request(
+            "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                "&select=$profileColumnsPresence&order=username.asc&limit=12",
+            "GET"
+        )
+        val response = if (presence.first in 200..299) {
+            presence
+        } else {
+            request(
+                "/rest/v1/profiles?username=ilike.${enc(pattern)}" +
+                    "&select=$profileColumns&order=username.asc&limit=12",
+                "GET"
+            )
+        }
+        if (response.first !in 200..299) return@withContext emptyList()
+        val array = if (response.second.isBlank()) JSONArray() else JSONArray(response.second)
+        val result = ArrayList<Profile>(array.length())
+        for (index in 0 until array.length()) {
+            result.add(array.getJSONObject(index).toProfile())
+        }
+        result
+    }
+
     suspend fun sendMessage(
         me: Profile,
         peer: Profile,
@@ -1157,11 +1209,32 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     // -------------------------------------------------------------- profiles
 
     private fun profileQuery(filter: String): Pair<Int, String> {
+        // Сначала пробуем колонку last_seen_at; если её ещё нет в базе —
+        // молча откатываемся на набор без неё, профиль всё равно загрузится.
+        val presence = request(
+            "/rest/v1/profiles?$filter&select=$profileColumnsPresence&limit=1",
+            "GET"
+        )
+        if (presence.first in 200..299) return presence
         val modern = request("/rest/v1/profiles?$filter&select=$profileColumns&limit=1", "GET")
         if (modern.first in 200..299) return modern
         val mid = request("/rest/v1/profiles?$filter&select=$profileColumnsMid&limit=1", "GET")
         if (mid.first in 200..299) return mid
         return request("/rest/v1/profiles?$filter&select=$profileColumnsLegacy&limit=1", "GET")
+    }
+
+    /** Отметка активности: profiles.last_seen_at = сейчас (онлайн-статус). */
+    suspend fun updateLastSeen(userId: String): Boolean = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) return@withContext false
+        val payload = JSONObject().apply {
+            put("last_seen_at", java.time.Instant.now().toString())
+        }
+        val response = request(
+            "/rest/v1/profiles?id=eq.${enc(userId)}",
+            "PATCH",
+            payload.toString()
+        )
+        response.first in 200..299
     }
 
     suspend fun fetchProfile(id: String): Profile? = withContext(Dispatchers.IO) {
@@ -1292,7 +1365,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val badgesJson = JSONArray()
         profile.badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
-        profile.selectedBadges.take(2).forEach { selectedJson.put(it.id()) }
+        profile.selectedBadges.forEach { selectedJson.put(it.id()) }
         return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
@@ -1409,7 +1482,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         val badgesJson = JSONArray()
         badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
-        selected.take(2).forEach { selectedJson.put(it.id()) }
+        selected.forEach { selectedJson.put(it.id()) }
         val payload = JSONObject()
             .put("badges", badgesJson)
             .put("selected_badges", selectedJson)
@@ -2143,6 +2216,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         badges = BadgeKind.fromList(parseStringList(opt("badges")).joinToString(",")).toSet(),
         selectedBadges = BadgeKind.fromList(
             parseStringList(opt("selected_badges")).joinToString(",")
-        ).take(2)
+        ),
+        lastSeenAt = optString("last_seen_at")
     )
 }

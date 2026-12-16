@@ -4,8 +4,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     val profile = state.profile
@@ -85,6 +91,9 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
     LaunchedEffect(state.profileTab) {
         if (state.supabase.isConfigured) state.loadMyProfile()
+        // Вкладка «Репосты» всегда перечитывает список: оптимистичные
+        // локальные репосты и серверные не должны теряться.
+        if (state.profileTab == ProfileTab.REPOSTS) state.refreshMyReposts()
     }
 
     LazyColumn(
@@ -111,6 +120,15 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     // Аватарка — отдельный «осколок» глобального рассыпания.
                     ShatterPiece(seed = 21) {
                     Box(contentAlignment = Alignment.BottomEnd) {
+                        // Зелёный кружок: пока экран открыт, мы «в сети».
+                        Box(
+                            modifier = Modifier
+                                .offset(x = (-30).dp, y = (-6).dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF22C55E))
+                                .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                        )
                         UserAvatar(
                             avatarUrl = profile?.avatarUrl ?: "",
                             name = profile?.displayName ?: "?",
@@ -168,12 +186,19 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         BadgeKind.values().filter { p.badges.contains(it) }
                     } ?: emptyList()
                     if (allBadges.isNotEmpty()) {
-                        BadgesRow(
-                            badges = allBadges,
-                            size = 24.dp,
-                            max = Int.MAX_VALUE,
-                            onBadgeClick = { state.openBadge(it) }
-                        )
+                        // Все бейджи профиля, без ограничения: переносим по строкам.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            allBadges.forEach { kind ->
+                                BadgeChip(
+                                    kind = kind,
+                                    size = 24.dp,
+                                    onClick = { state.openBadge(kind) }
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,11 +221,22 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     if (allBadges.isEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Бейджи не выбраны · включите до 2 в настройках профиля",
+                            text = "Бейджи не выбраны · включите их в настройках профиля",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    // Статус активности из last_seen_at: «в сети», «был(а) 5 мин. назад»…
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = profile?.presenceText() ?: "был(а) давно",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (profile?.isOnline() == true) {
+                            Color(0xFF22C55E)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                     if (state.ghostFrameEnabled) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -313,7 +349,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             }
 
             ProfileTab.REPOSTS -> {
-                if (state.myReposts.isEmpty()) {
+                val reposts = state.myReposts.distinctBy { it.key }
+                if (reposts.isEmpty()) {
                     item {
                         EmptyHint(
                             icon = Icons.Rounded.Repeat,
@@ -322,7 +359,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         )
                     }
                 } else {
-                    items(state.myReposts, key = { it.repostId }) { repost ->
+                    items(reposts, key = { it.key }) { repost ->
                         RepostTile(
                             state = state,
                             repost = repost,
@@ -515,7 +552,12 @@ private fun ProfileTabs(
 @Composable
 fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
     val profile = state.profile ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        // Не закрываем свайпом при прокрутке: только пузырёк «Назад» или системный жест.
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
+    val dismiss = { state.profileSettingsOpen = false }
 
     var username by remember(profile.id, profile.username) { mutableStateOf(profile.username) }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
@@ -528,8 +570,9 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
     }
 
     ModalBottomSheet(
-        onDismissRequest = { state.profileSettingsOpen = false },
+        onDismissRequest = dismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -537,16 +580,18 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
+                .padding(top = 12.dp, bottom = 32.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                PinnedBackBubble(onClick = dismiss)
+                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Настройки профиля",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Spacer(Modifier.weight(1f))
-                if (state.canPublishApps) DevBadge()
+                if (state.canPublishApps) DevBadge() else Spacer(Modifier.size(40.dp))
             }
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -764,8 +809,8 @@ private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Выберите до 2 бейджей — они показываются рядом с ником в постах, " +
-                "комментариях, отзывах и диалогах. Все остальные бейджи видны в профиле.",
+            text = "Отметьте бейджи — все заработанные видны в профиле, " +
+                "а рядом с ником в постах и диалогах показываются первые два.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -775,7 +820,11 @@ private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
         ) {
             Text(
-                text = "Занято слотов: $selectedCount из 2",
+                text = if (selectedCount == 0) {
+                    "Бейджи ещё не выбраны"
+                } else {
+                    "Выбрано: $selectedCount"
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)

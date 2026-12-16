@@ -16,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -299,6 +300,28 @@ class StoreState(
         scope.launch { snackbar.showSnackbar(message) }
     }
 
+    // --------------------------------------------------------- онлайн-статус
+
+    /** Пока приложение на экране — метка last_seen_at обновляется каждые 45 сек. */
+    var presenceActive by mutableStateOf(true)
+    private var presenceJob: Job? = null
+
+    private fun startPresence() {
+        if (presenceJob?.isActive == true) return
+        presenceJob = scope.launch {
+            while (true) {
+                if (presenceActive && loggedIn && supabase.isConfigured) {
+                    try {
+                        supabase.updateLastSeen(userId)
+                    } catch (ignored: Throwable) {
+                        // Нет сети — не страшно: отметимся на следующем круге.
+                    }
+                }
+                delay(45_000L)
+            }
+        }
+    }
+
     // ------------------------------------------------------------- аккаунт
 
     /** Проверка ника и пароля перед регистрацией и входом. */
@@ -460,6 +483,8 @@ class StoreState(
     }
 
     fun bootstrap() {
+        // Онлайн-статус: раз в 45 секунд обновляем profiles.last_seen_at.
+        startPresence()
         if (sessionId == null) {
             refreshBadgeNotice()
             return
@@ -759,7 +784,6 @@ class StoreState(
         val selected = (if (remote.selectedBadges.isNotEmpty()) remote.selectedBadges else local.selectedBadges)
             .filter { badges.contains(it) }
             .distinct()
-            .take(2)
         // Неотправленный локальный URI (file:// или content://) важнее
         // серверной ссылки, чтобы мгновенное превью не потерялось. А вот
         // свежий avatar_url из profiles важнее старой облачной ссылки в кэше.
@@ -1252,7 +1276,7 @@ class StoreState(
             }
             selected.add(kind)
         }
-        persistProfile(current.copy(selectedBadges = selected.distinct().take(2)))
+        persistProfile(current.copy(selectedBadges = selected.distinct()))
     }
 
     // -------------------------------------------------------- индикатор бейджей
@@ -1460,11 +1484,9 @@ class StoreState(
                     return@launch
                 }
                 val badges = target.badges + BadgeKind.DEVELOPER
-                // Developer ставим первым, чтобы он точно попал в два
-                // видимых бейджа рядом с ником.
+                // Developer ставим первым: он попадает в видимые бейджи у ника.
                 val selected = (listOf(BadgeKind.DEVELOPER) + target.selectedBadges)
                     .distinct()
-                    .take(2)
                 val saved = withContext(Dispatchers.IO) {
                     supabase.updateBadges(target.id, badges, selected)
                 }
@@ -3020,6 +3042,13 @@ class StoreState(
             return
         }
         repostKeys = repostKeys + key
+        // Оптимистично показываем репост во вкладке профиля сразу,
+        // не дожидаясь ответа сети (медленный VPN больше не «теряет» его).
+        val optimistic = localRepostItem(target)?.copy(date = "только что")
+        if (optimistic != null) {
+            myReposts = listOf(optimistic) +
+                myReposts.filterNot { it.key == optimistic.key }
+        }
         scope.launch {
             val result = try {
                 supabase.addRepost(userId, target.kind, target.targetId, target.note)
@@ -3044,6 +3073,7 @@ class StoreState(
                 }
                 SupabaseClient.RepostSave.FAILED -> {
                     repostKeys = repostKeys - key
+                    myReposts = myReposts.filterNot { it.key == key }
                     toast("Не удалось сохранить репост")
                 }
             }
@@ -3072,6 +3102,22 @@ class StoreState(
             date = "на устройстве",
             appName = target.appName
         )
+    }
+
+    /** Перечитать свои репосты: серверные + локальные, без потери оптимистичных. */
+    fun refreshMyReposts() {
+        if (!supabase.isConfigured) {
+            mergeLocalReposts()
+            return
+        }
+        scope.launch {
+            try {
+                myReposts = supabase.fetchReposts(userId)
+            } catch (e: Exception) {
+                // Оставляем то, что уже есть в памяти.
+            }
+            mergeLocalReposts()
+        }
     }
 
     /** Добавляет к серверным репостам те, что сохранены только на телефоне. */
@@ -3190,6 +3236,10 @@ class StoreState(
             toast("Это ваш профиль")
             return
         }
+        chatReplyTo = null
+        chatPinned = null
+        chatSearchOpen = false
+        chatUnread.remove(peer.id)
         dialogTarget = peer
         profilesById[peer.id] = peer
         if (peer.username.isNotBlank()) authorProfiles[peer.username] = peer
@@ -3216,6 +3266,12 @@ class StoreState(
         dialogTarget = null
         messages = emptyList()
         messageError = null
+        chatReplyTo = null
+        chatPinned = null
+        chatSearchOpen = false
+        chatSearchQuery = ""
+        chatFoundPeople.clear()
+        chatFoundMessages.clear()
     }
 
     fun refreshMessages() {
@@ -3238,6 +3294,12 @@ class StoreState(
         val peer = dialogTarget ?: return
         if (!supabase.isConfigured) return
         messages = supabase.fetchMessages(userId, peer.id)
+        // Открытый диалог считается прочитанным: запоминаем метку.
+        val newest = messages.lastOrNull { it.senderId == peer.id }?.createdAt.orEmpty()
+        if (newest.isNotBlank()) {
+            LocalPrefs.setChatReadMarker(context, peer.id, newest)
+        }
+        chatUnread.remove(peer.id)
     }
 
     fun sendMessage(text: String) {
@@ -3245,7 +3307,13 @@ class StoreState(
         val me = profile ?: return
         val body = text.trim()
         if (body.isBlank() || messagesSending) return
+        if (chatIsLocked()) {
+            toast("Дождитесь ответа собеседника")
+            return
+        }
         messagesSending = true
+        val quote = chatReplyTo?.body?.take(80)
+        chatReplyTo = null
         val local = DirectMessage(
             id = "local-${System.currentTimeMillis()}",
             senderId = me.id,
@@ -3265,6 +3333,11 @@ class StoreState(
             try {
                 val saved = supabase.sendMessage(me, peer, body)
                 messages = messages.map { if (it.id == local.id) saved else it }
+                if (!quote.isNullOrBlank() && !saved.id.startsWith("local-")) {
+                    chatReplyQuotes[saved.id] = quote
+                } else if (!quote.isNullOrBlank()) {
+                    chatReplyQuotes[local.id] = quote
+                }
                 refreshDialogs()
             } catch (e: Exception) {
                 messages = messages.filterNot { it.id == local.id }
@@ -3356,6 +3429,18 @@ class StoreState(
                 if (loaded.username.isNotBlank()) authorProfiles[loaded.username] = loaded
             }
         }
+        // Непрочитанные: входящие новее последней прочитанной метки.
+        chatUnread.clear()
+        byPeer.forEach { (peerId, _) ->
+            if (dialogTarget?.id == peerId) return@forEach
+            val marker = LocalPrefs.chatReadMarker(context, peerId)
+            val count = all.count { incoming ->
+                incoming.senderId == peerId &&
+                    incoming.createdAt.isNotBlank() &&
+                    incoming.createdAt > marker
+            }
+            if (count > 0) chatUnread[peerId] = count
+        }
         dialogs = byPeer.map { (peerId, message) ->
             val peer = profilesById[peerId]
             val peerName = peer?.username?.takeIf { it.isNotBlank() }
@@ -3373,6 +3458,128 @@ class StoreState(
 
     fun dialogProfile(dialog: DialogSummary): Profile? =
         profileById(dialog.peerId) ?: profileForName(dialog.peerName)
+
+    // ------------------------------------- мессенджер: ответы, закреп, реакции
+
+    /** Сообщение, на которое сейчас отвечаем (цитата над полем ввода). */
+    var chatReplyTo by mutableStateOf<DirectMessage?>(null)
+    /** Закреплённое сообщение в шапке диалога. */
+    var chatPinned by mutableStateOf<DirectMessage?>(null)
+    /** Локальные реакции: id сообщения → эмодзи. */
+    val chatReactions = mutableStateMapOf<String, String>()
+    /** Цитаты ответов: id отправленного сообщения → текст, на который отвечали. */
+    val chatReplyQuotes = mutableStateMapOf<String, String>()
+
+    /** Непрочитанные по peerId: пересчитываются при загрузке списка чатов. */
+    val chatUnread = mutableStateMapOf<String, Int>()
+
+    var chatSearchOpen by mutableStateOf(false)
+    var chatSearchQuery by mutableStateOf("")
+    var chatSearchBusy by mutableStateOf(false)
+    val chatFoundPeople = mutableStateListOf<Profile>()
+    val chatFoundMessages = mutableStateListOf<DirectMessage>()
+
+    /**
+     * Запрос на переписку: если собеседник ещё не ответил, отправлять можно
+     * только одно приветственное сообщение — дальше плашка ожидания ответа.
+     */
+    fun chatIsLocked(): Boolean {
+        val peer = dialogTarget ?: return false
+        if (messages.any { it.senderId == peer.id }) return false
+        return messages.count { it.senderId == userId && !it.id.startsWith("local-") } >= 1
+    }
+
+    fun replyTo(message: DirectMessage?) {
+        chatReplyTo = message
+    }
+
+    /** Копирование текста сообщения в буфер обмена. */
+    fun copyChatText(text: String) {
+        if (text.isBlank()) return
+        try {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? android.content.ClipboardManager
+            manager?.setPrimaryClip(
+                android.content.ClipData.newPlainText("Сообщение", text)
+            )
+            toast("Скопировано")
+        } catch (e: Exception) {
+            toast("Не удалось скопировать")
+        }
+    }
+
+    fun pinChatMessage(message: DirectMessage?) {
+        chatPinned = message
+    }
+
+    fun setChatReaction(message: DirectMessage, emoji: String) {
+        if (chatReactions[message.id] == emoji) {
+            chatReactions.remove(message.id)
+        } else {
+            chatReactions[message.id] = emoji
+        }
+    }
+
+    fun deleteChatMessage(message: DirectMessage) {
+        messages = messages.filterNot { it.id == message.id }
+        chatReactions.remove(message.id)
+        chatReplyQuotes.remove(message.id)
+        if (chatPinned?.id == message.id) chatPinned = null
+        if (message.id.startsWith("local-")) return
+        scope.launch {
+            try {
+                supabase.deleteMessage(message.id)
+            } catch (e: Exception) {
+                toast("Не удалось удалить: ${e.message ?: "нет сети"}")
+            }
+        }
+    }
+
+    fun openChatSearch() {
+        chatSearchOpen = true
+        chatSearchQuery = ""
+        chatFoundPeople.clear()
+        chatFoundMessages.clear()
+    }
+
+    fun closeChatSearch() {
+        chatSearchOpen = false
+        chatSearchQuery = ""
+        chatFoundPeople.clear()
+        chatFoundMessages.clear()
+    }
+
+    /** Поиск сразу по людям (@username) и по словам в сообщениях. */
+    fun searchChats(raw: String) {
+        chatSearchQuery = raw
+        chatFoundPeople.clear()
+        chatFoundMessages.clear()
+        val query = raw.trim().removePrefix("@")
+        if (query.length < 2) return
+        chatSearchBusy = true
+        scope.launch {
+            try {
+                val local = (authorProfiles.values + profilesById.values)
+                    .distinctBy { it.id }
+                    .filter { it.id != userId && it.username.contains(query, ignoreCase = true) }
+                    .take(6)
+                chatFoundPeople.addAll(local)
+                if (!supabase.isConfigured) return@launch
+                val people = runCatching { supabase.searchProfiles(query) }.getOrDefault(emptyList())
+                val found = runCatching { supabase.searchMessages(userId, query) }
+                    .getOrDefault(emptyList())
+                people.forEach { loaded ->
+                    profilesById[loaded.id] = loaded
+                    if (loaded.username.isNotBlank()) authorProfiles[loaded.username] = loaded
+                }
+                chatFoundPeople.clear()
+                chatFoundPeople.addAll((local + people).distinctBy { it.id }.take(12))
+                chatFoundMessages.addAll(found.take(30))
+            } finally {
+                chatSearchBusy = false
+            }
+        }
+    }
 
     // --------------------------------------------------------------- друзья
 
@@ -3497,7 +3704,7 @@ class StoreState(
             target.selectedBadges.filter { it != badge }
         } else {
             (target.selectedBadges + badge).distinct()
-        }.take(2)
+        }
         val updated = target.copy(badges = badges, selectedBadges = selected)
 
         fun publish(value: Profile) {
