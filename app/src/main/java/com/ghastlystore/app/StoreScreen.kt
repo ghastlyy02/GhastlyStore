@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,7 +78,14 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
     // старые посты без флага is_official).
     val rows = kinds
         .flatMap { state.appsFor(it) }
-        .filter { !ghastlyOnly || it.isGhastlyAuthor }
+        // Во вкладке «Ghastly» — всё, что опубликовано !Ghastly:
+        // официальные проекты, creator-приложения и старые посты по нику.
+        .filter {
+            !ghastlyOnly ||
+                it.official ||
+                it.fromCreator ||
+                it.developerName.trim().equals("!Ghastly", ignoreCase = true)
+        }
         .distinctBy { it.id }
         // Работы самого Ghastly — сверху, остальное в прежнем порядке.
         .sortedByDescending { it.isGhastlyAuthor }
@@ -232,7 +238,7 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(modifier = Modifier.padding(4.dp)) {
-            listOf(false to "Все", true to "Ghastly").forEach { (official, label) ->
+            listOf(true to "Ghastly", false to "Все").forEach { (official, label) ->
                 val selected = official == ghastlyOnly
                 Box(
                     modifier = Modifier
@@ -359,16 +365,6 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (app.isGhastlyAuthor || app.isBlueAuthor) {
-                    // Зелёная галочка — «сделал сам», синяя — «не моё».
-                    Spacer(Modifier.width(5.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Verified,
-                        contentDescription = if (app.isBlueAuthor) "Не моё" else "Сделал сам",
-                        tint = if (app.isBlueAuthor) Color(0xFF3B82F6) else Color(0xFF22C55E),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
                 if (state.canEditApp(app)) {
                     Spacer(Modifier.width(6.dp))
                     Box(

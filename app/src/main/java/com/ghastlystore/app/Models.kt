@@ -637,6 +637,7 @@ class StoreApp(
         version: String = this.version,
         kind: StoreKind = this.kind,
         authorBadge: String = this.authorBadge,
+        isThirdParty: Boolean = this.isThirdParty,
         sizeMb: Float = this.sizeMb,
         iconUrl: String = this.iconUrl,
         apkUrl: String = this.apkUrl,

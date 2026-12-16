@@ -100,6 +100,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         isCreatorApp: Boolean = false,
         cardColor: CardColor = CardColor.STANDARD,
         official: Boolean = false,
+        isThirdParty: Boolean = false,
         moderationStatus: ModerationStatus = ModerationStatus.APPROVED
     ): StoreApp = withContext(Dispatchers.IO) {
         val screenshotsJson = JSONArray()
@@ -130,11 +131,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("author_id", authorId)
             put("is_creator_app", isCreatorApp)
             put("is_official", official)
+            put("is_third_party", isThirdParty)
             put("card_color", cardColor.id)
             put("moderation_status", moderationStatus.id)
         }
 
         val optional = listOf(
+            "is_third_party",
             "is_official",
             "whats_new",
             "likes_count",
@@ -198,6 +201,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 developerName = developerName,
                 authorId = authorId,
                 isCreatorApp = isCreatorApp,
+                official = official,
+                isThirdParty = isThirdParty,
                 cardColor = cardColor,
                 moderationStatus = moderationStatus
             )
@@ -244,7 +249,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         cardColor: CardColor,
         whatsNew: String = "",
         kind: StoreKind? = null,
-        authorBadge: String? = null
+        authorBadge: String? = null,
+        isThirdParty: Boolean? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("name", name)
@@ -258,8 +264,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             // Перенос публикации в другой раздел каталога и галочка автора.
             kind?.let { put("kind", it.id) }
             authorBadge?.let { put("author_badge", it.trim()) }
+            isThirdParty?.let { put("is_third_party", it) }
         }
         val optional = listOf(
+            "is_third_party",
             "whats_new",
             "card_color",
             "size_mb",

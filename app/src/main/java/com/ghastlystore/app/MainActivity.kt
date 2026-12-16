@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -197,6 +199,49 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.funZoneOpen ||
         state.showOwnerBadge ||
         state.tab != AppTab.APPS
+
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    // На корневом экране «Назад» не выкидывает из приложения молча:
+    // сначала спрашиваем подтверждение в стиле Material You.
+    BackHandler(enabled = !backConsumes) {
+        showExitDialog = true
+    }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = CardShape,
+            title = {
+                Text(
+                    text = "Выход",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = { Text("Вы хотите выйти из приложения?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitDialog = false
+                        (context as? ComponentActivity)?.finish()
+                    }
+                ) {
+                    Text(
+                        text = "Да",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) {
+                    Text("Нет")
+                }
+            }
+        )
+    }
 
     BackHandler(enabled = backConsumes) {
         when {

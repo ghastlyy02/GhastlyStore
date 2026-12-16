@@ -28,8 +28,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -102,14 +106,17 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsSheet(state: StoreState) {
+    // Свайп-закрытие разрешён только когда жест начали на верхней шапке,
+    // а список находится в самой верхней точке.
+    val allowHide = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        // Шторка не закрывается свайпом вниз при прокрутке: только «Назад» или пузырёк.
-        confirmValueChange = { it != SheetValue.Hidden }
+        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
     )
     val context = state.context
     val scope = rememberCoroutineScope()
     val dismiss = { state.appSettingsOpen = false }
+    val scroll = rememberScrollState()
 
     var confirmLogout by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
@@ -135,12 +142,14 @@ fun AppSettingsSheet(state: StoreState) {
                 .fillMaxWidth()
                 // Жест прокрутки контента не должен тянуть саму шторку.
                 .blockSheetDrag()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 16.dp)
                 .padding(top = 12.dp, bottom = 30.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sheetHeaderSwipeGate(allowHide) { scroll.value == 0 },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(Modifier.weight(1f))
@@ -1477,3 +1486,19 @@ fun Modifier.blockSheetDrag(): Modifier = this.nestedScroll(
         ): Offset = available
     }
 )
+
+/**
+ * «Умный» свайп длинных шторок: разрешает шторке закрыться свайпом
+ * только если палец опустился на верхнюю шапку/ручку, пока список
+ * действительно в самом верху. Прокрутка контента ниже поглощается
+ * [blockSheetDrag], поэтому случайно шторка не дёргается.
+ */
+fun Modifier.sheetHeaderSwipeGate(
+    allowHide: MutableState<Boolean>,
+    canStart: () -> Boolean
+): Modifier = this.pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        if (canStart()) allowHide.value = true
+    }
+}

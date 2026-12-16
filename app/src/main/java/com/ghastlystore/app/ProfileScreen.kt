@@ -555,12 +555,14 @@ private fun ProfileTabs(
 @Composable
 fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
     val profile = state.profile ?: return
+    val allowHide = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        // Не закрываем свайпом при прокрутке: только пузырёк «Назад» или системный жест.
-        confirmValueChange = { it != SheetValue.Hidden }
+        // Свайп-закрытие только с верхней шапки при прокрутке в самом верху.
+        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
     )
     val dismiss = { state.profileSettingsOpen = false }
+    val sheetScroll = rememberScrollState()
 
     var username by remember(profile.id, profile.username) { mutableStateOf(profile.username) }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
@@ -583,11 +585,16 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                 .fillMaxWidth()
                 // Прокрутка внутри шторки не должна тянуть и закрывать её.
                 .blockSheetDrag()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
                 .padding(top = 12.dp, bottom = 32.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sheetHeaderSwipeGate(allowHide) { sheetScroll.value == 0 },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 PinnedBackBubble(onClick = dismiss)
                 Spacer(Modifier.weight(1f))
                 Text(

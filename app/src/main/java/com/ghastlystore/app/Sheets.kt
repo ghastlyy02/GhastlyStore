@@ -95,12 +95,14 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishAppSheet(state: StoreState) {
+    val allowHide = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        // Шторку нельзя закрыть свайпом: форма не теряет введённые данные.
-        confirmValueChange = { it != SheetValue.Hidden }
+        // Свайп закрывает шторку только с верхней шапки при скролле в самом верху.
+        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
     )
     val context = state.context
+    val sheetScroll = rememberScrollState()
 
     var kind by remember {
         mutableStateOf(if (state.tab == AppTab.GAMES) StoreKind.GAME else StoreKind.APP)
@@ -120,6 +122,8 @@ fun PublishAppSheet(state: StoreState) {
     var iconUri by remember { mutableStateOf<Uri?>(null) }
     // Официальный проект !Ghastly (колонка is_official) — только для владельца.
     var official by remember { mutableStateOf(false) }
+    // «Сделано не мной»: чужая работа, доступно каждому пользователю.
+    var isThirdParty by remember { mutableStateOf(false) }
     val isOwner = state.profile?.isOwner == true
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -180,13 +184,18 @@ fun PublishAppSheet(state: StoreState) {
             modifier = Modifier
                 .fillMaxWidth()
                 .blockSheetDrag()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
                 .padding(top = 14.dp)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sheetHeaderSwipeGate(allowHide) { sheetScroll.value == 0 },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 PinnedBackBubble(
                     onClick = { if (!state.publishing) state.showPublishApp = false }
                 )
@@ -219,7 +228,7 @@ fun PublishAppSheet(state: StoreState) {
                             category = categoriesFor(item).first()
                         },
                         enabled = !state.publishing,
-                        label = { Text(item.section) }
+                        label = { Text(kindTitle(item)) }
                     )
                 }
             }
@@ -248,6 +257,39 @@ fun PublishAppSheet(state: StoreState) {
             }
             Spacer(Modifier.height(12.dp))
 
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Сделано не мной (чужое приложение)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isThirdParty) {
+                                "В описании появится синяя плашка «Создано не автором публикации»"
+                            } else {
+                                "Публикация от вашего имени"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isThirdParty,
+                        onCheckedChange = { if (!state.publishing) isThirdParty = it },
+                        enabled = !state.publishing
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             if (isOwner) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -499,7 +541,8 @@ fun PublishAppSheet(state: StoreState) {
                             cardColor = cardColor,
                             iconUri = iconUri,
                             // Тумблер «Опубликовать в раздел Ghastly» виден только владельцу.
-                            official = isOwner && official
+                            official = isOwner && official,
+                            isThirdParty = isThirdParty
                         )
                     )
                 },
@@ -615,11 +658,14 @@ fun CardColorPicker(
 @Composable
 fun EditAppSheet(state: StoreState) {
     val app = state.editingApp ?: return
+    val allowHide = remember(app.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden }
+        // Свайп закрывает шторку только с верхней шапки при скролле в самом верху.
+        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
     )
     val context = state.context
+    val sheetScroll = rememberScrollState()
 
     var name by remember(app.id) { mutableStateOf(app.name) }
     var description by remember(app.id) {
@@ -640,6 +686,30 @@ fun EditAppSheet(state: StoreState) {
     // так работу можно одним кликом перенести в нужный раздел каталога.
     var kind by remember(app.id) { mutableStateOf(app.kind) }
     var authorBadge by remember(app.id) { mutableStateOf(app.authorBadge) }
+    var isThirdParty by remember(app.id) { mutableStateOf(app.isThirdParty) }
+    var showResetDialog by remember(app.id) { mutableStateOf(false) }
+
+    // Есть ли несохранённые правки: при закрытии спрашиваем подтверждение.
+    val initialSize = if (app.sizeMb > 0f) app.sizeMb.toString() else ""
+    val dirty = name != app.name ||
+        description != app.description ||
+        version != app.version ||
+        sizeMb != initialSize ||
+        iconUrl != app.iconUrl ||
+        cardColor != app.cardColor ||
+        whatsNew != app.whatsNew ||
+        kind != app.kind ||
+        authorBadge != app.authorBadge ||
+        isThirdParty != app.isThirdParty ||
+        iconUri != null ||
+        apkUri != null
+    val requestClose: () -> Unit = {
+        when {
+            state.editingSaving -> Unit
+            dirty -> showResetDialog = true
+            else -> state.closeEditApp()
+        }
+    }
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) iconUri = uri
@@ -652,20 +722,29 @@ fun EditAppSheet(state: StoreState) {
     }
 
     ModalBottomSheet(
-        onDismissRequest = { state.closeEditApp() },
+        onDismissRequest = { requestClose() },
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .blockSheetDrag()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
+                .padding(top = 12.dp)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sheetHeaderSwipeGate(allowHide) { sheetScroll.value == 0 },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PinnedBackBubble(onClick = requestClose)
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = "Редактирование",
                     style = MaterialTheme.typography.titleLarge,
@@ -699,7 +778,7 @@ fun EditAppSheet(state: StoreState) {
                         selected = kind == item,
                         onClick = { kind = item },
                         enabled = !state.editingSaving,
-                        label = { Text(item.section) }
+                        label = { Text(kindTitle(item)) }
                     )
                 }
             }
@@ -724,6 +803,39 @@ fun EditAppSheet(state: StoreState) {
                         onClick = { authorBadge = value },
                         enabled = !state.editingSaving,
                         label = { Text(label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Сделано не мной (чужое приложение)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isThirdParty) {
+                                "Показывается синяя плашка «Создано не автором публикации»"
+                            } else {
+                                "Обычное описание приложения"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isThirdParty,
+                        onCheckedChange = { if (!state.editingSaving) isThirdParty = it },
+                        enabled = !state.editingSaving
                     )
                 }
             }
@@ -868,7 +980,8 @@ fun EditAppSheet(state: StoreState) {
                         iconUri = iconUri,
                         whatsNew = whatsNew,
                         kind = kind,
-                        authorBadge = authorBadge
+                        authorBadge = authorBadge,
+                        isThirdParty = isThirdParty
                     )
                 },
                 enabled = name.isNotBlank() && !state.editingSaving &&
@@ -944,6 +1057,35 @@ fun EditAppSheet(state: StoreState) {
             }
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = CardShape,
+            title = { Text("Сбросить прогресс?") },
+            text = { Text("Вы правда хотите сбросить ваш прогресс редактирования?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        state.closeEditApp()
+                    }
+                ) {
+                    Text(
+                        text = "Да",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Нет")
+                }
+            }
+        )
     }
 
     if (confirmDelete) {
@@ -1877,9 +2019,9 @@ fun OwnerBadgeDialog(onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthorProfileSheet(state: StoreState, username: String) {
+    // Короткая мини-карточка без прокрутки: спокойно закрывается свайпом вниз.
     val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden }
+        skipPartiallyExpanded = true
     )
     var profile by remember(username) { mutableStateOf<Profile?>(null) }
     var loading by remember(username) { mutableStateOf(state.supabase.isConfigured) }
@@ -2085,4 +2227,12 @@ private fun SocialCounter(label: String, count: Int, modifier: Modifier = Modifi
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+/** Человекочитаемое название типа публикации для чипов выбора раздела. */
+private fun kindTitle(kind: StoreKind): String = when (kind) {
+    StoreKind.WIDGET -> "Виджет .kwgt"
+    StoreKind.ICON_PACK -> "Иконки"
+    StoreKind.WALLPAPER -> "Обои"
+    else -> kind.label
 }

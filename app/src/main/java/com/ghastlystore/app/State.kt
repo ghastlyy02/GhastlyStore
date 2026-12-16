@@ -41,7 +41,9 @@ data class PublishRequest(
     val cardColor: CardColor = CardColor.STANDARD,
     val iconUri: Uri? = null,
     /** Официальный проект !Ghastly: колонка `is_official`. */
-    val official: Boolean = false
+    val official: Boolean = false,
+    /** Сделано не мной: колонка `is_third_party`. */
+    val isThirdParty: Boolean = false
 ) {
     fun toLocalApp(
         developerId: String,
@@ -69,6 +71,7 @@ data class PublishRequest(
         isCreatorApp = isCreatorApp,
         cardColor = cardColor,
         official = official,
+        isThirdParty = isThirdParty,
         moderationStatus = moderationStatus
     )
 }
@@ -2340,6 +2343,7 @@ class StoreState(
                     isCreatorApp = creator,
                     cardColor = request.cardColor,
                     official = request.official && creator,
+                    isThirdParty = request.isThirdParty,
                     moderationStatus = initialStatus
                 )
                 apps.add(0, created)
@@ -2656,7 +2660,8 @@ class StoreState(
         iconUri: Uri?,
         whatsNew: String,
         kind: StoreKind = app.kind,
-        authorBadge: String = app.authorBadge
+        authorBadge: String = app.authorBadge,
+        isThirdParty: Boolean = app.isThirdParty
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
@@ -2714,7 +2719,8 @@ class StoreState(
                     cardColor = cardColor,
                     whatsNew = changes,
                     kind = kind,
-                    authorBadge = authorBadge
+                    authorBadge = authorBadge,
+                    isThirdParty = isThirdParty
                 )
                 if (!ok) {
                     toast("Не удалось сохранить изменения")
@@ -2730,7 +2736,8 @@ class StoreState(
                     cardColor = cardColor,
                     whatsNew = changes,
                     kind = kind,
-                    authorBadge = authorBadge
+                    authorBadge = authorBadge,
+                    isThirdParty = isThirdParty
                 )
                 // Отклонённую публикацию после правок снова отправляем на проверку.
                 if (app.rejected && !canModerate) {
