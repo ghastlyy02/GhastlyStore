@@ -394,6 +394,9 @@ class StoreState(
     /** Пакеты, найденные на телефоне: appId -> packageName. */
     val installedPackages = mutableStateMapOf<String, String>()
 
+    /** Растёт при перепроверке PackageManager, чтобы кнопки сразу обновились. */
+    var installedRevision by mutableIntStateOf(0)
+
     // OTA-обновления приложения (таблица app_updates + bucket apks)
     var latestUpdate by mutableStateOf<AppUpdateInfo?>(null)
     var updateChecking by mutableStateOf(false)
@@ -2857,31 +2860,97 @@ class StoreState(
         toast("Загрузка отменена")
     }
 
-    /** packageName приложения: из памяти сессии или из LocalPrefs. */
-    fun packageNameFor(app: StoreApp): String? =
-        installedPackages[app.id]?.takeIf { it.isNotBlank() }
+    /** Локально скачанный APK этой версии, если он ещё лежит в кэше. */
+    private fun cachedApkFile(app: StoreApp): File =
+        File(File(context.cacheDir, "apk"), ApkInstaller.fileNameFor(app.name, app.version))
+
+    /** packageName и versionCode из локального .apk через PackageManager. */
+    private fun archivePackageInfo(app: StoreApp): android.content.pm.PackageInfo? = try {
+        val file = cachedApkFile(app)
+        if (file.exists() && file.length() > 0) {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+        } else {
+            null
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** packageName приложения: из памяти, настроек или из локального .apk. */
+    fun packageNameFor(app: StoreApp): String? {
+        val known = installedPackages[app.id]?.takeIf { it.isNotBlank() }
             ?: LocalPrefs.apkPackage(context, app.id)
+        if (!known.isNullOrBlank()) return known
+        val fromApk = archivePackageInfo(app)?.packageName?.takeIf { it.isNotBlank() }
+        if (fromApk != null) installedPackages[app.id] = fromApk
+        return fromApk
+    }
 
-    fun isInstalled(app: StoreApp): Boolean =
-        ApkInstaller.isPackageInstalled(context, packageNameFor(app))
+    private fun installedPackageInfo(app: StoreApp): android.content.pm.PackageInfo? {
+        val pkg = packageNameFor(app) ?: return null
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(pkg, 0)
+        } catch (t: Throwable) {
+            null
+        }
+    }
 
-    fun installedVersionOf(app: StoreApp): String? =
-        ApkInstaller.installedVersion(context, packageNameFor(app))
+    private fun packageVersionCode(info: android.content.pm.PackageInfo): Long =
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
 
-    /** true, если на сервере версия новее установленной. */
+    fun isInstalled(app: StoreApp): Boolean {
+        installedRevision
+        return installedPackageInfo(app) != null
+    }
+
+    fun installedVersionOf(app: StoreApp): String? {
+        installedRevision
+        return installedPackageInfo(app)?.versionName
+    }
+
+    fun installedVersionCodeOf(app: StoreApp): Long {
+        installedRevision
+        return installedPackageInfo(app)?.let { packageVersionCode(it) } ?: 0L
+    }
+
+    /** true, если установленный пакет старее серверной версии или нового APK. */
     fun hasUpdate(app: StoreApp): Boolean {
-        val installed = installedVersionOf(app) ?: return false
-        return compareVersions(app.version, installed) > 0
+        val installed = run {
+            installedRevision
+            installedPackageInfo(app)
+        } ?: return false
+        val archive = archivePackageInfo(app)
+        if (archive != null) {
+            val installedCode = packageVersionCode(installed)
+            val archiveCode = packageVersionCode(archive)
+            if (archiveCode > 0L && installedCode > 0L && archiveCode > installedCode) return true
+            val archiveName = archive.versionName
+            val installedName = installed.versionName
+            if (archiveName != null && installedName != null &&
+                compareVersions(archiveName, installedName) > 0
+            ) return true
+        }
+        val installedName = installed.versionName ?: return false
+        return compareVersions(app.version, installedName) > 0
     }
 
     /** Перечитывает наличие пакета на телефоне после установщика/удаления. */
     fun refreshInstalledState(app: StoreApp) {
-        val pkg = packageNameFor(app) ?: return
-        if (ApkInstaller.isPackageInstalled(context, pkg)) {
-            installedPackages[app.id] = pkg
-        } else {
+        val info = installedPackageInfo(app)
+        if (info != null) {
+            val pkg = info.packageName.takeIf { it.isNotBlank() } ?: packageNameFor(app)
+            if (pkg != null) installedPackages[app.id] = pkg
+        } else if (packageNameFor(app) != null) {
             installedPackages.remove(app.id)
         }
+        installedRevision++
     }
 
     fun openInstalledApp(app: StoreApp) {

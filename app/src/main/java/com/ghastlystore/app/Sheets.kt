@@ -520,7 +520,7 @@ fun PublishAppSheet(state: StoreState) {
             if (screenshots.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(screenshots.size) { index ->
+                    items(screenshots.size, key = { screenshots[it] }) { index ->
                         val uri = screenshots[index]
                         Box(
                             modifier = Modifier

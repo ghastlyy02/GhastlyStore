@@ -3,8 +3,13 @@ package com.ghastlystore.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -70,6 +75,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,6 +166,27 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     // Одна вязкая пружина на шапку и каплю: движение остаётся синхронным.
     val smoothProgress = rememberProfileSmoothProgress(listState, scrollSpan = 100.dp)
 
+    // Вращение формы аватарки поднято на верхний уровень экрана: переход
+    // не пересоздаётся внутри LazyColumn при скролле и не откатывается назад.
+    val avatarSpin = rememberInfiniteTransition(label = "profileAvatarRotation")
+    val avatarAngle = avatarSpin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing)
+        ),
+        label = "profileAvatarAngle"
+    )
+    val avatarRotation: () -> Float = {
+        if (profile?.rotateAvatarShape == true) avatarAngle.value else 0f
+    }
+    val atRest by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -188,6 +215,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         shatterActive = shatter.active,
                         avatarUploading = state.avatarUploading,
                         avatarProgress = state.avatarProgress,
+                        avatarRotation = avatarRotation,
                         background = {
                             if (state.nyBackground != NyBackground.NONE) {
                                 NewYearBackgroundArt(
@@ -405,14 +433,17 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 avatarSize = 128.dp,
                 listTopPadding = 6.dp,
                 scrollSpan = 100.dp,
-                online = profile?.isOnline() == true
+                online = profile?.isOnline() == true,
+                avatarRotation = avatarRotation,
+                atRest = atRest
             )
         }
 
         if (state.profileSettingsOpen) {
             ProfileSettingsSheet(
                 state = state,
-                onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
+                onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") },
+                avatarRotation = avatarRotation
             )
         }
 
@@ -1182,6 +1213,7 @@ fun ProfileHeaderWithMetaball(
     shatterActive: Boolean = false,
     avatarUploading: Boolean = false,
     avatarProgress: Int = 0,
+    avatarRotation: (() -> Float)? = null,
     background: @Composable BoxScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -1232,10 +1264,12 @@ fun ProfileHeaderWithMetaball(
                         name = profile?.displayName ?: "?",
                         size = avatarSize,
                         shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                        spin = profile?.rotateAvatarShape == true,
+                        spin = avatarRotation == null && profile?.rotateAvatarShape == true,
                         avatarFrame = profile?.avatarFrame ?: "",
                         avatarAccessory = profile?.avatarAccessory ?: "",
-                        modifier = Modifier
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = avatarRotation?.invoke() ?: 0f
+                        }
                     )
                     if (online && progress <= 0.05f) {
                         Box(
@@ -1302,9 +1336,11 @@ fun ProfileDropletOverlay(
     avatarSize: Dp = 128.dp,
     listTopPadding: Dp = 6.dp,
     scrollSpan: Dp = 100.dp,
-    online: Boolean = false
+    online: Boolean = false,
+    avatarRotation: (() -> Float)? = null,
+    atRest: Boolean = false
 ) {
-    if (progress <= 0.005f) return
+    if (atRest || progress <= 0.005f) return
 
     val p = progress.coerceIn(0f, 1f)
     val split = 0.35f
@@ -1328,14 +1364,22 @@ fun ProfileDropletOverlay(
     } else {
         centerAtSplit + (targetCenterY - centerAtSplit) * phase2
     }
-    val dropAlpha = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    // В покое капля полностью прозрачна; при скролле мягко проявляется.
+    val dropFadeIn = ((p - 0.01f) / 0.08f).coerceIn(0f, 1f)
+    val dropFadeOut = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    val dropAlpha = (dropFadeIn * dropFadeOut).coerceIn(0f, 1f)
 
     // Верхняя полусфера плавно выплывает из-под шапки (y = 0).
     val quarterPi = (PI / 2.0).toFloat()
     val rTop = baseRadius * 0.22f * sin(phase1 * quarterPi)
     // Сверху аватарки мягко надувается купол rBottom и обволакивает её.
+    // Пока скролл только начался, нижняя чёрная капля спрятана внутри
+    // контура (0.65 радиуса), затем плавно растёт и образует жидкий мост.
     val dome = sin(phase2 * quarterPi)
-    val rBottom = headRadius * (0.92f + 0.14f * dome)
+    val fullBottom = headRadius * (0.92f + 0.14f * dome)
+    val dropGrowRaw = ((p - 0.01f) / 0.34f).coerceIn(0f, 1f)
+    val dropGrow = dropGrowRaw * dropGrowRaw * (3f - 2f * dropGrowRaw)
+    val rBottom = baseRadius * 0.65f * (1f - dropGrow) + fullBottom * dropGrow
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1467,10 +1511,12 @@ fun ProfileDropletOverlay(
                     name = profile?.displayName ?: "?",
                     size = avatarSize,
                     shape = shape,
-                    spin = profile?.rotateAvatarShape == true,
+                    spin = avatarRotation == null && profile?.rotateAvatarShape == true,
                     avatarFrame = profile?.avatarFrame ?: "",
                     avatarAccessory = profile?.avatarAccessory ?: "",
-                    modifier = Modifier
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = avatarRotation?.invoke() ?: 0f
+                    }
                 )
                 // Зелёный кружок онлайна виден только у реально онлайн
                 // пользователя и гаснет сразу при начале скролла.
@@ -1592,7 +1638,11 @@ private fun ProfileTabs(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
+fun ProfileSettingsSheet(
+    state: StoreState,
+    onPickAvatar: () -> Unit,
+    avatarRotation: () -> Float = { 0f }
+) {
     val profile = state.profile ?: return
     val allowHide = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
@@ -1649,7 +1699,7 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SettingsSection.values().toList()) { section ->
+                items(SettingsSection.values().toList(), key = { it }) { section ->
                     val selected = state.profileSettingsSection == section
                     FilterChip(
                         selected = selected,
@@ -1678,8 +1728,8 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                     bio = bio,
                     onBioChange = { bio = it }
                 )
-                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar)
-                SettingsSection.FRAME -> FrameSection(state)
+                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar, avatarRotation)
+                SettingsSection.FRAME -> FrameSection(state, avatarRotation)
                 SettingsSection.BADGES -> BadgesSection(state, seen)
                 SettingsSection.PANEL -> PanelSection(state)
             }
@@ -1688,7 +1738,11 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
 }
 
 @Composable
-private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
+private fun AvatarSection(
+    state: StoreState,
+    onPickAvatar: () -> Unit,
+    avatarRotation: () -> Float = { 0f }
+) {
     val profile = state.profile ?: return
     Column {
         // Главная карточка выбора фото аватарки: всегда сверху раздела,
@@ -1714,9 +1768,12 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
                         name = profile.displayName,
                         size = 120.dp,
                         shape = profile.shape,
-                        spin = profile.rotateAvatarShape,
+                        spin = false,
                         avatarFrame = profile.avatarFrame,
-                        avatarAccessory = profile.avatarAccessory
+                        avatarAccessory = profile.avatarAccessory,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = avatarRotation()
+                        }
                     )
                     Surface(
                         shape = CircleShape,
@@ -1857,7 +1914,10 @@ private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
 }
 
 @Composable
-private fun FrameSection(state: StoreState) {
+private fun FrameSection(
+    state: StoreState,
+    avatarRotation: () -> Float = { 0f }
+) {
     val profile = state.profile ?: return
     val isOwner = profile.isOwner
     val frames = buildList {
@@ -1893,24 +1953,30 @@ private fun FrameSection(state: StoreState) {
         Surface(
             shape = CardShape,
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 18.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .padding(vertical = 12.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 CookieAvatar(
                     imageUrl = profile.avatarUrl,
                     name = profile.displayName,
                     size = 112.dp,
                     shape = profile.shape,
-                    spin = profile.rotateAvatarShape,
+                    spin = false,
                     avatarFrame = profile.avatarFrame,
                     avatarAccessory = profile.avatarAccessory,
                     nyOutline = state.nyOutline,
-                    nyAccessory = state.nyAccessory
+                    nyAccessory = state.nyAccessory,
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = avatarRotation()
+                    }
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -1945,6 +2011,7 @@ private fun FrameSection(state: StoreState) {
         )
         Spacer(Modifier.height(8.dp))
         frames.forEach { (id, title) ->
+          key(id) {
             val selected = profile.avatarFrame == id
             Surface(
                 shape = SmallShape,
@@ -1988,6 +2055,7 @@ private fun FrameSection(state: StoreState) {
                     }
                 }
             }
+          }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -1998,6 +2066,7 @@ private fun FrameSection(state: StoreState) {
         )
         Spacer(Modifier.height(8.dp))
         accessories.forEach { (id, title) ->
+          key(id) {
             val selected = profile.avatarAccessory == id
             Surface(
                 shape = SmallShape,
@@ -2040,6 +2109,7 @@ private fun FrameSection(state: StoreState) {
                     }
                 }
             }
+          }
         }
         Spacer(Modifier.height(4.dp))
         Text(

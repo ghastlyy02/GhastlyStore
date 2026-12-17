@@ -1,6 +1,10 @@
 package com.ghastlystore.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -96,6 +100,18 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** Состояния главной кнопки приложения (Google Play-стиль). */
+private enum class AppActionState {
+    COMING_SOON,
+    IN_DEVELOPMENT,
+    DOWNLOADING,
+    INSTALLING,
+    INSTALLED,
+    UPDATE,
+    FILE_DROP,
+    INSTALL
+}
+
 /** Карточка приложения 1-в-1 как в Google Play. */
 @Composable
 fun AppDetailScreen(state: StoreState, app: StoreApp) {
@@ -117,6 +133,16 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     val ownApp = state.isAppOwner(app)
     val installed = state.isInstalled(app)
     val updateAvailable = installed && state.hasUpdate(app)
+    val actionState = when {
+        app.isComingSoon -> AppActionState.COMING_SOON
+        app.inDevelopment -> AppActionState.IN_DEVELOPMENT
+        isDownloading -> AppActionState.DOWNLOADING
+        isInstalling -> AppActionState.INSTALLING
+        installed && updateAvailable -> AppActionState.UPDATE
+        installed -> AppActionState.INSTALLED
+        app.isFileDrop -> AppActionState.FILE_DROP
+        else -> AppActionState.INSTALL
+    }
 
     LaunchedEffect(app.id) {
         state.refreshInstalledState(app)
@@ -299,7 +325,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (app.comingSoon) {
+                                    if (app.isComingSoon) {
                                         HeaderChip(
                                             text = "В разработке (скачивание пока недоступно)",
                                             container = MaterialTheme.colorScheme.secondaryContainer,
@@ -501,187 +527,220 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
             item {
               ShatterPiece(seed = 12) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    when {
-                        app.comingSoon -> {
-                            Button(
-                                onClick = {
-                                    state.toast("В разработке (скачивание пока недоступно)")
-                                },
-                                enabled = false,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            ) {
-                                Text(
-                                    text = "В разработке (скачивание пока недоступно)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-                        app.inDevelopment -> {
-                            Button(
-                                onClick = { state.toast("Приложение ещё в разработке") },
-                                enabled = false,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Text(
-                                    text = "В разработке (скачивание пока недоступно)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-                        isDownloading -> {
-                            OutlinedButton(
-                                onClick = { state.cancelDownload(app) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = "Отмена",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        isInstalling -> {
-                            OutlinedButton(
-                                onClick = {},
-                                enabled = false,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = "Установка...",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        installed -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { state.uninstallApp(app) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(54.dp),
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "Удалить",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                    AnimatedContent(
+                        targetState = actionState,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                        },
+                        label = "appActionButtons"
+                    ) { mode ->
+                        when (mode) {
+                            AppActionState.COMING_SOON -> {
                                 Button(
                                     onClick = {
-                                        if (updateAvailable) {
-                                            state.requestDownload(app)
-                                        } else {
-                                            state.openInstalledApp(app)
-                                        }
+                                        state.toast("В разработке (скачивание пока недоступно)")
                                     },
+                                    enabled = false,
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .height(54.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                ) {
+                                    Text(
+                                        text = "В разработке (скачивание пока недоступно)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                            AppActionState.IN_DEVELOPMENT -> {
+                                Button(
+                                    onClick = { state.toast("Приложение ещё в разработке") },
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                ) {
+                                    Text(
+                                        text = "В разработке (скачивание пока недоступно)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                            AppActionState.DOWNLOADING -> {
+                                OutlinedButton(
+                                    onClick = { state.cancelDownload(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
                                         .height(54.dp),
                                     shape = CircleShape
                                 ) {
                                     Text(
-                                        text = if (updateAvailable) "Обновить" else "Открыть",
+                                        text = "Отмена",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
-                        }
-                        app.isFileDrop -> {
-                            val wallpaper = app.isWallpaper
-                            val fileName = fileDropName(app, wallpaper)
-                            Button(
-                                onClick = {
-                                    if (fileBusy) return@Button
-                                    if (app.apkUrl.isBlank()) {
-                                        state.toast("Файл ещё не загружен автором")
-                                        return@Button
-                                    }
-                                    fileBusy = true
-                                    fileProgress = 0f
-                                    // Загрузка живёт в постоянном scope ApkInstaller:
-                                    // уход с экрана не обрывает скачивание.
-                                    ApkInstaller.launchDownload(
-                                        context = context,
-                                        url = app.apkUrl,
-                                        fileName = fileName,
-                                        appId = app.id,
-                                        onProgress = { fileProgress = it },
-                                        onSuccess = { file ->
-                                            val saved = ApkInstaller.saveToPublic(
-                                                context = context,
-                                                file = file,
-                                                pictures = wallpaper,
-                                                fileName = fileName
-                                            )
-                                            fileBusy = false
-                                            fileProgress = 0f
-                                            state.toast(
-                                                when {
-                                                    saved == null -> "Не удалось сохранить файл"
-                                                    wallpaper -> "Обои в Pictures/GhastlyStore"
-                                                    else -> "Файл в Downloads/GhastlyStore"
-                                                }
-                                            )
-                                        },
-                                        onError = { error ->
-                                            fileBusy = false
-                                            fileProgress = 0f
-                                            if (error !is CancellationException) {
-                                                state.toast(error.message ?: "Не удалось скачать файл")
-                                            }
-                                        }
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape
-                            ) {
-                                if (fileBusy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                            AppActionState.INSTALLING -> {
+                                OutlinedButton(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp),
+                                    shape = CircleShape
+                                ) {
                                     Text(
-                                        text = "Скачивание ${(fileProgress * 100).toInt()}%",
+                                        text = "Установка...",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
-                                } else {
+                                }
+                            }
+                            AppActionState.INSTALLED, AppActionState.UPDATE -> {
+                                val needsUpdate = mode == AppActionState.UPDATE
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { state.uninstallApp(app) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp),
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = "Удалить",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (needsUpdate) {
+                                                state.requestDownload(app)
+                                            } else {
+                                                state.openInstalledApp(app)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp),
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = if (needsUpdate) "Обновить" else "Открыть",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            AppActionState.FILE_DROP -> {
+                                val wallpaper = app.isWallpaper
+                                val fileName = fileDropName(app, wallpaper)
+                                Button(
+                                    onClick = {
+                                        if (fileBusy) return@Button
+                                        if (app.apkUrl.isBlank()) {
+                                            state.toast("Файл ещё не загружен автором")
+                                            return@Button
+                                        }
+                                        fileBusy = true
+                                        fileProgress = 0f
+                                        // Загрузка живёт в постоянном scope ApkInstaller:
+                                        // уход с экрана не обрывает скачивание.
+                                        ApkInstaller.launchDownload(
+                                            context = context,
+                                            url = app.apkUrl,
+                                            fileName = fileName,
+                                            appId = app.id,
+                                            onProgress = { fileProgress = it },
+                                            onSuccess = { file ->
+                                                val saved = ApkInstaller.saveToPublic(
+                                                    context = context,
+                                                    file = file,
+                                                    pictures = wallpaper,
+                                                    fileName = fileName
+                                                )
+                                                fileBusy = false
+                                                fileProgress = 0f
+                                                state.toast(
+                                                    when {
+                                                        saved == null -> "Не удалось сохранить файл"
+                                                        wallpaper -> "Обои в Pictures/GhastlyStore"
+                                                        else -> "Файл в Downloads/GhastlyStore"
+                                                    }
+                                                )
+                                            },
+                                            onError = { error ->
+                                                fileBusy = false
+                                                fileProgress = 0f
+                                                if (error !is CancellationException) {
+                                                    state.toast(error.message ?: "Не удалось скачать файл")
+                                                }
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp),
+                                    shape = CircleShape
+                                ) {
+                                    if (fileBusy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Скачивание ${(fileProgress * 100).toInt()}%",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = app.actionLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            AppActionState.INSTALL -> {
+                                Button(
+                                    onClick = { state.requestDownload(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary
+                                    )
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Download,
                                         contentDescription = null,
@@ -689,35 +748,11 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = app.actionLabel,
+                                        text = "Установить",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                            }
-                        }
-                        else -> {
-                            Button(
-                                onClick = { state.requestDownload(app) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Установить",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }
