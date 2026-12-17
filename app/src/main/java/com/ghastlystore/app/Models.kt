@@ -556,6 +556,17 @@ object GiftCatalog {
             rarity = "legendary",
             backdropColorHex = "#1E4E8C",
             exclusive = true
+        ),
+        GiftCatalogItem(
+            id = "konata_exclusive",
+            name = "Конота-тян",
+            description = "Эксклюзивный синий подарок с Конотой — для самых щедрых.",
+            priceTokens = 300,
+            art = GiftArt.CRYSTAL_HEART,
+            rarity = "legendary",
+            drawableResName = "gift_custom_1",
+            backdropColorHex = "#1D4ED8",
+            exclusive = true
         )
     )
 
