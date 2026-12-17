@@ -137,10 +137,9 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         if (state.profileTab == ProfileTab.REPOSTS) state.refreshMyReposts()
     }
 
-    // Прогресс «капли»: плавно растёт при прокрутке вниз, возвращается
-    // к нулю, когда страница снова в самом верху.
+    // Сырой прогресс прокрутки: 0f — верх страницы, 1f — шапка профиля ушла.
     val listState = rememberLazyListState()
-    val collapseState = remember {
+    val rawProgress by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) {
                 1f
@@ -149,6 +148,15 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             }
         }
     }
+    // Вязкая критически демпфированная пружина: даже при резком свайпе
+    // капля плавно вытягивается и втягивается без дрожания.
+    val smoothProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = spring(dampingRatio = 0.94f, stiffness = 280f),
+        label = "profileSmoothProgress"
+    )
+    val density = LocalDensity.current
+    val parallaxScrollPx = smoothProgress * with(density) { 260.dp.toPx() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -173,6 +181,14 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         bannerColor = profile?.bannerColor ?: 0L,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                // Параллакс: подложка уезжает вверх вдвое медленнее
+                                // скролла и слегка приближается для глубины.
+                                translationY = parallaxScrollPx * 0.45f
+                                val zoom = 1f + smoothProgress * 0.08f
+                                scaleX = zoom
+                                scaleY = zoom
+                            }
                             .then(if (shatter.active) Modifier else Modifier.clip(CardShape))
                     ) {
                         if (state.nyBackground != NyBackground.NONE) {
@@ -191,10 +207,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             ShatterPiece(seed = 21) {
                                 Box(
                                     modifier = Modifier.graphicsLayer {
-                                        // Как только страница пошла вниз, эстафету
-                                        // забирает «капля» поверх списка.
-                                        val p = collapseState.value
-                                        alpha = (1f - p * 8f).coerceIn(0f, 1f)
+                                        // Пока страница вверху — аватарка живёт в
+                                        // подложке; при скролле эстафету забирает
+                                        // плавная чёрная капля поверх списка.
+                                        alpha = if (smoothProgress <= 0.005f) 1f else 0f
                                     }
                                 ) {
                                     // Зелёный кружок: пока экран открыт, мы «в сети».
@@ -221,59 +237,70 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                 }
                             }
 
-                            if (state.avatarUploading) {
-                                Spacer(Modifier.height(10.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(
-                                        progress = { state.avatarProgress / 100f },
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Сжимаем и загружаем ${state.avatarProgress}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            val innerAlpha = (1f - smoothProgress * 1.6f).coerceIn(0f, 1f)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.graphicsLayer {
+                                    // Бейджи и ник растворяются и слегка уплывают
+                                    // вверх вслед за подложкой.
+                                    alpha = innerAlpha
+                                    translationY = -smoothProgress * 24.dp.toPx()
                                 }
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-                            // Все бейджи профиля — аккуратным блоком НАД ником.
-                            val allBadges = profile?.let { p ->
-                                BadgeKind.values().filter { p.badges.contains(it) }
-                            } ?: emptyList()
-                            if (allBadges.isNotEmpty()) {
-                                // Все бейджи профиля, без ограничения: переносим по строкам.
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    allBadges.forEach { kind ->
-                                        BadgeChip(
-                                            kind = kind,
-                                            size = 24.dp,
-                                            onClick = { state.openBadge(kind) }
+                            ) {
+                                if (state.avatarUploading) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(
+                                            progress = { state.avatarProgress / 100f },
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Сжимаем и загружаем ${state.avatarProgress}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = profile?.displayName ?: "Без имени",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
-                                )
-                                if (profile?.isOwner == true) {
-                                    Spacer(Modifier.width(5.dp))
-                                    VerifiedBadge(
-                                        size = 20.dp,
-                                        onClick = { state.showOwnerBadge = true }
+
+                                Spacer(Modifier.height(12.dp))
+                                // Все бейджи профиля — аккуратным блоком НАД ником.
+                                val allBadges = profile?.let { p ->
+                                    BadgeKind.values().filter { p.badges.contains(it) }
+                                } ?: emptyList()
+                                if (allBadges.isNotEmpty()) {
+                                    // Все бейджи профиля, без ограничения: переносим по строкам.
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        allBadges.forEach { kind ->
+                                            BadgeChip(
+                                                kind = kind,
+                                                size = 24.dp,
+                                                onClick = { state.openBadge(kind) }
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = profile?.displayName ?: "Без имени",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
                                     )
+                                    if (profile?.isOwner == true) {
+                                        Spacer(Modifier.width(5.dp))
+                                        VerifiedBadge(
+                                            size = 20.dp,
+                                            onClick = { state.showOwnerBadge = true }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -438,9 +465,9 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
             }
 
-            // Пружинистая капля-метаболл, вытекающая из аватарки к верхнему краю.
-            ProfileMetaballOverlay(
-                collapseState = collapseState,
+            // Плавная чёрная капля, втягивающая аватарку под шапку.
+            ProfileDropletOverlay(
+                progress = smoothProgress,
                 profile = profile,
                 shape = shape
             )
@@ -784,58 +811,52 @@ fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
 }
 
 /**
- * Пружинистая «капля» (metaball): при прокрутке профиля аватарка
- * сжимается, вытягивается тональной перемычкой к верхнему краю
- * и исчезает, а при возврате наверх так же плавно вытекает обратно.
+ * Telegram-подобная чёрная капля: при прокрутке аватарка плавно сжимается,
+ * тянется к нижней границе шапки (y = 0f) и втягивается под неё.
  */
 @Composable
-private fun ProfileMetaballOverlay(
-    collapseState: State<Float>,
+private fun ProfileDropletOverlay(
+    progress: Float,
     profile: Profile?,
     shape: AvatarShapeKind
 ) {
-    val progress by animateFloatAsState(
-        targetValue = collapseState.value,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "profileMetaball"
-    )
-    if (progress < 0.01f) return
+    if (progress <= 0.005f) return
 
-    val c = MaterialTheme.colorScheme
+    val p = progress.coerceIn(0f, 1f)
     val density = LocalDensity.current
     val startCenterY = with(density) { 92.dp.toPx() }
     val baseRadius = with(density) { 64.dp.toPx() }
-    val baseTop = with(density) { 28.dp.toPx() }
-    val headRadius = baseRadius * (1f - 0.62f * progress)
-    val targetCenterY = -baseRadius * 1.55f
-    val centerY = startCenterY + (targetCenterY - startCenterY) * progress
-    val alpha = (1f - ((progress - 0.74f) / 0.26f).coerceIn(0f, 1f))
-        .coerceIn(0f, 1f)
+    val scale = (1f - p * 0.82f).coerceIn(0f, 1f)
+    val headRadius = baseRadius * scale
+    val targetCenterY = -baseRadius * 0.28f
+    val centerY = startCenterY + (targetCenterY - startCenterY) * p
+    val dropAlpha = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    val dropColor = Color(0xFF0B0B0E)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             if (w <= 0f) return@Canvas
             val cx = w / 2f
-            val topY = -3.dp.toPx()
+            val topY = 0f
             val headBottom = centerY + headRadius
-            val topHalf = baseRadius * (0.80f - 0.34f * progress)
-            val neckHalf = headRadius * 0.52f
-            val dy = centerY - topY
+            val dy = (centerY - topY).coerceAtLeast(1f)
+            // Шейка сужается по мере втягивания и полностью закрывается к 1f.
+            val neckHalf = (headRadius * (0.92f - 0.90f * p)).coerceAtLeast(0f)
+            val neckTop = (baseRadius * (0.78f - 0.76f * p)).coerceAtLeast(0f)
 
             val droplet = Path().apply {
-                moveTo(cx - topHalf, topY)
+                moveTo(cx - neckTop, topY)
+                // Левая симметричная кубическая кривая: от края шапки к кругу.
                 cubicTo(
-                    cx - neckHalf,
-                    topY + dy * 0.34f,
-                    cx - headRadius * 0.98f,
-                    centerY - headRadius * 1.35f,
+                    cx - neckHalf * 0.55f,
+                    topY + dy * 0.42f,
+                    cx - headRadius,
+                    centerY - headRadius * 1.18f,
                     cx - headRadius,
                     centerY
                 )
+                // Нижняя дуга головы капли (две кубические аппроксимации круга).
                 cubicTo(
                     cx - headRadius,
                     centerY + headRadius * 0.5523f,
@@ -852,74 +873,57 @@ private fun ProfileMetaballOverlay(
                     cx + headRadius,
                     centerY
                 )
+                // Правая симметричная кубическая кривая обратно к краю шапки.
                 cubicTo(
-                    cx + headRadius * 0.98f,
-                    centerY - headRadius * 1.35f,
-                    cx + neckHalf,
-                    topY + dy * 0.34f,
-                    cx + topHalf,
+                    cx + headRadius,
+                    centerY - headRadius * 1.18f,
+                    cx + neckHalf * 0.55f,
+                    topY + dy * 0.42f,
+                    cx + neckTop,
                     topY
                 )
                 close()
             }
 
-            // Тональная «капля» в цветах текущей палитры Material You.
             drawPath(
                 path = droplet,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        c.primary,
-                        c.primary.copy(alpha = 0.94f),
-                        c.tertiary.copy(alpha = 0.88f)
-                    ),
-                    startY = topY,
-                    endY = headBottom
-                ),
-                alpha = alpha
-            )
-
-            // Мягкий блик на округлой голове капли.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f * alpha),
-                        Color.Transparent
-                    ),
-                    center = Offset(
-                        cx - headRadius * 0.30f,
-                        centerY - headRadius * 0.36f
-                    ),
-                    radius = headRadius * 0.95f
-                ),
-                radius = headRadius * 0.95f,
-                center = Offset(
-                    cx - headRadius * 0.30f,
-                    centerY - headRadius * 0.36f
-                )
+                color = dropColor,
+                alpha = dropAlpha
             )
         }
 
-        // Внутри головы капли — сама аватарка, плавно сжимающаяся и тающая.
-        val scale = (headRadius / baseRadius).coerceIn(0f, 1.2f)
-        val fade = alpha
-        UserAvatar(
-            avatarUrl = profile?.avatarUrl ?: "",
-            name = profile?.displayName ?: "?",
-            size = 128.dp,
-            shape = shape,
-            spin = profile?.rotateAvatarShape == true,
-            avatarFrame = profile?.avatarFrame ?: "",
-            avatarAccessory = profile?.avatarAccessory ?: "",
+        // Внутри головы капли — сама аватарка с плавным сжатием.
+        Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(y = with(density) { baseTop.toDp() })
+                .offset(y = with(density) { (startCenterY - baseRadius).toDp() })
                 .graphicsLayer {
                     translationY = centerY - startCenterY
                     scaleX = scale
                     scaleY = scale
-                    this.alpha = fade
+                    alpha = dropAlpha
                 }
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .zIndex(10f)
+                    .offset(x = (-30).dp, y = (-6).dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF22C55E))
+                    .border(3.dp, dropColor, CircleShape)
+            )
+            UserAvatar(
+                avatarUrl = profile?.avatarUrl ?: "",
+                name = profile?.displayName ?: "?",
+                size = 128.dp,
+                shape = shape,
+                spin = profile?.rotateAvatarShape == true,
+                avatarFrame = profile?.avatarFrame ?: "",
+                avatarAccessory = profile?.avatarAccessory ?: "",
+                modifier = Modifier
+            )
+        }
     }
 }
 

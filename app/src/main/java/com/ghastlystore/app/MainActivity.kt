@@ -77,6 +77,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -409,14 +411,22 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                 // Каждая вкладка живёт в своём SaveableStateProvider: при переходе
                 // экран не пересоздаётся, скролл и поля остаются на месте,
                 // поэтому переключение происходит мгновенно.
-                tabStates.SaveableStateProvider(state.tab.name) {
-                    when (state.tab) {
-                        AppTab.APPS -> AppsScreen(state, StoreKind.APP, innerPadding)
-                        AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, innerPadding)
-                        AppTab.NEWS -> NewsScreen(state, innerPadding)
-                        AppTab.FEED -> FeedScreen(state, innerPadding)
-                        AppTab.CHATS -> DialogsScreen(state = state, contentPadding = innerPadding)
-                        AppTab.PROFILE -> ProfileScreen(state, innerPadding)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .clipToBounds()
+                ) {
+                    tabStates.SaveableStateProvider(state.tab.name) {
+                        val noPadding = PaddingValues(0.dp)
+                        when (state.tab) {
+                            AppTab.APPS -> AppsScreen(state, StoreKind.APP, noPadding)
+                            AppTab.GAMES -> AppsScreen(state, StoreKind.GAME, noPadding)
+                            AppTab.NEWS -> NewsScreen(state, noPadding)
+                            AppTab.FEED -> FeedScreen(state, noPadding)
+                            AppTab.CHATS -> DialogsScreen(state = state, contentPadding = noPadding)
+                            AppTab.PROFILE -> ProfileScreen(state, noPadding)
+                        }
                     }
                 }
             }
@@ -637,6 +647,8 @@ private fun AppHeader(state: StoreState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .zIndex(10f)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
