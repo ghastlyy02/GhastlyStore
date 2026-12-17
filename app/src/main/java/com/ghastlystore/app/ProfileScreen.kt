@@ -3,6 +3,10 @@ package com.ghastlystore.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +41,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -55,6 +62,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +73,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,396 +133,833 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
         if (state.profileTab == ProfileTab.REPOSTS) state.refreshMyReposts()
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            BannerBox(
-                style = profile?.banner ?: BannerStyle.PLAIN,
-                bannerColor = profile?.bannerColor ?: 0L,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (shatter.active) Modifier else Modifier.clip(CardShape))
-            ) {
-                if (state.nyBackground != NyBackground.NONE) {
-                    NewYearBackgroundArt(
-                        background = state.nyBackground,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Аватарка — отдельный «осколок» глобального рассыпания.
-                    ShatterPiece(seed = 21) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        // Зелёный кружок: пока экран открыт, мы «в сети».
-                        // zIndex(10f) держит его строго поверх любой обводки.
-                        Box(
-                            modifier = Modifier
-                                .zIndex(10f)
-                                .offset(x = (-30).dp, y = (-6).dp)
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF22C55E))
-                                .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                        )
-                        UserAvatar(
-                            avatarUrl = profile?.avatarUrl ?: "",
-                            name = profile?.displayName ?: "?",
-                            size = 128.dp,
-                            shape = shape,
-                            spin = profile?.rotateAvatarShape == true,
-                            avatarFrame = profile?.avatarFrame ?: "",
-                            avatarAccessory = profile?.avatarAccessory ?: "",
-                            modifier = Modifier,
-                            onClick = {
-                                if (!state.avatarUploading) pickAvatar.launch("image/*")
-                            }
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .springClick {
-                                    if (!state.avatarUploading) pickAvatar.launch("image/*")
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = "Выбрать аватарку",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                    }
-
-                    if (state.avatarUploading) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                progress = { state.avatarProgress / 100f },
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Сжимаем и загружаем ${state.avatarProgress}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    // Все бейджи профиля — аккуратным блоком НАД ником.
-                    val allBadges = profile?.let { p ->
-                        BadgeKind.values().filter { p.badges.contains(it) }
-                    } ?: emptyList()
-                    if (allBadges.isNotEmpty()) {
-                        // Все бейджи профиля, без ограничения: переносим по строкам.
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            allBadges.forEach { kind ->
-                                BadgeChip(
-                                    kind = kind,
-                                    size = 24.dp,
-                                    onClick = { state.openBadge(kind) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = profile?.displayName ?: "Без имени",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        if (profile?.isOwner == true) {
-                            Spacer(Modifier.width(5.dp))
-                            VerifiedBadge(
-                                size = 20.dp,
-                                onClick = { state.showOwnerBadge = true }
-                            )
-                        }
-                    }
-                    if (allBadges.isEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Бейджи не выбраны · включите их в настройках профиля",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    // Статус активности из last_seen_at: «в сети», «был(а) 5 мин. назад»…
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = profile?.presenceText() ?: "был(а) давно",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (profile?.isOnline() == true) {
-                            Color(0xFF22C55E)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                    if (state.ghostFrameEnabled) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Обводка создателя · привидения на месте",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (!profile?.bio.isNullOrBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = profile?.bio ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                state.profileSettingsSection = SettingsSection.PROFILE
-                                state.profileSettingsOpen = true
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Box {
-                                Icon(
-                                    Icons.Rounded.Settings,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                if (state.hasNewBadges) {
-                                    NewBadgeDot(modifier = Modifier.align(Alignment.TopEnd))
-                                }
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("Профиль", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        if (state.canPublishApps) {
-                            Button(
-                                onClick = { state.showPublishApp = true },
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Публикация", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
+    // Прогресс «капли»: плавно растёт при прокрутке вниз, возвращается
+    // к нулю, когда страница снова в самом верху.
+    val listState = rememberLazyListState()
+    val collapseState = remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 260f).coerceIn(0f, 1f)
             }
         }
+    }
 
-        item {
-            ProfileTabs(
-                current = state.profileTab,
-                onSelect = { state.profileTab = it }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding)
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = 120.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    BannerBox(
+                        style = profile?.banner ?: BannerStyle.PLAIN,
+                        bannerColor = profile?.bannerColor ?: 0L,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (shatter.active) Modifier else Modifier.clip(CardShape))
+                    ) {
+                        if (state.nyBackground != NyBackground.NONE) {
+                            NewYearBackgroundArt(
+                                background = state.nyBackground,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            // Аватарка — отдельный «осколок» глобального рассыпания.
+                            ShatterPiece(seed = 21) {
+                                Box(
+                                    contentAlignment = Alignment.BottomEnd,
+                                    modifier = Modifier.graphicsLayer {
+                                        // Как только страница пошла вниз, эстафету
+                                        // забирает «капля» поверх списка.
+                                        val p = collapseState.value
+                                        alpha = (1f - p * 8f).coerceIn(0f, 1f)
+                                    }
+                                ) {
+                                    // Зелёный кружок: пока экран открыт, мы «в сети».
+                                    // zIndex(10f) держит его строго поверх любой обводки.
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(10f)
+                                            .offset(x = (-30).dp, y = (-6).dp)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF22C55E))
+                                            .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    )
+                                    UserAvatar(
+                                        avatarUrl = profile?.avatarUrl ?: "",
+                                        name = profile?.displayName ?: "?",
+                                        size = 128.dp,
+                                        shape = shape,
+                                        spin = profile?.rotateAvatarShape == true,
+                                        avatarFrame = profile?.avatarFrame ?: "",
+                                        avatarAccessory = profile?.avatarAccessory ?: "",
+                                        modifier = Modifier,
+                                        onClick = {
+                                            if (!state.avatarUploading) pickAvatar.launch("image/*")
+                                        }
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .springClick {
+                                                if (!state.avatarUploading) pickAvatar.launch("image/*")
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CameraAlt,
+                                                contentDescription = "Выбрать аватарку",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (state.avatarUploading) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        progress = { state.avatarProgress / 100f },
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Сжимаем и загружаем ${state.avatarProgress}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            // Все бейджи профиля — аккуратным блоком НАД ником.
+                            val allBadges = profile?.let { p ->
+                                BadgeKind.values().filter { p.badges.contains(it) }
+                            } ?: emptyList()
+                            if (allBadges.isNotEmpty()) {
+                                // Все бейджи профиля, без ограничения: переносим по строкам.
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    allBadges.forEach { kind ->
+                                        BadgeChip(
+                                            kind = kind,
+                                            size = 24.dp,
+                                            onClick = { state.openBadge(kind) }
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = profile?.displayName ?: "Без имени",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (profile?.isOwner == true) {
+                                    Spacer(Modifier.width(5.dp))
+                                    VerifiedBadge(
+                                        size = 20.dp,
+                                        onClick = { state.showOwnerBadge = true }
+                                    )
+                                }
+                            }
+                            if (allBadges.isEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Бейджи не выбраны · включите их в настройках профиля",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfileActionRow(state = state)
+                        ProfileInfoCards(
+                            profile = profile,
+                            username = myUsername,
+                            ghostFrame = state.ghostFrameEnabled
+                        )
+                    }
+                }
+
+                item {
+                    ProfileTabs(
+                        current = state.profileTab,
+                        onSelect = { state.profileTab = it }
+                    )
+                }
+
+                when (state.profileTab) {
+                    ProfileTab.POSTS -> {
+                        item {
+                            GiftShowcase(state = state)
+                        }
+                        item {
+                            Button(
+                                onClick = { state.openPostComposer() },
+                                enabled = !state.postSaving,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = SmallShape,
+                                contentPadding = PaddingValues(vertical = 13.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Добавить пост", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        if (state.myPosts.isEmpty()) {
+                            item {
+                                EmptyHint(
+                                    icon = Icons.Rounded.Article,
+                                    title = "Постов пока нет",
+                                    subtitle = "Нажмите «Добавить пост», чтобы поделиться текстом, фото или видео"
+                                )
+                            }
+                        } else {
+                            items(state.myPosts, key = { it.id }) { post ->
+                                ShatterPiece(seed = post.id.hashCode()) {
+                                    PostCard(
+                                        state = state,
+                                        post = post,
+                                        showAuthor = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ProfileTab.REPOSTS -> {
+                        val reposts = allMyReposts
+                        if (reposts.isEmpty()) {
+                            item {
+                                EmptyHint(
+                                    icon = Icons.Rounded.Repeat,
+                                    title = "Репостов нет",
+                                    subtitle = "Репостните пост или отзыв — он появится здесь с вашей подписью"
+                                )
+                            }
+                        } else {
+                            items(reposts, key = { it.key }) { repost ->
+                                RepostTile(
+                                    state = state,
+                                    repost = repost,
+                                    reposterName = profile?.displayName ?: "Вы",
+                                    reposterAvatar = profile?.avatarUrl ?: "",
+                                    reposterShape = profile?.shape ?: AvatarShapeKind.COOKIE,
+                                    reposterFrame = profile?.avatarFrame ?: "",
+                                    reposterAccessory = profile?.avatarAccessory ?: "",
+                                    onClick = {
+                                        state.repostTarget = RepostTarget(
+                                            kind = repost.kind,
+                                            targetId = repost.targetId,
+                                            note = repost.note,
+                                            review = repost.review,
+                                            post = repost.post,
+                                            appName = repost.appName
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    ProfileTab.APPS -> {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Мои публикации",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.weight(1f))
+                                if (state.canPublishApps) {
+                                    OutlinedButton(
+                                        onClick = { state.showPublishApp = true },
+                                        shape = CircleShape,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Новое")
+                                    }
+                                }
+                            }
+                        }
+
+                        if (allMyApps.isEmpty()) {
+                            item {
+                                EmptyHint(
+                                    icon = Icons.Rounded.Extension,
+                                    title = "Публикаций нет",
+                                    subtitle = if (state.canPublishApps) {
+                                        "Опубликуйте приложение или игру — они появятся здесь и в каталоге"
+                                    } else {
+                                        "Здесь появятся приложения и игры, которые вы опубликуете"
+                                    }
+                                )
+                            }
+                        } else {
+                            items(allMyApps, key = { it.id }) { app ->
+                                Column {
+                                    StoreRow(state = state, app = app)
+                                    Text(
+                                        text = "${app.kind.label} · ${if (app.inDevelopment) "в разработке" else "в каталоге"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 76.dp, bottom = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Аккаунт: ${profile?.id ?: state.userId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (state.supabase.isConfigured) {
+                            "Профиль, посты, репосты, диалоги и публикации синхронизируются с Supabase."
+                        } else {
+                            "Supabase не настроен — данные хранятся на телефоне."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Пружинистая капля-метаболл, вытекающая из аватарки к верхнему краю.
+            ProfileMetaballOverlay(
+                collapseState = collapseState,
+                profile = profile,
+                shape = shape
             )
         }
 
-        when (state.profileTab) {
-            ProfileTab.POSTS -> {
-                item {
-                    Button(
-                        onClick = { state.openPostComposer() },
-                        enabled = !state.postSaving,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = SmallShape,
-                        contentPadding = PaddingValues(vertical = 13.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Добавить пост", fontWeight = FontWeight.SemiBold)
-                    }
-                }
+        if (state.profileSettingsOpen) {
+            ProfileSettingsSheet(
+                state = state,
+                onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
+            )
+        }
 
-                if (state.myPosts.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            icon = Icons.Rounded.Article,
-                            title = "Постов пока нет",
-                            subtitle = "Нажмите «Добавить пост», чтобы поделиться текстом, фото или видео"
-                        )
-                    }
+        // Квадратный кроппер поверх экрана: выбранное место и масштаб сразу
+        // превращаются в аватарку 512×512, локальное превью — мгновенно.
+        cropUri?.let { uri ->
+            AvatarCropperDialog(
+                uri = uri,
+                onCancel = { cropUri = null },
+                onConfirm = { bitmap ->
+                    cropUri = null
+                    state.uploadAvatarBitmap(bitmap)
+                }
+            )
+        }
+    }
+}
+
+// --------------------------------------------------- кнопки-пузырьки и карточки
+
+/** Ряд круглых кнопок-пузырьков как в Telegram/iOS. */
+@Composable
+private fun ProfileActionRow(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ProfileActionBubble(
+            icon = Icons.Rounded.Settings,
+            label = "Настройки профиля",
+            container = c.primaryContainer,
+            content = c.onPrimaryContainer,
+            badge = state.hasNewBadges,
+            modifier = Modifier.weight(1f),
+            onClick = {
+                state.profileSettingsSection = SettingsSection.PROFILE
+                state.profileSettingsOpen = true
+            }
+        )
+        ProfileActionBubble(
+            icon = Icons.Rounded.Add,
+            label = "Публикация",
+            container = c.secondaryContainer,
+            content = c.onSecondaryContainer,
+            modifier = Modifier.weight(1f),
+            onClick = {
+                if (state.canPublishApps) {
+                    state.showPublishApp = true
                 } else {
-                    items(state.myPosts, key = { it.id }) { post ->
-                        ShatterPiece(seed = post.id.hashCode()) {
-                            PostCard(
-                                state = state,
-                                post = post,
-                                showAuthor = false
-                            )
-                        }
-                    }
+                    state.toast("Публикация пока недоступна для этого аккаунта")
                 }
             }
+        )
+        ProfileActionBubble(
+            icon = Icons.Rounded.Redeem,
+            label = "Мои подарки",
+            container = c.tertiaryContainer,
+            content = c.onTertiaryContainer,
+            modifier = Modifier.weight(1f),
+            onClick = { state.profileTab = ProfileTab.POSTS }
+        )
+    }
+}
 
-            ProfileTab.REPOSTS -> {
-                val reposts = allMyReposts
-                if (reposts.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            icon = Icons.Rounded.Repeat,
-                            title = "Репостов нет",
-                            subtitle = "Репостните пост или отзыв — он появится здесь с вашей подписью"
-                        )
-                    }
-                } else {
-                    items(reposts, key = { it.key }) { repost ->
-                        RepostTile(
-                            state = state,
-                            repost = repost,
-                            reposterName = profile?.displayName ?: "Вы",
-                            reposterAvatar = profile?.avatarUrl ?: "",
-                            reposterShape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                            reposterFrame = profile?.avatarFrame ?: "",
-                            reposterAccessory = profile?.avatarAccessory ?: "",
-                            onClick = {
-                                state.repostTarget = RepostTarget(
-                                    kind = repost.kind,
-                                    targetId = repost.targetId,
-                                    note = repost.note,
-                                    review = repost.review,
-                                    post = repost.post,
-                                    appName = repost.appName
-                                )
-                            }
-                        )
-                    }
+@Composable
+private fun ProfileActionBubble(
+    icon: ImageVector,
+    label: String,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier,
+    badge: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Surface(
+                shape = CircleShape,
+                color = container,
+                contentColor = content,
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .size(58.dp)
+                    .springClick(onClick)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
+            if (badge) {
+                NewBadgeDot(
+                    modifier = Modifier
+                        .offset(x = (-2).dp, y = 2.dp)
+                        .clip(CircleShape)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
-            ProfileTab.APPS -> {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+/** Тональные карточки: @username, био и статус онлайна. */
+@Composable
+private fun ProfileInfoCards(profile: Profile?, username: String, ghostFrame: Boolean) {
+    val c = MaterialTheme.colorScheme
+    val online = profile?.isOnline() == true
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProfileInfoCard(
+            icon = Icons.Rounded.Person,
+            caption = "Имя пользователя",
+            value = if (username.isNotBlank()) "@$username" else "@username",
+            container = c.primaryContainer,
+            content = c.onPrimaryContainer
+        )
+        ProfileInfoCard(
+            icon = Icons.Rounded.Article,
+            caption = "О себе",
+            value = if (!profile?.bio.isNullOrBlank()) {
+                profile?.bio ?: ""
+            } else {
+                "Расскажите о себе в настройках профиля"
+            },
+            container = c.secondaryContainer,
+            content = c.onSecondaryContainer
+        )
+        ProfileInfoCard(
+            icon = Icons.Rounded.Forum,
+            caption = "Статус",
+            value = buildString {
+                append(profile?.presenceText() ?: "был(а) давно")
+                if (ghostFrame) append(" · обводка привидения активна")
+            },
+            valueColor = if (online) Color(0xFF22C55E) else c.onSurface,
+            container = c.tertiaryContainer,
+            content = c.onTertiaryContainer
+        )
+    }
+}
+
+@Composable
+private fun ProfileInfoCard(
+    icon: ImageVector,
+    caption: String,
+    value: String,
+    container: Color,
+    content: Color,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = c.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(container),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = valueColor,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Полка полученных подарков: обводки, аксессуары и фоны из ивента. */
+@Composable
+private fun GiftShowcase(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    val gifts = buildList {
+        state.nyOwned.forEach { raw ->
+            val id = raw.substringAfter(':', raw)
+            when {
+                raw.startsWith("outline:") -> NyOutline.values()
+                    .firstOrNull { it.id == id && it != NyOutline.NONE }
+                    ?.let { add("Обводка" to it.title) }
+                raw.startsWith("acc:") -> NyAccessory.values()
+                    .firstOrNull { it.id == id && it != NyAccessory.NONE }
+                    ?.let { add("Аксессуар" to it.title) }
+                raw.startsWith("bg:") -> NyBackground.values()
+                    .firstOrNull { it.id == id && it != NyBackground.NONE }
+                    ?.let { add("Фон профиля" to it.title) }
+            }
+        }
+    }.distinct()
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Подарки",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (gifts.isEmpty()) "пока пусто" else "${gifts.size} шт.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (gifts.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = c.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(c.tertiaryContainer),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Icon(
+                            Icons.Rounded.Redeem,
+                            contentDescription = null,
+                            tint = c.onTertiaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
                         Text(
-                            text = "Мои публикации",
+                            text = "Подарков пока нет",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(Modifier.weight(1f))
-                        if (state.canPublishApps) {
-                            OutlinedButton(
-                                onClick = { state.showPublishApp = true },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Новое")
-                            }
-                        }
-                    }
-                }
-
-                if (allMyApps.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            icon = Icons.Rounded.Extension,
-                            title = "Публикаций нет",
-                            subtitle = if (state.canPublishApps) {
-                                "Опубликуйте приложение или игру — они появятся здесь и в каталоге"
-                            } else {
-                                "Здесь появятся приложения и игры, которые вы опубликуете"
-                            }
+                        Text(
+                            text = "Награды Адвента и ларька появятся здесь и их можно будет надеть",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant
                         )
                     }
-                } else {
-                    items(allMyApps, key = { it.id }) { app ->
-                        Column {
-                            StoreRow(state = state, app = app)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                gifts.forEachIndexed { index, gift ->
+                    val palette = when (index % 3) {
+                        0 -> c.primaryContainer to c.onPrimaryContainer
+                        1 -> c.secondaryContainer to c.onSecondaryContainer
+                        else -> c.tertiaryContainer to c.onTertiaryContainer
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = c.surfaceContainerHigh,
+                        modifier = Modifier.width(138.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.first),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Redeem,
+                                    contentDescription = null,
+                                    tint = palette.second,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "${app.kind.label} · ${if (app.inDevelopment) "в разработке" else "в каталоге"}",
+                                text = gift.first,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 76.dp, bottom = 6.dp)
+                                color = c.onSurfaceVariant
+                            )
+                            Text(
+                                text = gift.second,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        item {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Аккаунт: ${profile?.id ?: state.userId}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+/**
+ * Пружинистая «капля» (metaball): при прокрутке профиля аватарка
+ * сжимается, вытягивается тональной перемычкой к верхнему краю
+ * и исчезает, а при возврате наверх так же плавно вытекает обратно.
+ */
+@Composable
+private fun ProfileMetaballOverlay(
+    collapseState: State<Float>,
+    profile: Profile?,
+    shape: AvatarShapeKind
+) {
+    val progress by animateFloatAsState(
+        targetValue = collapseState.value,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "profileMetaball"
+    )
+    if (progress < 0.01f) return
+
+    val c = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val startCenterY = with(density) { 92.dp.toPx() }
+    val baseRadius = with(density) { 64.dp.toPx() }
+    val baseTop = with(density) { 28.dp.toPx() }
+    val headRadius = baseRadius * (1f - 0.62f * progress)
+    val targetCenterY = -baseRadius * 1.55f
+    val centerY = startCenterY + (targetCenterY - startCenterY) * progress
+    val alpha = (1f - ((progress - 0.74f) / 0.26f).coerceIn(0f, 1f))
+        .coerceIn(0f, 1f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            if (w <= 0f) return@Canvas
+            val cx = w / 2f
+            val topY = -3.dp.toPx()
+            val headBottom = centerY + headRadius
+            val topHalf = baseRadius * (0.80f - 0.34f * progress)
+            val neckHalf = headRadius * 0.52f
+            val dy = centerY - topY
+
+            val droplet = Path().apply {
+                moveTo(cx - topHalf, topY)
+                cubicTo(
+                    cx - neckHalf,
+                    topY + dy * 0.34f,
+                    cx - headRadius * 0.98f,
+                    centerY - headRadius * 1.35f,
+                    cx - headRadius,
+                    centerY
+                )
+                cubicTo(
+                    cx - headRadius,
+                    centerY + headRadius * 0.5523f,
+                    cx - headRadius * 0.5523f,
+                    headBottom,
+                    cx,
+                    headBottom
+                )
+                cubicTo(
+                    cx + headRadius * 0.5523f,
+                    headBottom,
+                    cx + headRadius,
+                    centerY + headRadius * 0.5523f,
+                    cx + headRadius,
+                    centerY
+                )
+                cubicTo(
+                    cx + headRadius * 0.98f,
+                    centerY - headRadius * 1.35f,
+                    cx + neckHalf,
+                    topY + dy * 0.34f,
+                    cx + topHalf,
+                    topY
+                )
+                close()
+            }
+
+            // Тональная «капля» в цветах текущей палитры Material You.
+            drawPath(
+                path = droplet,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        c.primary,
+                        c.primary.copy(alpha = 0.94f),
+                        c.tertiary.copy(alpha = 0.88f)
+                    ),
+                    startY = topY,
+                    endY = headBottom
+                ),
+                alpha = alpha
             )
-            Text(
-                text = if (state.supabase.isConfigured) {
-                    "Профиль, посты, репосты, диалоги и публикации синхронизируются с Supabase."
-                } else {
-                    "Supabase не настроен — данные хранятся на телефоне."
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            // Мягкий блик на округлой голове капли.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.22f * alpha),
+                        Color.Transparent
+                    ),
+                    center = Offset(
+                        cx - headRadius * 0.30f,
+                        centerY - headRadius * 0.36f
+                    ),
+                    radius = headRadius * 0.95f
+                ),
+                radius = headRadius * 0.95f,
+                center = Offset(
+                    cx - headRadius * 0.30f,
+                    centerY - headRadius * 0.36f
+                )
             )
         }
-    }
 
-    if (state.profileSettingsOpen) {
-        ProfileSettingsSheet(
-            state = state,
-            onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
-        )
-    }
-
-    // Квадратный кроппер поверх экрана: выбранное место и масштаб сразу
-    // превращаются в аватарку 512×512, локальное превью — мгновенно.
-    cropUri?.let { uri ->
-        AvatarCropperDialog(
-            uri = uri,
-            onCancel = { cropUri = null },
-            onConfirm = { bitmap ->
-                cropUri = null
-                state.uploadAvatarBitmap(bitmap)
-            }
+        // Внутри головы капли — сама аватарка, плавно сжимающаяся и тающая.
+        val scale = (headRadius / baseRadius).coerceIn(0f, 1.2f)
+        val fade = alpha
+        UserAvatar(
+            avatarUrl = profile?.avatarUrl ?: "",
+            name = profile?.displayName ?: "?",
+            size = 128.dp,
+            shape = shape,
+            spin = profile?.rotateAvatarShape == true,
+            avatarFrame = profile?.avatarFrame ?: "",
+            avatarAccessory = profile?.avatarAccessory ?: "",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = with(density) { baseTop.toDp() })
+                .graphicsLayer {
+                    translationY = centerY - startCenterY
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = fade
+                }
         )
     }
 }
@@ -550,32 +1000,63 @@ private fun ProfileTabs(
     ) {
         ProfileTab.values().forEach { tab ->
             val selected = tab == current
+            val label = when (tab) {
+                ProfileTab.POSTS -> "Подарки"
+                ProfileTab.APPS -> "Приложения"
+                ProfileTab.REPOSTS -> "Репосты"
+                else -> tab.label
+            }
+            val icon = when (tab) {
+                ProfileTab.POSTS -> Icons.Rounded.Redeem
+                ProfileTab.APPS -> Icons.Rounded.Extension
+                ProfileTab.REPOSTS -> Icons.Rounded.Repeat
+                else -> null
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(PillShape)
                     .background(
                         if (selected) {
-                            MaterialTheme.colorScheme.surface
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
                             Color.Transparent
                         }
                     )
                     .springClick { onSelect(tab) }
-                    .padding(vertical = 9.dp),
+                    .padding(vertical = 9.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (tab == ProfileTab.APPS) "Приложения" else tab.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
