@@ -1417,25 +1417,22 @@ private fun FrameSection(state: StoreState) {
     val frames = buildList {
         add("" to "Без обводки")
         if (isOwner) add("ghost" to "Обводка создателя · привидения")
-        listOf(NyOutline.ICE, NyOutline.CANDY, NyOutline.GARLAND_PRO).forEach { outline ->
-            if (state.nyOwned.contains("outline:${outline.id}")) {
-                add(outline.id to outline.title)
-            }
-        }
+        // Показываем все полученные обводки — ID совпадают с наградами
+        // Адвента и Новогоднего ларька ("outline:<id>").
+        NyOutline.values()
+            .filter { it != NyOutline.NONE && state.nyOwned.contains("outline:${it.id}") }
+            .forEach { add(it.id to it.title) }
     }
     val accessories = buildList {
         add("" to "Без аксессуара")
-        listOf(
-            NyAccessory.ICICLE,
-            NyAccessory.HAT,
-            NyAccessory.GARLAND,
-            NyAccessory.CANDY_CANE,
-            NyAccessory.ROYAL_SANTA
-        ).forEach { accessory ->
-            if (state.nyOwned.contains("acc:${accessory.id}")) {
-                add(accessory.id to accessory.title)
-            }
-        }
+        // Все полученные аксессуары ("acc:<id>").
+        NyAccessory.values()
+            .filter { it != NyAccessory.NONE && state.nyOwned.contains("acc:${it.id}") }
+            .forEach { add(it.id to it.title) }
+    }
+    // Все полученные живые фоны ("bg:<id>").
+    val backgrounds = NyBackground.values().filter {
+        it != NyBackground.NONE && state.nyOwned.contains("bg:${it.id}")
     }
 
     Column {
@@ -1614,9 +1611,61 @@ private fun FrameSection(state: StoreState) {
                 }
             }
         }
+        if (backgrounds.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Фон профиля",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            backgrounds.forEach { bg ->
+                val selected = state.nyBackground == bg
+                Surface(
+                    shape = SmallShape,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .springClick {
+                            state.setNyBackground(if (selected) NyBackground.NONE else bg)
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NewYearBackgroundArt(
+                            background = bg,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = bg.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = "Выбрано",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Новые обводки и аксессуары открываются в Новогоднем ивенте и Адвент-календаре.",
+            text = "Новые фоны, обводки и аксессуары открываются в Новогоднем ивенте, Адвент-календаре и ларьке.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

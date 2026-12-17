@@ -116,6 +116,9 @@ data class CommentPreview(
 private val NY_OUTLINE_IDS = setOf("ice", "candy", "garland_pro")
 private val NY_ACCESSORY_IDS = setOf("icicle", "hat", "garland", "candy_cane", "royal_santa")
 
+/** Все дни месяца для тест-режима Адвента: "1".."31". */
+val ADVENT_ALL_DAYS: Set<String> = (1..31).map { it.toString() }.toSet()
+
 /** Всё состояние приложения: аккаунт, данные, вкладки, диалоги и сеть. */
 class StoreState(
     val context: Context,
@@ -317,7 +320,17 @@ class StoreState(
 
     val isOwner: Boolean get() = profile?.isOwner == true
     /** Панель создателя видна строго аккаунту !Ghastly. */
-    val isCreator: Boolean get() = isOwner
+    val isCreator: Boolean
+        get() = profile?.username?.trim().equals(OWNER_USERNAME, ignoreCase = true) == true
+    /**
+     * Тест-режим предпросмотра Адвента: у создателя открыты все 31 дверка,
+     * если в profiles.advent_claimed_days сохранён полный набор дней месяца.
+     */
+    val adventPreviewAll: Boolean
+        get() = isCreator && (
+            profile?.adventClaimedDays?.containsAll(ADVENT_ALL_DAYS) == true ||
+                nyAdventClaimed.size >= ADVENT_ALL_DAYS.size
+            )
     val canPostNews: Boolean get() = isOwner
     val canPublishApps: Boolean get() = devMode || hasDeveloperBadge
 
@@ -1009,7 +1022,9 @@ class StoreState(
                     avatarFrame = updated.avatarFrame,
                     avatarAccessory = updated.avatarAccessory,
                     banner = updated.banner,
-                    bannerColor = updated.bannerColor
+                    bannerColor = updated.bannerColor,
+                    unlockedWinterItems = saved.unlockedWinterItems + updated.unlockedWinterItems,
+                    adventClaimedDays = saved.adventClaimedDays + updated.adventClaimedDays
                 )
                 profile = merged
                 LocalPrefs.saveProfile(context, merged)
@@ -1618,6 +1633,16 @@ class StoreState(
             item.accessory != NyAccessory.NONE && nyAccessory == item.accessory ->
                 nyAccessory = NyAccessory.NONE
         }
+        persistNyCosmetics()
+    }
+
+    /** Гардероб профиля: выбирает живой новогодний фон или выключает его. */
+    fun setNyBackground(background: NyBackground) {
+        if (background != NyBackground.NONE && "bg:${background.id}" !in nyOwned) {
+            toast("Сначала разблокируйте этот фон в Новогоднем ивенте")
+            return
+        }
+        nyBackground = background
         persistNyCosmetics()
     }
 
@@ -2420,7 +2445,7 @@ class StoreState(
             NY_SHOP_ITEMS.forEach { add(it.id) }
         }
         nyOwned = nyOwned + allItems
-        // Открываем весь Адвент-календарь (1 декабря — 8 января).
+        // Открываем весь Адвент-календарь: все окошки декабря и января.
         val today = LocalDate.now()
         val startYear = if (today.monthValue == 1) today.year - 1 else today.year
         var date = LocalDate.of(startYear, 12, 1)
@@ -2432,7 +2457,21 @@ class StoreState(
         }
         nyAdventClaimed = nyAdventClaimed + keys
         LocalPrefs.setNyAdventClaimed(context, nyAdventClaimed)
-        persistNyCosmetics()
+        LocalPrefs.setNyOwned(context, nyOwned)
+        syncNyCosmetics()
+        // profiles.unlocked_winter_items + advent_claimed_days: все дни
+        // месяца строками "1".."31" (одним сохранением, без гонки запросов).
+        val current = profile
+        if (current != null) {
+            persistProfile(
+                current.copy(
+                    unlockedWinterItems = current.unlockedWinterItems + allItems,
+                    adventClaimedDays = current.adventClaimedDays + ADVENT_ALL_DAYS
+                )
+            )
+        } else {
+            persistNyCosmetics()
+        }
         addTokens(1000)
         addNyTokens(2000)
         pushWallet()

@@ -497,6 +497,24 @@ private fun nyAdventCountdownDays(
     return list
 }
 
+/**
+ * Тест-режим создателя: все 31 окошко Адвента с 1 по 31 декабря
+ * сразу открыты, чтобы видеть все подарки и награды.
+ */
+private fun nyAdventPreviewDays(today: LocalDate): List<NyAdventDay> {
+    val year = if (today.monthValue == 1) today.year - 1 else today.year
+    val start = LocalDate.of(year, 12, 1)
+    return (0 until 31).map { index ->
+        val date = start.plusDays(index.toLong())
+        NyAdventDay(
+            index = index,
+            date = date,
+            reward = nyAdventRewardFor(date),
+            key = "ny:${date.year}:${date.dayOfYear}"
+        )
+    }
+}
+
 private fun nyMillisUntilMidnight(): Long {
     val now = LocalDateTime.now()
     val next = now.toLocalDate().plusDays(1).atStartOfDay()
@@ -2264,8 +2282,13 @@ private fun NyTabPill(
 @Composable
 private fun NyAdventSection(state: StoreState) {
     val today = LocalDate.now()
-    val active = isNewYearEventActive(today)
-    val days = nyAdventCountdownDays(today, state.nyAdventClaimed)
+    val previewAll = state.adventPreviewAll
+    val active = isNewYearEventActive(today) || previewAll
+    val days = if (previewAll) {
+        nyAdventPreviewDays(today)
+    } else {
+        nyAdventCountdownDays(today, state.nyAdventClaimed)
+    }
     val countdownMs by produceState(initialValue = nyMillisUntilMidnight()) {
         while (true) {
             value = nyMillisUntilMidnight()
@@ -2380,7 +2403,7 @@ private fun NyAdventSection(state: StoreState) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowDays.forEach { day ->
-                                val claimed = state.nyAdventClaimed.contains(day.key)
+                                val claimed = previewAll || state.nyAdventClaimed.contains(day.key)
                                 val rewardItem = nyRewardShopItem(day.reward)
                                 val rewardEquipped = when (val reward = day.reward) {
                                     is NyReward.Outline -> state.nyOutline == reward.outline
@@ -2390,7 +2413,9 @@ private fun NyAdventSection(state: StoreState) {
                                 }
                                 NyAdventDoor(
                                     day = day,
-                                    today = today,
+                                    // В тест-режиме все дверки уже открыты:
+                                    // не подсвечиваем одну как «сегодняшнюю».
+                                    today = if (previewAll) LocalDate.of(1999, 1, 1) else today,
                                     claimed = claimed,
                                     active = active,
                                     rewardEquipped = rewardEquipped,

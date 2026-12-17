@@ -72,6 +72,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val profileColumnsPresence = "$profileColumns,last_seen_at"
     private val profileColumnsUnlocked = "$profileColumnsPresence,unlocked_winter_items"
     private val profileColumnsAt = "$profileColumnsUnlocked,at_username"
+    private val profileColumnsAdvent = "$profileColumnsAt,advent_claimed_days"
     private val profileColumnsNoFrame = "$profileColumnsBase,last_seen_at"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
@@ -531,28 +532,46 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
 
     // ------------------------------------------------------------ промокоды
 
+    /** Количество использований промокода: новая колонка used_count или старая uses. */
+    private fun promoUsedCount(row: JSONObject): Int =
+        if (row.has("used_count") && !row.isNull("used_count")) {
+            row.optInt("used_count", 0)
+        } else {
+            row.optInt("uses", 0)
+        }
+
+    /** Значение награды: reward_value, либо числовая колонка amount. */
+    private fun promoRewardValue(row: JSONObject): String {
+        val value = row.optString("reward_value").trim()
+        if (value.isNotEmpty()) return value
+        return row.optString("amount").trim()
+    }
+
     /** Ищет код в таблице promo_codes: только is_active = true даёт награду. */
     suspend fun fetchPromoCode(code: String): PromoReward? = withContext(Dispatchers.IO) {
         val normalized = code.trim().uppercase()
         if (normalized.isBlank()) return@withContext null
-        var (status, body) = request(
-            "/rest/v1/promo_codes?code=eq.${enc(normalized)}" +
-                "&is_active=eq.true" +
-                "&select=code,reward_type,reward_value,creator_only,uses,max_uses&limit=1",
-            "GET"
+        val selects = listOf(
+            "code,reward_type,reward_value,amount,max_uses,used_count",
+            "code,reward_type,reward_value,amount,creator_only,max_uses,used_count",
+            "code,reward_type,reward_value,creator_only,uses,max_uses",
+            "code,reward_type,reward_value,creator_only"
         )
-        if (status !in 200..299) {
-            // Старая схема без колонок uses/max_uses — работаем без лимита.
-            val legacy = request(
+        var body = ""
+        var ok = false
+        for (select in selects) {
+            val (status, responseBody) = request(
                 "/rest/v1/promo_codes?code=eq.${enc(normalized)}" +
-                    "&is_active=eq.true" +
-                    "&select=code,reward_type,reward_value,creator_only&limit=1",
+                    "&is_active=eq.true&select=$select&limit=1",
                 "GET"
             )
-            status = legacy.first
-            body = legacy.second
+            if (status in 200..299) {
+                body = responseBody
+                ok = true
+                break
+            }
         }
-        if (status !in 200..299 || body.isBlank()) return@withContext null
+        if (!ok || body.isBlank()) return@withContext null
         val array = try {
             JSONArray(body)
         } catch (_: Throwable) {
@@ -560,7 +579,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
         val row = array.optJSONObject(0) ?: return@withContext null
         val rewardType = row.optString("reward_type").trim().lowercase()
-        val rewardValue = row.optString("reward_value").trim()
+        val rewardValue = promoRewardValue(row)
         if (rewardType.isBlank() || rewardValue.isBlank()) return@withContext null
         PromoReward(
             code = row.optString("code").trim().uppercase().ifBlank { normalized },
@@ -568,7 +587,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             rewardValue = rewardValue,
             creatorOnly = row.optBoolean("creator_only", false),
             maxUses = row.optInt("max_uses", 0),
-            uses = row.optInt("uses", 0)
+            uses = promoUsedCount(row)
         )
     }
 
@@ -581,27 +600,52 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         // maxUses == 0 — старая схема без лимитов либо безлимитный код.
         if (promo.maxUses <= 0) return@withContext promo
         if (promo.uses >= promo.maxUses) return@withContext null
-        val payload = JSONObject().put("uses", promo.uses + 1)
-        val (status, body) = request(
+        val next = promo.uses + 1
+        // Новая схема: used_count. Старая: uses.
+        val modern = request(
+            "/rest/v1/promo_codes?code=eq.${enc(promo.code)}" +
+                "&is_active=eq.true&used_count=eq.${promo.uses}",
+            "PATCH",
+            JSONObject().put("used_count", next).toString()
+        )
+        if (modern.first in 200..299) {
+            val array = runCatching { JSONArray(modern.second) }.getOrNull()
+            if (array != null && array.length() > 0) return@withContext promo.copy(uses = next)
+        }
+        val legacy = request(
             "/rest/v1/promo_codes?code=eq.${enc(promo.code)}" +
                 "&is_active=eq.true&uses=eq.${promo.uses}",
             "PATCH",
-            payload.toString()
+            JSONObject().put("uses", next).toString()
         )
-        if (status !in 200..299) return@withContext null
-        val array = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext null
+        if (legacy.first !in 200..299) return@withContext null
+        val array = runCatching { JSONArray(legacy.second) }.getOrNull() ?: return@withContext null
         if (array.length() == 0) return@withContext null
-        promo.copy(uses = promo.uses + 1)
+        promo.copy(uses = next)
     }
 
     /** Все промокоды для панели создателя (свежие сверху). */
     suspend fun fetchPromoCodes(): List<PromoCodeRow> = withContext(Dispatchers.IO) {
-        val (status, body) = request(
-            "/rest/v1/promo_codes?select=code,reward_type,reward_value,creator_only," +
-                "uses,max_uses,is_active,created_at&order=created_at.desc&limit=200",
-            "GET"
+        val selects = listOf(
+            "code,reward_type,reward_value,amount,max_uses,used_count,is_active,created_at",
+            "code,reward_type,reward_value,amount,max_uses,used_count,is_active",
+            "code,reward_type,reward_value,amount,creator_only,max_uses,used_count,is_active",
+            "code,reward_type,reward_value,creator_only,uses,max_uses,is_active,created_at"
         )
-        if (status !in 200..299 || body.isBlank()) return@withContext emptyList()
+        var body = ""
+        var ok = false
+        for (select in selects) {
+            val (status, responseBody) = request(
+                "/rest/v1/promo_codes?select=$select&order=created_at.desc&limit=200",
+                "GET"
+            )
+            if (status in 200..299) {
+                body = responseBody
+                ok = true
+                break
+            }
+        }
+        if (!ok || body.isBlank()) return@withContext emptyList()
         val array = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext emptyList()
         val result = ArrayList<PromoCodeRow>(array.length())
         for (index in 0 until array.length()) {
@@ -611,10 +655,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             result += PromoCodeRow(
                 code = code.uppercase(),
                 rewardType = row.optString("reward_type").trim().lowercase(),
-                rewardValue = row.optString("reward_value").trim(),
+                rewardValue = promoRewardValue(row),
                 creatorOnly = row.optBoolean("creator_only", false),
                 maxUses = row.optInt("max_uses", 1),
-                uses = row.optInt("uses", 0),
+                uses = promoUsedCount(row),
                 isActive = row.optBoolean("is_active", true),
                 createdAt = row.optString("created_at")
             )
@@ -622,25 +666,58 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         result
     }
 
-    /** Создаёт промокод в таблице promo_codes. */
+    /**
+     * Создаёт промокод в таблице promo_codes.
+     * Основной запрос идёт по боевым колонкам (code, reward_type, reward_value,
+     * amount, max_uses, used_count = 0, is_active = true); если в базе ещё
+     * старая схема — пробуем совместимые варианты и возвращаем точную ошибку.
+     */
     suspend fun createPromoCode(row: PromoCodeRow): Boolean = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply {
-            put("code", row.code.trim().uppercase())
-            put("reward_type", row.rewardType.trim().lowercase())
-            put("reward_value", row.rewardValue.trim())
-            put("creator_only", row.creatorOnly)
-            put("max_uses", row.maxUses.coerceAtLeast(1))
-            put("uses", 0)
+        val normalized = row.code.trim().uppercase()
+        if (normalized.isBlank()) throw IOException("Пустой код промокода")
+        val cleanType = row.rewardType.trim().lowercase()
+        val cleanValue = row.rewardValue.trim()
+        val limit = row.maxUses.coerceAtLeast(1)
+        val amount = cleanValue.toIntOrNull() ?: 0
+
+        fun payload(
+            withAmount: Boolean,
+            usedCountColumn: String,
+            withCreatorOnly: Boolean
+        ): JSONObject = JSONObject().apply {
+            put("code", normalized)
+            put("reward_type", cleanType)
+            put("reward_value", cleanValue)
+            if (withAmount) put("amount", amount)
+            if (withCreatorOnly) put("creator_only", row.creatorOnly)
+            put("max_uses", limit)
+            put(usedCountColumn, 0)
             put("is_active", true)
         }
-        val (status, body) = request(
-            "/rest/v1/promo_codes",
-            "POST",
-            payload.toString(),
-            prefer = "return=minimal"
+
+        val attempts = listOf(
+            payload(withAmount = true, usedCountColumn = "used_count", withCreatorOnly = false),
+            payload(withAmount = true, usedCountColumn = "used_count", withCreatorOnly = true),
+            payload(withAmount = true, usedCountColumn = "uses", withCreatorOnly = false),
+            payload(withAmount = false, usedCountColumn = "used_count", withCreatorOnly = false),
+            payload(withAmount = false, usedCountColumn = "uses", withCreatorOnly = true)
         )
-        if (status in 200..299) return@withContext true
-        throw IOException("Не удалось создать промокод ($status): ${body.take(220)}")
+        var lastStatus = 0
+        var lastBody = ""
+        for (attempt in attempts) {
+            val (status, body) = request(
+                "/rest/v1/promo_codes",
+                "POST",
+                attempt.toString(),
+                prefer = "return=minimal"
+            )
+            if (status in 200..299) return@withContext true
+            lastStatus = status
+            lastBody = body
+            // Дубликат кода и отказ прав не исправятся сменой схемы колонок.
+            if (status == 409 || status == 401 || status == 403) break
+        }
+        throw IOException("Не удалось создать промокод ($lastStatus): ${lastBody.take(240)}")
     }
 
     /** Удаляет промокод из promo_codes. */
@@ -1429,6 +1506,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         // молча откатываемся на набор без неё, профиль всё равно загрузится.
         // Сначала пробуем и last_seen_at, и unlocked_winter_items; если
         // колонки ещё не добавлены в базе — откатываемся без ошибок.
+        val withAdvent = request(
+            "/rest/v1/profiles?$filter&select=$profileColumnsAdvent&limit=1",
+            "GET"
+        )
+        if (withAdvent.first in 200..299) return withAdvent
         val withAt = request(
             "/rest/v1/profiles?$filter&select=$profileColumnsAt&limit=1",
             "GET"
@@ -1604,6 +1686,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 put("password_hash", passwordHash)
             }
             val optional = listOf(
+                "advent_claimed_days",
                 "at_username",
                 "unlocked_winter_items",
                 "selected_badges",
@@ -1766,6 +1849,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         profile.selectedBadges.forEach { selectedJson.put(it.id()) }
         val winterJson = JSONArray()
         profile.unlockedWinterItems.sorted().forEach { winterJson.put(it) }
+        val adventJson = JSONArray()
+        profile.adventClaimedDays.sorted().forEach { adventJson.put(it) }
         return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
@@ -1791,6 +1876,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("selected_badges", selectedJson)
             // text[]: PostgREST принимает JSON-массив строк.
             put("unlocked_winter_items", winterJson)
+            put("advent_claimed_days", adventJson)
         }
     }
 
@@ -1800,6 +1886,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             if (passwordHash != null) payload.put("password_hash", passwordHash)
 
             val optional = listOf(
+                "advent_claimed_days",
                 "at_username",
                 "unlocked_winter_items",
                 "password_hash",
@@ -2698,7 +2785,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             parseStringList(opt("selected_badges")).joinToString(",")
         ),
         lastSeenAt = optString("last_seen_at").trim(),
-        unlockedWinterItems = parseStringList(opt("unlocked_winter_items")).toSet()
+        unlockedWinterItems = parseStringList(opt("unlocked_winter_items")).toSet(),
+        adventClaimedDays = parseStringList(opt("advent_claimed_days")).toSet()
         )
     }
 }

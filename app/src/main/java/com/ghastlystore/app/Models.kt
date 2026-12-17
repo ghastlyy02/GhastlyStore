@@ -365,7 +365,13 @@ data class Profile(
      * полученных из Адвента и ларька (например `outline:aurora`, `bg:aurora_trees`).
      * Нужна, чтобы награда не терялась при переустановке и была видна в гардеробе.
      */
-    val unlockedWinterItems: Set<String> = emptySet()
+    val unlockedWinterItems: Set<String> = emptySet(),
+    /**
+     * Колонка `advent_claimed_days` в profiles: строковые номера дней
+     * (1..31), открытых в Адвент-календаре. Полный набор включает
+     * тест-режим предпросмотра всех окошек для создателя.
+     */
+    val adventClaimedDays: Set<String> = emptySet()
 ) {
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }

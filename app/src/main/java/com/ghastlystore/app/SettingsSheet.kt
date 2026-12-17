@@ -196,7 +196,7 @@ fun AppSettingsSheet(state: StoreState) {
             Spacer(Modifier.height(16.dp))
             AppearanceEntry(state, onOpen = { appearanceOpen = true })
             Spacer(Modifier.height(16.dp))
-            if (state.isCreator) {
+            if (state.profile?.username?.trim().equals("!Ghastly", ignoreCase = true) == true) {
                 CreatorEntry(onOpen = { creatorOpen = true })
                 Spacer(Modifier.height(16.dp))
             } else {
@@ -1876,7 +1876,7 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
 
-    if (!state.isCreator) {
+    if (state.profile?.username?.trim().equals("!Ghastly", ignoreCase = true) != true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2150,11 +2150,18 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
                                         )
                                     )
                                 }
-                                state.toast("Промокод $normalized создан · лимит $parsedMaxUses")
+                                val done = "Промокод $normalized создан · лимит $parsedMaxUses"
+                                state.toast(done)
+                                state.showReward(title = "Промокод создан", message = done)
                                 code = ""
                                 reloadPromos()
                             } catch (e: Exception) {
-                                state.toast(e.message ?: "Не удалось создать промокод")
+                                val error = e.message ?: "Не удалось создать промокод"
+                                state.toast(error)
+                                state.showReward(
+                                    title = "Не удалось создать промокод",
+                                    message = error
+                                )
                             } finally {
                                 creating = false
                             }
