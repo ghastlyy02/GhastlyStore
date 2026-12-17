@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,6 +130,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
     LaunchedEffect(state.profileTab) {
         if (state.supabase.isConfigured) state.loadMyProfile()
+        // Вкладка «Подарки» подтягивает свежие подарки из user_gifts.
+        if (state.profileTab == ProfileTab.GIFTS) state.loadMyGifts()
         // Вкладка «Репосты» всегда перечитывает список: оптимистичные
         // локальные репосты и серверные не должны теряться.
         if (state.profileTab == ProfileTab.REPOSTS) state.refreshMyReposts()
@@ -320,6 +323,23 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 }
 
                 item {
+                    Button(
+                        onClick = { state.openGiftShop() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = PillShape,
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Redeem,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Отправить подарок", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+
+                item {
                     ProfileTabs(
                         current = state.profileTab,
                         onSelect = { state.profileTab = it }
@@ -327,10 +347,16 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 }
 
                 when (state.profileTab) {
-                    ProfileTab.POSTS -> {
+                    ProfileTab.GIFTS -> {
+                        item {
+                            MyGiftsGrid(state = state)
+                        }
                         item {
                             GiftShowcase(state = state)
                         }
+                    }
+
+                    ProfileTab.POSTS -> {
                         item {
                             Button(
                                 onClick = { state.openPostComposer() },
@@ -699,6 +725,141 @@ private fun ProfileInfoCard(
     }
 }
 
+/**
+ * Сетка из 3 колонок с полученными подарками пользователя (как в Telegram):
+ * в левом верхнем углу каждой карточки — мини-аватарка отправителя.
+ */
+@Composable
+private fun MyGiftsGrid(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    val gifts = state.giftsFor(state.userId)
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Подарки",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (gifts.isEmpty()) "пока пусто" else "${gifts.size} шт.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (gifts.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = c.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(c.tertiaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Redeem,
+                            contentDescription = null,
+                            tint = c.onTertiaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Подарков пока нет",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Купите подарок в ларьке или попросите друзей — он появится здесь",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                gifts.chunked(3).forEach { rowGifts ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowGifts.forEach { gift ->
+                            ReceivedGiftCard(gift = gift, modifier = Modifier.weight(1f))
+                        }
+                        repeat(3 - rowGifts.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val item = gift.catalogItem
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(22.dp),
+        color = c.surfaceContainerHigh,
+        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                GiftArtwork(
+                    art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                    size = 72.dp,
+                    imageUrl = item?.imageUrl.orEmpty(),
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                UserAvatar(
+                    avatarUrl = gift.sender_avatar,
+                    name = gift.sender_name.ifBlank { "Аноним" },
+                    size = 22.dp,
+                    shape = AvatarShapeKind.CIRCLE,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item?.name ?: "Подарок",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (gift.message.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = gift.message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 /** Полка полученных подарков: обводки, аксессуары и фоны из ивента. */
 @Composable
 private fun GiftShowcase(state: StoreState) {
@@ -1002,16 +1163,16 @@ private fun ProfileTabs(
         ProfileTab.values().forEach { tab ->
             val selected = tab == current
             val label = when (tab) {
-                ProfileTab.POSTS -> "Подарки"
+                ProfileTab.GIFTS -> "Подарки"
+                ProfileTab.POSTS -> "Посты"
                 ProfileTab.APPS -> "Приложения"
                 ProfileTab.REPOSTS -> "Репосты"
-                else -> tab.label
             }
             val icon = when (tab) {
-                ProfileTab.POSTS -> Icons.Rounded.Redeem
+                ProfileTab.GIFTS -> Icons.Rounded.Redeem
+                ProfileTab.POSTS -> Icons.Rounded.Article
                 ProfileTab.APPS -> Icons.Rounded.Extension
                 ProfileTab.REPOSTS -> Icons.Rounded.Repeat
-                else -> null
             }
             Box(
                 modifier = Modifier

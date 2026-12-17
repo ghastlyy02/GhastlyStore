@@ -157,7 +157,7 @@ sealed class NyReward {
 
 val NyReward.title: String
     get() = when (this) {
-        is NyReward.Tokens -> "$amount снежинок-токенов"
+        is NyReward.Tokens -> "$amount Новогодних жетонов"
         is NyReward.Outline -> outline.title
         is NyReward.Accessory -> accessory.title
         is NyReward.Background -> background.title
@@ -2104,7 +2104,7 @@ fun NewYearEventScreen(state: StoreState) {
                         .padding(horizontal = 16.dp)
                         .padding(top = 14.dp, bottom = 40.dp)
                 ) {
-                    // Шапка с кнопкой закрытия и счётчиком снежинок.
+                    // Шапка с кнопкой закрытия и счётчиком Новогодних жетонов.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -2132,7 +2132,7 @@ fun NewYearEventScreen(state: StoreState) {
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Снежинки за вход, посты, отзывы и Адвент",
+                                text = "Новогодние жетоны за вход, посты, отзывы и Адвент",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2153,6 +2153,21 @@ fun NewYearEventScreen(state: StoreState) {
                                     text = state.nyTokens.toString(),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        if (state.tokens > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) {
+                                Text(
+                                    text = "${state.tokens} Токенов",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -3078,7 +3093,7 @@ private fun NyShopItemCard(
                         text = when {
                             equipped -> "Надето"
                             owned -> "В коллекции"
-                            else -> "Цена: ${item.price} ❄"
+                            else -> "Цена: ${item.price} жетонов"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
@@ -3142,7 +3157,7 @@ private fun NyShopItemCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = if (canBuy) "Купить · ${item.price}" else "Мало ❄",
+                            text = if (canBuy) "Купить · ${item.price}" else "Мало жетонов",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1
@@ -3363,7 +3378,7 @@ private fun NyTryOnOverlay(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = if (state.nyTokens >= item.price) "Купить · ${item.price} ❄" else "Мало ❄",
+                                text = if (state.nyTokens >= item.price) "Купить · ${item.price} жетонов" else "Мало жетонов",
                                 maxLines = 1
                             )
                         }

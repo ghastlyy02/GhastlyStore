@@ -93,6 +93,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
 
     LaunchedEffect(profile.id) {
         state.loadSocial(profile.id)
+        state.loadUserGifts(profile.id)
         // Свежий avatar_url и бейджи из profiles: чужой профиль не должен
         // жить только на локальном кэше текущего пользователя.
         state.refreshPublicProfileNow(profile)
@@ -350,7 +351,10 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                 } else when (tab) {
                     0 -> {
                         item {
-                            PublicGiftShelf(profile = profile)
+                            PublicGiftShelf(
+                                profile = profile,
+                                gifts = state.giftsFor(profile.id)
+                            )
                         }
                         item {
                             Text(
@@ -460,7 +464,7 @@ private fun PublicActionRow(
             container = c.tertiaryContainer,
             content = c.onTertiaryContainer,
             modifier = Modifier.weight(1f),
-            onClick = { state.toast("Подарки пользователям скоро появятся") }
+            onClick = { state.openGiftShop(profile) }
         )
         PublicActionBubble(
             icon = if (following) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
@@ -700,43 +704,77 @@ private fun PublicTabs(current: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun PublicGiftShelf(profile: Profile) {
+private fun PublicGiftShelf(profile: Profile, gifts: List<UserGift>) {
     val c = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = c.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+    if (gifts.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = c.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(c.tertiaryContainer),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Rounded.Redeem,
-                    contentDescription = null,
-                    tint = c.onTertiaryContainer,
-                    modifier = Modifier.size(21.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(c.tertiaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Redeem,
+                        contentDescription = null,
+                        tint = c.onTertiaryContainer,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Подарки пользователя",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Подарки, отправленные @${profile.username}, появятся здесь",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Подарки пользователя",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Подарки, отправленные @${profile.username}, появятся здесь",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
-                )
+        }
+        return
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Подарки",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${gifts.size} шт.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            gifts.chunked(3).forEach { rowGifts ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowGifts.forEach { gift ->
+                        ReceivedGiftCard(gift = gift, modifier = Modifier.weight(1f))
+                    }
+                    repeat(3 - rowGifts.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }

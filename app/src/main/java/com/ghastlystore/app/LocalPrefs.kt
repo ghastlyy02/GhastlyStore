@@ -33,6 +33,8 @@ object LocalPrefs {
     private const val KEY_APP_ICON = "app_icon_alias"
     private const val KEY_SNOWFALL = "new_year_snowfall"
     private const val KEY_NY_TOKENS = "ny_tokens"
+    private const val KEY_TOKENS = "tokens"
+    private const val KEY_RECEIVED_GIFTS = "received_gifts_json"
     private const val KEY_NY_OWNED = "ny_owned"
     private const val KEY_NY_OUTLINE = "ny_outline"
     private const val KEY_NY_ACCESSORY = "ny_accessory"
@@ -371,7 +373,62 @@ object LocalPrefs {
         }
     }
 
-    // ---------- Новогодний ивент: снежинки, коллекция и Адвент ----------
+    // ---------- Токены и подарки ----------
+
+    /** Токены (tokens) — редкая постоянная валюта за промокоды и Адвент. */
+    fun tokens(context: Context): Int =
+        prefs(context).getInt(KEY_TOKENS, 0).coerceAtLeast(0)
+
+    fun setTokens(context: Context, value: Int) {
+        prefs(context).edit().putInt(KEY_TOKENS, value.coerceAtLeast(0)).apply()
+    }
+
+    /** Полученные подарки (UserGift) в JSON — работают и без сети. */
+    fun receivedGifts(context: Context): List<UserGift> {
+        val raw = prefs(context).getString(KEY_RECEIVED_GIFTS, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val result = ArrayList<UserGift>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            val giftId = obj.optString("gift_id")
+            val receiverId = obj.optString("receiver_id")
+            if (id.isBlank() || giftId.isBlank() || receiverId.isBlank()) continue
+            result += UserGift(
+                id = id,
+                gift_id = giftId,
+                sender_id = obj.optString("sender_id"),
+                sender_avatar = obj.optString("sender_avatar"),
+                sender_name = obj.optString("sender_name"),
+                receiver_id = receiverId,
+                message = obj.optString("message"),
+                created_at = obj.optString("created_at")
+            )
+        }
+        return result
+    }
+
+    fun setReceivedGifts(context: Context, gifts: List<UserGift>) {
+        val array = JSONArray()
+        gifts.forEach { gift ->
+            array.put(
+                JSONObject().apply {
+                    put("id", gift.id)
+                    put("gift_id", gift.gift_id)
+                    put("sender_id", gift.sender_id)
+                    put("sender_avatar", gift.sender_avatar)
+                    put("sender_name", gift.sender_name)
+                    put("receiver_id", gift.receiver_id)
+                    put("message", gift.message)
+                    put("created_at", gift.created_at)
+                }
+            )
+        }
+        prefs(context).edit().putString(KEY_RECEIVED_GIFTS, array.toString()).apply()
+    }
+
+    // ---------- Новогодний ивент: жетоны, коллекция и Адвент ----------
     fun nyTokens(context: Context): Int =
         prefs(context).getInt(KEY_NY_TOKENS, 30)
 

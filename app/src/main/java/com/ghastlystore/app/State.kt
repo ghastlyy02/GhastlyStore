@@ -84,6 +84,7 @@ data class PublishRequest(
 /** Вкладки внутри профиля. */
 enum class ProfileTab(val label: String) {
     POSTS("Посты"),
+    GIFTS("Подарки"),
     REPOSTS("Репосты"),
     APPS("Игры и приложения")
 }
@@ -148,8 +149,17 @@ class StoreState(
     // Новогодний снегопад поверх всех экранов (до 8 января включительно).
     var snowfallEnabled by mutableStateOf(LocalPrefs.snowfallEnabled(context))
 
-    // Новогодний ивент: снежинки-токены, коллекция и выбранные косметические предметы.
+    // Новогодний ивент: Новогодние жетоны (winter_tokens) тратятся в ларьке.
     var nyTokens by mutableStateOf(LocalPrefs.nyTokens(context))
+    val winterTokens: Int get() = nyTokens
+    // Токены (tokens) — редкая постоянная валюта: промокоды и редкие награды Адвента.
+    var tokens by mutableStateOf(LocalPrefs.tokens(context))
+    // Подарки: полученные текущим пользователем и кэш по id профиля.
+    var receivedGifts by mutableStateOf(LocalPrefs.receivedGifts(context))
+    val giftsByUser = mutableStateMapOf<String, List<UserGift>>()
+    var giftShopOpen by mutableStateOf(false)
+    var giftShopTarget by mutableStateOf<Profile?>(null)
+    var giftSending by mutableStateOf(false)
     var nyOwned by mutableStateOf(LocalPrefs.nyOwned(context))
     var nyOutline by mutableStateOf(NyOutline.from(LocalPrefs.nyOutline(context)))
     var nyAccessory by mutableStateOf(NyAccessory.from(LocalPrefs.nyAccessory(context)))
@@ -822,6 +832,7 @@ class StoreState(
             applyLikedKeys(likedKeys)
             refreshMyApps()
             syncLikedKeys()
+            loadMyGifts()
         } catch (e: Exception) {
             // работаем с локальным кэшем
         }
@@ -1353,13 +1364,21 @@ class StoreState(
         )
     }
 
+    /** Новогодние жетоны (winter_tokens) — валюта новогоднего ларька. */
     private fun addNyTokens(amount: Int) {
         val next = (nyTokens + amount).coerceAtLeast(0)
         nyTokens = next
         LocalPrefs.setNyTokens(context, next)
     }
 
-    /** Ежедневный снежинки-токен за вход в приложение в период ивента. */
+    /** Токены (tokens) — редкая постоянная валюта. */
+    private fun addTokens(amount: Int) {
+        val next = (tokens + amount).coerceAtLeast(0)
+        tokens = next
+        LocalPrefs.setTokens(context, next)
+    }
+
+    /** Ежедневные Новогодние жетоны за вход в приложение в период ивента. */
     private fun awardNyLoginTokens() {
         if (!isNewYearEventActive()) return
         val today = LocalDate.now().toString()
@@ -1453,7 +1472,13 @@ class StoreState(
             nyOwned = nyOwned + itemId
         }
         persistNyCosmetics()
-        toast("Награда получена: ${day.reward.title}")
+        // Редко и по чуть-чуть: по воскресеньям в Адвенте падает 1 Токен.
+        val bonusToken = day.date.dayOfWeek.value == 7
+        if (bonusToken) addTokens(1)
+        toast(
+            "Награда получена: ${day.reward.title}" +
+                if (bonusToken) " · +1 Токен" else ""
+        )
     }
 
     /** ID предмета из награды для коллекции `nyOwned` / `unlocked_winter_items`. */
@@ -1471,7 +1496,7 @@ class StoreState(
     fun buyNyItem(item: NyShopItem): Boolean {
         if (item.id in nyOwned) return true
         if (nyTokens < item.price) {
-            toast("Не хватает ${item.price - nyTokens} снежинок-токенов")
+            toast("Не хватает ${item.price - nyTokens} новогодних жетонов")
             return false
         }
         addNyTokens(-item.price)
@@ -1504,6 +1529,168 @@ class StoreState(
                 nyAccessory = NyAccessory.NONE
         }
         persistNyCosmetics()
+    }
+
+    /** Полученные подарки: локальный кэш + облако (user_gifts). */
+    fun loadMyGifts() {
+        val local = LocalPrefs.receivedGifts(context)
+        val cached = receivedGifts + local
+        if (cached.isNotEmpty()) {
+            receivedGifts = cached.distinctBy { it.id }.sortedByDescending { it.created_at }
+            LocalPrefs.setReceivedGifts(context, receivedGifts)
+        }
+        if (!supabase.isConfigured || userId.isBlank()) return
+        scope.launch {
+            try {
+                val remote = withContext(Dispatchers.IO) {
+                    supabase.fetchUserGifts(userId)
+                }
+                if (remote.isNotEmpty()) {
+                    val merged = (remote + receivedGifts)
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.created_at }
+                    receivedGifts = merged
+                    giftsByUser[userId] = merged
+                    LocalPrefs.setReceivedGifts(context, merged)
+                }
+            } catch (e: Exception) {
+                // Локальный кэш подарков остаётся доступен без сети.
+            }
+        }
+    }
+
+    /** Загружает подарки для чужого профиля и кэширует их по receiver_id. */
+    fun loadUserGifts(receiverId: String) {
+        if (receiverId.isBlank()) return
+        if (receiverId == userId) {
+            giftsByUser[receiverId] = receivedGifts
+        } else {
+            val local = LocalPrefs.receivedGifts(context)
+                .filter { it.receiver_id == receiverId }
+            val existing = giftsByUser[receiverId].orEmpty()
+            if (local.isNotEmpty() || existing.isNotEmpty()) {
+                giftsByUser[receiverId] = (existing + local).distinctBy { it.id }
+            }
+        }
+        if (!supabase.isConfigured) return
+        scope.launch {
+            try {
+                val remote = withContext(Dispatchers.IO) {
+                    supabase.fetchUserGifts(receiverId)
+                }
+                if (remote.isNotEmpty()) {
+                    val merged = (remote + giftsByUser[receiverId].orEmpty())
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.created_at }
+                    giftsByUser[receiverId] = merged
+                }
+            } catch (e: Exception) {
+                // Показываем то, что уже есть локально.
+            }
+        }
+    }
+
+    /** Подарки, полученные пользователем [receiverId] (для сетки в профиле). */
+    fun giftsFor(receiverId: String): List<UserGift> =
+        if (receiverId == userId) {
+            receivedGifts.ifEmpty { giftsByUser[receiverId].orEmpty() }
+                .ifEmpty { LocalPrefs.receivedGifts(context).filter { it.receiver_id == receiverId } }
+        } else {
+            giftsByUser[receiverId] ?: LocalPrefs.receivedGifts(context)
+                .filter { it.receiver_id == receiverId }
+        }
+
+    fun openGiftShop(target: Profile? = null) {
+        giftShopTarget = target?.takeIf { it.id != userId }
+        giftShopOpen = true
+    }
+
+    fun closeGiftShop() {
+        if (giftSending) return
+        giftShopOpen = false
+        giftShopTarget = null
+    }
+
+    private fun persistGift(gift: UserGift, receiverId: String) {
+        if (receiverId == userId) {
+            receivedGifts = (receivedGifts + gift)
+                .distinctBy { it.id }
+                .sortedByDescending { it.created_at }
+            LocalPrefs.setReceivedGifts(context, receivedGifts)
+            giftsByUser[userId] = receivedGifts
+        }
+        val cached = giftsByUser[receiverId].orEmpty()
+        if (receiverId != userId || cached.isNotEmpty()) {
+            giftsByUser[receiverId] = (cached + gift)
+                .distinctBy { it.id }
+                .sortedByDescending { it.created_at }
+        }
+        if (supabase.isConfigured) {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { supabase.insertUserGift(gift) } }
+            }
+        }
+    }
+
+    /** Покупка подарка себе в коллекцию за Токены. */
+    fun buyGiftForSelf(item: GiftCatalogItem, message: String = ""): Boolean {
+        if (giftSending) return false
+        if (tokens < item.priceTokens) {
+            toast("Не хватает ${item.priceTokens - tokens} Токенов")
+            return false
+        }
+        val me = profile
+        if (sessionId == null && me == null) {
+            toast("Сначала войдите в аккаунт")
+            return false
+        }
+        addTokens(-item.priceTokens)
+        val gift = UserGift(
+            id = "gift-${userId}-${System.currentTimeMillis().toString(36)}-" +
+                (System.nanoTime() % 1000L).toString().padStart(3, '0'),
+            gift_id = item.id,
+            sender_id = userId,
+            sender_avatar = me?.avatarUrl.orEmpty(),
+            sender_name = me?.displayName ?: "Вы",
+            receiver_id = userId,
+            message = message.trim().take(160),
+            created_at = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString()
+        )
+        persistGift(gift, userId)
+        toast("Подарок «${item.name}» добавлен в коллекцию")
+        return true
+    }
+
+    /** Покупка подарка и отправка другому пользователю с подписью. */
+    fun sendGift(item: GiftCatalogItem, receiver: Profile, message: String): Boolean {
+        if (giftSending) return false
+        if (receiver.id == userId) return buyGiftForSelf(item, message)
+        if (tokens < item.priceTokens) {
+            toast("Не хватает ${item.priceTokens - tokens} Токенов")
+            return false
+        }
+        val me = profile
+        if (sessionId == null && me == null) {
+            toast("Сначала войдите в аккаунт")
+            return false
+        }
+        giftSending = true
+        addTokens(-item.priceTokens)
+        val gift = UserGift(
+            id = "gift-${userId}-${System.currentTimeMillis().toString(36)}-" +
+                (System.nanoTime() % 1000L).toString().padStart(3, '0'),
+            gift_id = item.id,
+            sender_id = userId,
+            sender_avatar = me?.avatarUrl.orEmpty(),
+            sender_name = me?.displayName ?: "Аноним",
+            receiver_id = receiver.id,
+            message = message.trim().take(160),
+            created_at = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString()
+        )
+        persistGift(gift, receiver.id)
+        giftSending = false
+        toast("Подарок «${item.name}» отправлен пользователю ${receiver.displayName}")
+        return true
     }
 
     fun openFunZone() {
@@ -2013,7 +2200,10 @@ class StoreState(
                 when (promo.rewardType) {
                     "badge" -> grantCosmeticBadge(promo.rewardValue, latest)
                     "banner" -> grantPanelBanner(promo.rewardValue, latest)
-                    else -> promoMessage = "Промокоды выдают только бейджи и фоны"
+                    "tokens", "token" -> grantPromoTokens(promo.rewardValue, winter = false)
+                    "winter_tokens", "winter_token", "winter" ->
+                        grantPromoTokens(promo.rewardValue, winter = true)
+                    else -> promoMessage = "Промокоды выдают только бейджи, фоны и токены"
                 }
             } catch (t: Throwable) {
                 promoMessage = "Не удалось проверить промокод: " +
@@ -2021,6 +2211,20 @@ class StoreState(
             } finally {
                 promoBusy = false
             }
+        }
+    }
+
+    /** Токены или Новогодние жетоны из промокода. */
+    private fun grantPromoTokens(rawValue: String, winter: Boolean) {
+        val amount = rawValue.trim().toIntOrNull()?.coerceIn(1, 100_000) ?: 1
+        if (winter) {
+            addNyTokens(amount)
+            promoMessage = "Вам начислено $amount Новогодних жетонов"
+            toast("+$amount Новогодних жетонов")
+        } else {
+            addTokens(amount)
+            promoMessage = "Вам начислено $amount Токенов"
+            toast("+$amount Токенов")
         }
     }
 

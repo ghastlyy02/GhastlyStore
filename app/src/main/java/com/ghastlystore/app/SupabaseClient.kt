@@ -2172,6 +2172,62 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         }
     }
 
+    // ------------------------------------------------------------------ подарки
+
+    /** Полученные подарки пользователя из таблицы user_gifts. */
+    suspend fun fetchUserGifts(receiverId: String): List<UserGift> =
+        withContext(Dispatchers.IO) {
+            if (receiverId.isBlank()) return@withContext emptyList()
+            val (code, body) = request(
+                "/rest/v1/user_gifts?receiver_id=eq.${enc(receiverId)}" +
+                    "&select=*&order=created_at.desc&limit=300",
+                "GET"
+            )
+            if (code !in 200..299) return@withContext emptyList()
+            val array = if (body.isBlank()) JSONArray() else JSONArray(body)
+            val result = ArrayList<UserGift>(array.length())
+            for (index in 0 until array.length()) {
+                val row = array.optJSONObject(index) ?: continue
+                val id = row.optString("id")
+                val giftId = row.optString("gift_id")
+                val receiver = row.optString("receiver_id")
+                if (id.isBlank() || giftId.isBlank() || receiver.isBlank()) continue
+                result += UserGift(
+                    id = id,
+                    gift_id = giftId,
+                    sender_id = row.optString("sender_id"),
+                    sender_avatar = row.optString("sender_avatar"),
+                    sender_name = row.optString("sender_name"),
+                    receiver_id = receiver,
+                    message = row.optString("message"),
+                    created_at = row.optString("created_at")
+                )
+            }
+            result
+        }
+
+    /** Сохраняет отправленный/купленный подарок в user_gifts. */
+    suspend fun insertUserGift(gift: UserGift): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("id", gift.id)
+            put("gift_id", gift.gift_id)
+            put("sender_id", gift.sender_id)
+            put("sender_avatar", gift.sender_avatar)
+            put("sender_name", gift.sender_name)
+            put("receiver_id", gift.receiver_id)
+            put("message", gift.message)
+            put("created_at", gift.created_at)
+        }
+        val (code, body) = request(
+            "/rest/v1/user_gifts",
+            "POST",
+            payload.toString(),
+            prefer = "return=minimal"
+        )
+        if (code in 200..299) return@withContext true
+        throw IOException("user_gifts ($code): ${body.take(180)}")
+    }
+
     // ------------------------------------------------------------------ HTTP
 
     private fun request(

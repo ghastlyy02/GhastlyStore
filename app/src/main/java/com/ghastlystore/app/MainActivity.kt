@@ -201,6 +201,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         state.appSettingsOpen ||
         state.profileSettingsOpen ||
         state.nyEventOpen ||
+        state.giftShopOpen ||
         state.funZoneOpen ||
         state.showOwnerBadge ||
         state.tab != AppTab.APPS
@@ -258,6 +259,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.postComposerOpen -> state.postComposerOpen = false
             state.repostTarget != null -> state.repostTarget = null
             state.nyEventOpen -> state.nyEventOpen = false
+            state.giftShopOpen -> state.closeGiftShop()
             state.funZoneOpen -> state.funZoneOpen = false
             state.appSettingsOpen -> state.appSettingsOpen = false
             state.profileSettingsOpen -> state.profileSettingsOpen = false
@@ -491,6 +493,10 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 
     if (state.nyEventOpen) {
         NewYearEventScreen(state)
+    }
+
+    if (state.giftShopOpen) {
+        GiftShopSheet(state)
     }
 
     if (state.funZoneOpen) {

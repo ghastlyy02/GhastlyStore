@@ -1112,6 +1112,21 @@ private fun SettingsGrid(
                 onClick = onToggleAutoplay
             )
         }
+        SettingsTile(
+            title = "Ларёк подарков",
+            subtitle = "${state.tokens} Токенов · витрина меняется каждые 4 часа",
+            icon = Icons.Rounded.Redeem,
+            container = c.tertiaryContainer.copy(alpha = 0.75f),
+            contentColor = c.onTertiaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp),
+            badge = "Подарки",
+            onClick = {
+                state.appSettingsOpen = false
+                state.openGiftShop()
+            }
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)

@@ -427,6 +427,135 @@ data class Profile(
     }
 }
 
+/**
+ * Подарок пользователю (таблица user_gifts в Supabase).
+ * Поля названы как колонки таблицы, чтобы JSON-маппинг был прямым.
+ */
+data class UserGift(
+    val id: String,
+    val gift_id: String,
+    val sender_id: String,
+    val sender_avatar: String = "",
+    val sender_name: String = "",
+    val receiver_id: String,
+    val message: String = "",
+    val created_at: String = ""
+) {
+    /** Карточка подарка из каталога (null — если подарок удалён из каталога). */
+    val catalogItem: GiftCatalogItem? get() = GiftCatalog.byId(gift_id)
+}
+
+/** Векторная картинка подарка. PNG-подарки используют imageUrl в GiftCatalogItem. */
+enum class GiftArt(val id: String) {
+    CRYSTAL_HEART("crystal_heart"),
+    GOLD_CROWN("gold_crown"),
+    SPACE_GHOST("space_ghost"),
+    NEON_CRYSTAL("neon_crystal"),
+    HOLIDAY_CAKE("holiday_cake"),
+    DIAMOND_CUP("diamond_cup")
+}
+
+/**
+ * Подарок в каталоге: цена в токенах, векторная картинка или PNG.
+ * Чтобы добавить новый подарок, достаточно новой записи в GiftCatalog.items.
+ */
+data class GiftCatalogItem(
+    val id: String,
+    val name: String,
+    val description: String,
+    val priceTokens: Int,
+    val art: GiftArt,
+    /** Зарезервировано под будущие PNG-подарки; для вектора пусто. */
+    val imageUrl: String = "",
+    /** Редкость для акцента карточки: "common", "rare", "epic", "legendary". */
+    val rarity: String = "common"
+)
+
+/**
+ * Каталог подарков и витрина ларька.
+ * Витрина меняется каждые 4 часа: slotIndex = epochSeconds / 14400.
+ */
+object GiftCatalog {
+    /** Период обновления ларька — 4 часа. */
+    const val SHOP_PERIOD_SECONDS: Long = 4L * 60L * 60L
+
+    /** Сколько подарков показывается в ларьке за один слот. */
+    const val SHOP_SLOT_SIZE: Int = 4
+
+    val items: List<GiftCatalogItem> = listOf(
+        GiftCatalogItem(
+            id = "crystal_heart",
+            name = "Хрустальное сердце",
+            description = "Прозрачное сердце с мягким внутренним сиянием.",
+            priceTokens = 25,
+            art = GiftArt.CRYSTAL_HEART,
+            rarity = "rare"
+        ),
+        GiftCatalogItem(
+            id = "gold_crown",
+            name = "Золотая корона",
+            description = "Корона для тех, кто всегда на высоте.",
+            priceTokens = 40,
+            art = GiftArt.GOLD_CROWN,
+            rarity = "epic"
+        ),
+        GiftCatalogItem(
+            id = "space_ghost",
+            name = "Космический призрак",
+            description = "Маленький дух в шлеме, прилетевший с орбиты.",
+            priceTokens = 30,
+            art = GiftArt.SPACE_GHOST,
+            rarity = "rare"
+        ),
+        GiftCatalogItem(
+            id = "neon_crystal",
+            name = "Неоновый кристалл",
+            description = "Яркий кристалл с неоновой подсветкой граней.",
+            priceTokens = 20,
+            art = GiftArt.NEON_CRYSTAL,
+            rarity = "common"
+        ),
+        GiftCatalogItem(
+            id = "holiday_cake",
+            name = "Праздничный торт",
+            description = "Свежий торт со свечкой — просто так, для настроения.",
+            priceTokens = 15,
+            art = GiftArt.HOLIDAY_CAKE,
+            rarity = "common"
+        ),
+        GiftCatalogItem(
+            id = "diamond_cup",
+            name = "Алмазный кубок",
+            description = "Главный приз за победу в чём угодно.",
+            priceTokens = 50,
+            art = GiftArt.DIAMOND_CUP,
+            rarity = "legendary"
+        )
+    )
+
+    fun byId(id: String): GiftCatalogItem? =
+        items.firstOrNull { it.id == id.trim().lowercase(Locale.US) }
+
+    /** Номер 4-часового слота ларька. */
+    fun slotIndex(epochSeconds: Long = System.currentTimeMillis() / 1000L): Long =
+        epochSeconds / SHOP_PERIOD_SECONDS
+
+    /** Сколько секунд осталось до следующего обновления ассортимента. */
+    fun secondsUntilRefresh(nowMs: Long = System.currentTimeMillis()): Long {
+        val nowSec = nowMs / 1000L
+        val nextBoundary = (slotIndex(nowSec) + 1L) * SHOP_PERIOD_SECONDS
+        return (nextBoundary - nowSec).coerceAtLeast(0L)
+    }
+
+    /** Четыре подарка текущего слота — детерминированно меняются каждые 4 часа. */
+    fun shopItems(epochSeconds: Long = System.currentTimeMillis() / 1000L): List<GiftCatalogItem> {
+        if (items.isEmpty()) return emptyList()
+        val count = SHOP_SLOT_SIZE.coerceAtMost(items.size)
+        val start = ((slotIndex(epochSeconds) * 2L) % items.size).toInt()
+        return (0 until count).map { offset -> items[(start + offset) % items.size] }
+    }
+}
+
 /** Счётчики и состояние подписки для мини-карточки и профиля. */
 data class SocialStats(
     val followers: Int = 0,
