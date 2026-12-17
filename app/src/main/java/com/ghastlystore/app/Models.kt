@@ -106,11 +106,14 @@ enum class CardColor(
 val PastelTitleColor: Color = Color(0xFF1C1B1F)
 val PastelBodyColor: Color = Color(0xFF49454F)
 
-/** Три темы Material You. */
+/** Шесть цветных тем Material You. */
 enum class UiTheme(val label: String, val id: String, val subtitle: String) {
     OCEAN("Pixel Ocean", "ocean", "Сине-мятная прохлада"),
     LAVENDER("Pixel Lavender", "lavender", "Пастельная сирень"),
-    MATCHA("Pixel Matcha", "matcha", "Оливково-персиковый уют");
+    MATCHA("Pixel Matcha", "matcha", "Оливково-персиковый уют"),
+    CORAL("Pixel Coral", "coral", "Кораллово-розовый закат"),
+    SKY("Pixel Sky", "sky", "Небесно-голубой бриз"),
+    HONEY("Pixel Honey", "honey", "Тёплый медово-золотой");
 
     companion object {
         fun from(raw: String): UiTheme =
@@ -326,8 +329,8 @@ enum class UiMode(val label: String, val id: String) {
  * Expressive — крупные асимметричные формы и мягкие градиенты.
  */
 enum class UiStyle(val label: String, val id: String, val subtitle: String) {
-    MD3("MD3", "md3", "Спокойный Material 3"),
-    GLASS("Glass", "glass", "Прозрачное стекло"),
+    MD3("Material You", "md3", "Спокойный Material 3"),
+    GLASS("Liquid Glass", "glass", "Прозрачное стекло"),
     EXPRESSIVE("Expressive", "expressive", "Крупные живые формы");
 
     companion object {

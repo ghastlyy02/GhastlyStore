@@ -83,6 +83,11 @@ object LocalPrefs {
         prefs(context).edit().putString(KEY_UI_MODE, mode.id).apply()
     }
 
+    /** Быстрый переключатель «Светлая / Тёмная»: пишет явный выбор в UiMode. */
+    fun setDarkMode(context: Context, dark: Boolean) {
+        setUiMode(context, if (dark) UiMode.DARK else UiMode.LIGHT)
+    }
+
     fun uiStyle(context: Context): UiStyle =
         UiStyle.from(prefs(context).getString(KEY_UI_STYLE, UiStyle.MD3.id) ?: UiStyle.MD3.id)
 

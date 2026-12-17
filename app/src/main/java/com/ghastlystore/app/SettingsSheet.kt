@@ -15,6 +15,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Face
@@ -125,10 +127,14 @@ fun AppSettingsSheet(state: StoreState) {
     )
     val context = state.context
     val scope = rememberCoroutineScope()
-    val dismiss = { state.appSettingsOpen = false }
     val scroll = rememberScrollState()
 
     var confirmLogout by remember { mutableStateOf(false) }
+    var appearanceOpen by remember { mutableStateOf(false) }
+    // Системный «назад» на вкладке «Оформление» возвращает к списку настроек.
+    val dismiss = {
+        if (appearanceOpen) appearanceOpen = false else state.appSettingsOpen = false
+    }
     var aboutOpen by remember { mutableStateOf(false) }
     var avatarOpen by remember { mutableStateOf(false) }
     var passwordOpen by remember { mutableStateOf(false) }
@@ -147,6 +153,12 @@ fun AppSettingsSheet(state: StoreState) {
         dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
+        if (appearanceOpen) {
+            AppearanceSettingsPage(
+                state = state,
+                onBack = { appearanceOpen = false }
+            )
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -173,9 +185,7 @@ fun AppSettingsSheet(state: StoreState) {
             Spacer(Modifier.height(10.dp))
             SettingsHero(state)
             Spacer(Modifier.height(16.dp))
-            AppearanceBento(state)
-            Spacer(Modifier.height(16.dp))
-            AppIconBento(state)
+            AppearanceEntry(state, onOpen = { appearanceOpen = true })
             Spacer(Modifier.height(20.dp))
             SectionLabel(
                 title = "Полезные настройки",
@@ -217,9 +227,6 @@ fun AppSettingsSheet(state: StoreState) {
                     state.openNyEvent()
                 }
             )
-            Spacer(Modifier.height(10.dp))
-            SnowToggleRow(state)
-
             Spacer(Modifier.height(18.dp))
             PromoCard(state = state)
 
@@ -250,6 +257,7 @@ fun AppSettingsSheet(state: StoreState) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
         }
     }
 
@@ -376,13 +384,26 @@ private fun SettingsHero(state: StoreState) {
             }
 
             Spacer(Modifier.height(4.dp))
-            CookieAvatar(
-                imageUrl = "",
-                name = "G",
-                size = 64.dp,
-                shape = AvatarShapeKind.COOKIE,
-                spin = false
-            )
+            // Внутри фигуры-печеньки — настоящая иконка приложения, а не буква.
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(AvatarShape(AvatarShapeKind.COOKIE))
+                    .background(
+                        Brush.linearGradient(listOf(c.primary, c.tertiary))
+                    )
+                    .border(
+                        width = 2.dp,
+                        color = c.surface.copy(alpha = 0.85f),
+                        shape = AvatarShape(AvatarShapeKind.COOKIE)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                LauncherIconPreview(
+                    resId = R.mipmap.ic_launcher_default,
+                    size = 64.dp
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -448,88 +469,277 @@ private fun TelegramPill(onClick: () -> Unit) {
 
 // ----------------------------------------------------------- оформление
 
+/** Карточка-вход в отдельный экран «Оформление» из главного списка настроек. */
 @Composable
-private fun AppearanceBento(state: StoreState) {
+private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val modeLabel = when (state.uiMode) {
+        UiMode.LIGHT -> "светлая"
+        UiMode.DARK -> "тёмная"
+        UiMode.SYSTEM -> "как в системе"
+    }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick(onOpen),
+        shape = RoundedCornerShape(26.dp),
         color = c.surfaceContainerHigh
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(AvatarShape(AvatarShapeKind.COOKIE))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(c.primaryContainer, c.tertiaryContainer)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Aa",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                        color = c.onPrimaryContainer
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(AvatarShape(AvatarShapeKind.COOKIE))
+                    .background(
+                        Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Aa",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                    color = c.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Оформление",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "${state.theme.label} · $modeLabel · иконка и снег",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = "Открыть оформление",
+                tint = c.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** Отдельная вкладка «Оформление»: тема, 6 палитр, стиль, иконка и снег. */
+@Composable
+private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val systemDark = isSystemInDarkTheme()
+    val darkActive = when (state.uiMode) {
+        UiMode.DARK -> true
+        UiMode.LIGHT -> false
+        UiMode.SYSTEM -> systemDark
+    }
+    val scroll = rememberScrollState()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .blockSheetDrag()
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp)
+            .padding(top = 12.dp, bottom = 30.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(40.dp)
+                    .springClick(onBack),
+                shape = CircleShape,
+                color = c.surfaceContainerHigh,
+                contentColor = c.onSurface
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.ArrowBack,
+                        contentDescription = "Назад",
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Оформление",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Тема, палитра, стиль и иконка приложения",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = c.surfaceContainerHigh
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Оформление",
+                        text = if (darkActive) "Тёмная тема" else "Светлая тема",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Палитра Pixel и стиль интерфейса",
+                        text = if (darkActive) {
+                            "Тёмные поверхности по всему приложению"
+                        } else {
+                            "Светлые поверхности по всему приложению"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = c.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        UiTheme.values().forEach { theme ->
-                            PaletteDot(
-                                theme = theme,
-                                selected = state.theme == theme,
-                                onClick = { state.selectTheme(theme) }
-                            )
-                        }
-                    }
                 }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = darkActive,
+                    onCheckedChange = { dark ->
+                        state.selectUiMode(if (dark) UiMode.DARK else UiMode.LIGHT)
+                    }
+                )
             }
+        }
 
-            Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
+        SectionLabel(
+            title = "Цветовая палитра",
+            subtitle = "6 тем Material You — применяются сразу"
+        )
+        Spacer(Modifier.height(10.dp))
+        UiTheme.values().toList().chunked(2).forEach { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                UiStyle.values().forEach { style ->
-                    StyleChip(
-                        style = style,
-                        active = style == UiStyle.MD3,
-                        locked = style != UiStyle.MD3,
-                        onClick = {
-                            if (style == UiStyle.MD3) {
-                                state.selectUiStyle(UiStyle.MD3)
-                            } else {
-                                state.toast("Стиль «${style.label}» скоро появится")
-                            }
-                        },
+                pair.forEach { theme ->
+                    ThemePaletteCard(
+                        theme = theme,
+                        selected = state.theme == theme,
+                        onClick = { state.selectTheme(theme) },
                         modifier = Modifier.weight(1f)
                     )
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Material You уже включён. Glass и Expressive готовим к следующему обновлению.",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.onSurfaceVariant
-            )
+        }
 
+        Spacer(Modifier.height(8.dp))
+        SectionLabel(
+            title = "Стиль интерфейса",
+            subtitle = "Material You уже активен"
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            UiStyle.values().forEach { style ->
+                StyleChip(
+                    style = style,
+                    active = style == UiStyle.MD3,
+                    locked = style != UiStyle.MD3,
+                    onClick = {
+                        if (style == UiStyle.MD3) {
+                            state.selectUiStyle(UiStyle.MD3)
+                        } else {
+                            state.toast("Стиль «${style.label}» скоро появится")
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Expressive и Liquid Glass готовим к следующему обновлению.",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(18.dp))
+        AppIconBento(state)
+
+        Spacer(Modifier.height(16.dp))
+        SnowToggleRow(state)
+    }
+}
+
+@Composable
+private fun ThemePaletteCard(
+    theme: UiTheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.springClick(onClick),
+        shape = RoundedCornerShape(22.dp),
+        color = if (selected) c.primaryContainer.copy(alpha = 0.55f) else c.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) c.primary else c.outlineVariant.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    paletteColors(theme).forEach { color ->
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (selected) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = "Выбрана",
+                        tint = c.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = theme.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = theme.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -727,6 +937,9 @@ private fun paletteColors(theme: UiTheme): List<Color> = when (theme) {
     UiTheme.OCEAN -> listOf(Color(0xFF006A60), Color(0xFF3D6473), Color(0xFF9FF2E4))
     UiTheme.LAVENDER -> listOf(Color(0xFF6750A4), Color(0xFF7D5260), Color(0xFFEADDFF))
     UiTheme.MATCHA -> listOf(Color(0xFF53622F), Color(0xFF7E5636), Color(0xFFD7E8AE))
+    UiTheme.CORAL -> listOf(Color(0xFF9C4146), Color(0xFF8B5000), Color(0xFFFFDADA))
+    UiTheme.SKY -> listOf(Color(0xFF0B57D0), Color(0xFF00639B), Color(0xFFD3E3FD))
+    UiTheme.HONEY -> listOf(Color(0xFF7A5900), Color(0xFF4A6363), Color(0xFFFFDF9E))
 }
 
 @Composable

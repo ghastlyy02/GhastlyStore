@@ -92,8 +92,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -238,6 +240,8 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                     }
                 )
         ) {
+            // Мягкие геометрические узоры Material You на фоне чата.
+            ChatBackdrop(modifier = Modifier.fillMaxSize())
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -259,10 +263,10 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 10.dp,
-                                bottom = 14.dp
+                                start = 14.dp,
+                                end = 14.dp,
+                                top = 12.dp,
+                                bottom = 16.dp
                             )
                         ) {
                             items(entries, key = { it.key }) { entry ->
@@ -678,15 +682,97 @@ private fun DayDividerContent(label: String) {
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
             )
+        }
+    }
+}
+
+/**
+ * Фон переписки в духе Google Pixel / Material You: мягкие геометрические
+ * фигуры в тональных цветах палитры — большие круги, повёрнутые квадраты
+ * и редкие точки. Рисуется с низкой прозрачностью, чтобы текст читался.
+ */
+@Composable
+private fun ChatBackdrop(modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val dark = c.background.luminance() < 0.5f
+    val baseAlpha = if (dark) 0.55f else 1f
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        // Верхний правый тёплый круг.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    c.primaryContainer.copy(alpha = 0.55f * baseAlpha),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.92f, h * 0.10f),
+                radius = w * 0.62f
+            ),
+            radius = w * 0.62f,
+            center = Offset(w * 0.92f, h * 0.10f)
+        )
+
+        // Нижний левый прохладный круг.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    c.tertiaryContainer.copy(alpha = 0.50f * baseAlpha),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.05f, h * 0.86f),
+                radius = w * 0.70f
+            ),
+            radius = w * 0.70f,
+            center = Offset(w * 0.05f, h * 0.86f)
+        )
+
+        // Мягкий повёрнутый квадрат в центре (ромб-«лепесток»).
+        val side = w * 0.34f
+        rotate(degrees = 24f, pivot = Offset(w * 0.70f, h * 0.44f)) {
+            drawRoundRect(
+                color = c.secondaryContainer.copy(alpha = 0.42f * baseAlpha),
+                topLeft = Offset(w * 0.70f - side / 2f, h * 0.44f - side / 2f),
+                size = Size(side, side),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(side * 0.26f)
+            )
+        }
+
+        // Маленький контрастный ромб ближе к левому краю.
+        val small = w * 0.18f
+        rotate(degrees = -18f, pivot = Offset(w * 0.22f, h * 0.30f)) {
+            drawRoundRect(
+                color = c.primary.copy(alpha = 0.07f * baseAlpha + if (dark) 0.05f else 0f),
+                topLeft = Offset(w * 0.22f - small / 2f, h * 0.30f - small / 2f),
+                size = Size(small, small),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(small * 0.30f)
+            )
+        }
+
+        // Редкая сетка точек — как узор Material You Wallpaper.
+        val dotColor = c.onSurface.copy(alpha = if (dark) 0.08f else 0.06f)
+        val cols = 6
+        for (col in 0 until cols) {
+            for (row in 0 until 4) {
+                val x = w * (0.12f + col * 0.16f)
+                val y = h * (0.14f + row * 0.16f)
+                drawCircle(color = dotColor, radius = 2.2f, center = Offset(x, y + h * 0.06f))
+            }
         }
     }
 }
@@ -716,7 +802,7 @@ private fun ChatMessageRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp, bottom = 2.dp),
+                .padding(top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
         ) {
@@ -731,7 +817,7 @@ private fun ChatMessageRow(
                 } else {
                     Spacer(Modifier.size(28.dp))
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
             }
 
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
@@ -788,9 +874,20 @@ private fun ChatBubbleContent(
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
+    val softTone = if (mine) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
+    // Плавный тональный переход: от чистого контейнера к мягкому оттенку
+    // акцента, чтобы пузырёк выглядел объёмным, но оставался спокойным.
     val brush = when (state.uiStyle) {
         UiStyle.MD3 -> Brush.linearGradient(
-            listOf(container, container.copy(alpha = 0.88f))
+            colors = listOf(
+                container,
+                container.copy(alpha = 0.94f),
+                accent.copy(alpha = 0.82f)
+            )
         )
         UiStyle.GLASS -> Brush.linearGradient(
             listOf(
@@ -811,19 +908,22 @@ private fun ChatBubbleContent(
         } else {
             MaterialTheme.colorScheme.onSecondaryContainer
         },
-        border = if (state.uiStyle == UiStyle.GLASS) {
-            BorderStroke(
+        border = when (state.uiStyle) {
+            UiStyle.GLASS -> BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
             )
-        } else {
-            null
+            UiStyle.MD3 -> BorderStroke(
+                1.dp,
+                softTone.copy(alpha = 0.10f)
+            )
+            UiStyle.EXPRESSIVE -> null
         },
         modifier = modifier.widthIn(max = 300.dp)
     ) {
         Box(modifier = Modifier.background(brush)) {
             Column(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 state.chatReplyQuotes[message.id]?.let { quote ->
                     ReplyQuote(text = quote)
