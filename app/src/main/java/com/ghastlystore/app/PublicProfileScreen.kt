@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -150,15 +151,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
     val canManageBadges = !isMe && isOwnerName(state.profile?.username.orEmpty())
 
     val listState = rememberLazyListState()
-    val collapseState = remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) {
-                1f
-            } else {
-                (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
-            }
-        }
-    }
+    val smoothProgress = rememberProfileSmoothProgress(listState, scrollSpan = 92.dp)
 
     Column(
         modifier = Modifier
@@ -185,6 +178,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .navigationBarsPadding()
         ) {
             LazyColumn(
@@ -199,83 +193,40 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    BannerBox(
-                        style = profile.banner,
-                        bannerColor = profile.bannerColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
+                    ProfileHeaderWithMetaball(
+                        profile = profile,
+                        progress = smoothProgress,
+                        avatarSize = 112.dp,
+                        online = profile.isOnline(),
+                        scrollSpan = 92.dp
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.BottomEnd,
-                                modifier = Modifier.graphicsLayer {
-                                    val p = collapseState.value
-                                    alpha = (1f - p * 8f).coerceIn(0f, 1f)
-                                }
-                            ) {
-                                UserAvatar(
-                                    avatarUrl = profile.avatarUrl,
-                                    name = profile.displayName,
-                                    size = 112.dp,
-                                    shape = profile.shape,
-                                    spin = profile.rotateAvatarShape,
-                                    avatarFrame = profile.avatarFrame,
-                                    avatarAccessory = profile.avatarAccessory
+                        // Все бейджи — отдельным блоком над ником.
+                        val badges = BadgeKind.values().filter { profile.badges.contains(it) }
+                        if (badges.isNotEmpty()) {
+                            BadgesRow(
+                                badges = badges,
+                                size = 22.dp,
+                                max = Int.MAX_VALUE,
+                                onBadgeClick = { state.openBadge(it) }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = profile.displayName,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (profile.isOwner) {
+                                Spacer(Modifier.width(5.dp))
+                                VerifiedBadge(
+                                    size = 20.dp,
+                                    onClick = { state.showOwnerBadge = true }
                                 )
-                                // Зелёный кружок онлайна по last_seen_at.
-                                if (profile.isOnline()) {
-                                    Box(
-                                        modifier = Modifier
-                                            // Кружок онлайна всегда поверх обводки аватарки.
-                                            .zIndex(10f)
-                                            .offset(x = 2.dp, y = 2.dp)
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF22C55E))
-                                            .border(
-                                                3.dp,
-                                                MaterialTheme.colorScheme.surface,
-                                                CircleShape
-                                            )
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            // Все бейджи — отдельным блоком над ником (а не
-                            // только два «активных» для списков).
-                            val badges = BadgeKind.values().filter { profile.badges.contains(it) }
-                            if (badges.isNotEmpty()) {
-                                BadgesRow(
-                                    badges = badges,
-                                    size = 22.dp,
-                                    max = Int.MAX_VALUE,
-                                    onBadgeClick = { state.openBadge(it) }
-                                )
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = profile.displayName,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (profile.isOwner) {
-                                    Spacer(Modifier.width(5.dp))
-                                    VerifiedBadge(
-                                        size = 20.dp,
-                                        onClick = { state.showOwnerBadge = true }
-                                    )
-                                }
                             }
                         }
                     }
@@ -425,10 +376,14 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                 }
             }
 
-            // Та же пружинистая капля, что и в своём профиле.
-            PublicMetaballOverlay(
-                collapseState = collapseState,
-                profile = profile
+            // Та же чёрная двойная капля, что и в своём профиле.
+            ProfileDropletOverlay(
+                progress = smoothProgress,
+                profile = profile,
+                shape = profile.shape,
+                avatarSize = 112.dp,
+                listTopPadding = 2.dp,
+                scrollSpan = 92.dp
             )
         }
     }
@@ -777,141 +732,6 @@ private fun PublicGiftShelf(profile: Profile, gifts: List<UserGift>) {
                 }
             }
         }
-    }
-}
-
-/**
- * Пружинистая капля-метаболл чужого профиля: аватарка сжимается и
- * вытягивается к верхнему краю при прокрутке, а наверху тает.
- */
-@Composable
-private fun PublicMetaballOverlay(
-    collapseState: State<Float>,
-    profile: Profile
-) {
-    val progress by animateFloatAsState(
-        targetValue = collapseState.value,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "publicProfileMetaball"
-    )
-    if (progress < 0.01f) return
-
-    val c = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val startCenterY = with(density) { 78.dp.toPx() }
-    val baseRadius = with(density) { 56.dp.toPx() }
-    val baseTop = with(density) { 22.dp.toPx() }
-    val headRadius = baseRadius * (1f - 0.62f * progress)
-    val targetCenterY = -baseRadius * 1.55f
-    val centerY = startCenterY + (targetCenterY - startCenterY) * progress
-    val alpha = (1f - ((progress - 0.74f) / 0.26f).coerceIn(0f, 1f))
-        .coerceIn(0f, 1f)
-    val fade = alpha
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            if (w <= 0f) return@Canvas
-            val cx = w / 2f
-            val topY = -3.dp.toPx()
-            val headBottom = centerY + headRadius
-            val topHalf = baseRadius * (0.80f - 0.34f * progress)
-            val neckHalf = headRadius * 0.52f
-            val dy = centerY - topY
-
-            val droplet = Path().apply {
-                moveTo(cx - topHalf, topY)
-                cubicTo(
-                    cx - neckHalf,
-                    topY + dy * 0.34f,
-                    cx - headRadius * 0.98f,
-                    centerY - headRadius * 1.35f,
-                    cx - headRadius,
-                    centerY
-                )
-                cubicTo(
-                    cx - headRadius,
-                    centerY + headRadius * 0.5523f,
-                    cx - headRadius * 0.5523f,
-                    headBottom,
-                    cx,
-                    headBottom
-                )
-                cubicTo(
-                    cx + headRadius * 0.5523f,
-                    headBottom,
-                    cx + headRadius,
-                    centerY + headRadius * 0.5523f,
-                    cx + headRadius,
-                    centerY
-                )
-                cubicTo(
-                    cx + headRadius * 0.98f,
-                    centerY - headRadius * 1.35f,
-                    cx + neckHalf,
-                    topY + dy * 0.34f,
-                    cx + topHalf,
-                    topY
-                )
-                close()
-            }
-
-            drawPath(
-                path = droplet,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        c.primary,
-                        c.primary.copy(alpha = 0.94f),
-                        c.tertiary.copy(alpha = 0.88f)
-                    ),
-                    startY = topY,
-                    endY = headBottom
-                ),
-                alpha = fade
-            )
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f * fade),
-                        Color.Transparent
-                    ),
-                    center = Offset(
-                        cx - headRadius * 0.30f,
-                        centerY - headRadius * 0.36f
-                    ),
-                    radius = headRadius * 0.95f
-                ),
-                radius = headRadius * 0.95f,
-                center = Offset(
-                    cx - headRadius * 0.30f,
-                    centerY - headRadius * 0.36f
-                )
-            )
-        }
-
-        val scale = (headRadius / baseRadius).coerceIn(0f, 1.2f)
-        UserAvatar(
-            avatarUrl = profile.avatarUrl,
-            name = profile.displayName,
-            size = 112.dp,
-            shape = profile.shape,
-            spin = profile.rotateAvatarShape,
-            avatarFrame = profile.avatarFrame,
-            avatarAccessory = profile.avatarAccessory,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = with(density) { baseTop.toDp() })
-                .graphicsLayer {
-                    translationY = centerY - startCenterY
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = fade
-                }
-        )
     }
 }
 
