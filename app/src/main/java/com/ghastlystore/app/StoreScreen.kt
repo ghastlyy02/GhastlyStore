@@ -440,6 +440,30 @@ fun StoreRow(state: StoreState, app: StoreApp) {
             }
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (app.comingSoon) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (pastel) {
+                            titleColor.copy(alpha = 0.08f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (pastel) {
+                            titleColor
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                    ) {
+                        Text(
+                            text = "Скоро появится",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 FormatChip(text = app.formatBadge)
                 if (!app.isFileDrop) {
                     Spacer(Modifier.width(6.dp))

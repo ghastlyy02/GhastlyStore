@@ -148,6 +148,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         winterTheme: WinterTheme = WinterTheme.NONE,
         official: Boolean = false,
         isThirdParty: Boolean = false,
+        comingSoon: Boolean = false,
         moderationStatus: ModerationStatus = ModerationStatus.APPROVED
     ): StoreApp = withContext(Dispatchers.IO) {
         val screenshotsJson = JSONArray()
@@ -182,9 +183,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("card_color", cardColor.id)
             put("winter_theme", winterTheme.id)
             put("moderation_status", moderationStatus.id)
+            put("coming_soon", comingSoon)
         }
 
         val optional = listOf(
+            "coming_soon",
             "winter_theme",
             "is_third_party",
             "is_official",
@@ -254,7 +257,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 isThirdParty = isThirdParty,
                 cardColor = cardColor,
                 winterTheme = winterTheme,
-                moderationStatus = moderationStatus
+                moderationStatus = moderationStatus,
+                comingSoon = comingSoon
             )
         }
         created
@@ -301,7 +305,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         whatsNew: String = "",
         kind: StoreKind? = null,
         authorBadge: String? = null,
-        isThirdParty: Boolean? = null
+        isThirdParty: Boolean? = null,
+        comingSoon: Boolean? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("name", name)
@@ -317,8 +322,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             kind?.let { put("kind", it.id) }
             authorBadge?.let { put("author_badge", it.trim()) }
             isThirdParty?.let { put("is_third_party", it) }
+            comingSoon?.let { put("coming_soon", it) }
         }
         val optional = listOf(
+            "coming_soon",
             "winter_theme",
             "is_third_party",
             "whats_new",
@@ -2701,7 +2708,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         cardColor = CardColor.from(optString("card_color")),
         winterTheme = WinterTheme.from(optString("winter_theme")),
         moderationStatus = ModerationStatus.from(optString("moderation_status")),
-        whatsNew = optString("whats_new").ifBlank { optString("whatsNew") }
+        whatsNew = optString("whats_new").ifBlank { optString("whatsNew") },
+        comingSoon = optBoolean("coming_soon", false)
     )
 
     private fun JSONObject.toNotification(): AppNotification =

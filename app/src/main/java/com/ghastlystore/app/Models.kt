@@ -713,7 +713,9 @@ class StoreApp(
     /** Колонка `winter_theme`: новогодняя тема оформления карточки. */
     val winterTheme: WinterTheme = WinterTheme.NONE,
     val moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
-    val whatsNew: String = ""
+    val whatsNew: String = "",
+    /** Колонка `coming_soon`: анонс «Скоро появится» без обязательного APK. */
+    val comingSoon: Boolean = false
 ) {
     var likes by mutableStateOf(initialLikes)
     var liked by mutableStateOf(false)
@@ -798,7 +800,8 @@ class StoreApp(
         cardColor: CardColor = this.cardColor,
         winterTheme: WinterTheme = this.winterTheme,
         moderationStatus: ModerationStatus = this.moderationStatus,
-        whatsNew: String = this.whatsNew
+        whatsNew: String = this.whatsNew,
+        comingSoon: Boolean = this.comingSoon
     ): StoreApp {
         val updated = StoreApp(
             id = id,
@@ -828,7 +831,8 @@ class StoreApp(
             cardColor = cardColor,
             winterTheme = winterTheme,
             moderationStatus = moderationStatus,
-            whatsNew = whatsNew
+            whatsNew = whatsNew,
+            comingSoon = comingSoon
         )
         updated.liked = liked
         return updated

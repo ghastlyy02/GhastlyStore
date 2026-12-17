@@ -295,6 +295,13 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (app.comingSoon) {
+                                        HeaderChip(
+                                            text = "Скоро появится",
+                                            container = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
                                     HeaderChip(
                                         text = "v${app.version}",
                                         container = MaterialTheme.colorScheme.surfaceVariant,
@@ -491,6 +498,26 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
               ShatterPiece(seed = 12) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                     when {
+                        app.comingSoon -> {
+                            Button(
+                                onClick = { state.toast("Анонс: приложение скоро появится") },
+                                enabled = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            ) {
+                                Text(
+                                    text = "Скоро выйдет",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         app.inDevelopment -> {
                             Button(
                                 onClick = { state.toast("Приложение ещё в разработке") },

@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Заявка на публикацию приложения или игры из Dev-режима. */
 data class PublishRequest(
@@ -47,7 +49,9 @@ data class PublishRequest(
     /** Сделано не мной: колонка `is_third_party`. */
     val isThirdParty: Boolean = false,
     /** Новогодняя тема карточки: колонка `winter_theme`. */
-    val winterTheme: WinterTheme = WinterTheme.NONE
+    val winterTheme: WinterTheme = WinterTheme.NONE,
+    /** Анонс «Скоро появится» без обязательного APK: колонка `coming_soon`. */
+    val comingSoon: Boolean = false
 ) {
     fun toLocalApp(
         developerId: String,
@@ -77,7 +81,8 @@ data class PublishRequest(
         winterTheme = winterTheme,
         official = official,
         isThirdParty = isThirdParty,
-        moderationStatus = moderationStatus
+        moderationStatus = moderationStatus,
+        comingSoon = comingSoon
     )
 }
 
@@ -119,6 +124,84 @@ private val NY_ACCESSORY_IDS = setOf("icicle", "hat", "garland", "candy_cane", "
 /** Все дни месяца для тест-режима Адвента: "1".."31". */
 val ADVENT_ALL_DAYS: Set<String> = (1..31).map { it.toString() }.toSet()
 
+/** Сериализует карточку каталога в локальный кэш SharedPreferences. */
+private fun catalogAppToJson(app: StoreApp): JSONObject = JSONObject().apply {
+    put("id", app.id)
+    put("name", app.name)
+    put("kind", app.kind.id)
+    put("version", app.version)
+    put("description", app.description)
+    put("iconUrl", app.iconUrl)
+    put("apkUrl", app.apkUrl)
+    put("discordUrl", app.discordUrl)
+    put("likes", app.likes)
+    put("status", app.status.id)
+    put("screenshots", JSONArray(app.screenshots))
+    put("tags", JSONArray(app.tags))
+    put("sizeMb", app.sizeMb.toDouble())
+    put("ageRating", app.ageRating)
+    put("downloads", app.downloads)
+    put("developerId", app.developerId)
+    put("developerName", app.developerName)
+    put("official", app.official)
+    put("authorBadge", app.authorBadge)
+    put("isThirdParty", app.isThirdParty)
+    put("createdAt", app.createdAt)
+    put("authorId", app.authorId)
+    put("isCreatorApp", app.isCreatorApp)
+    put("cardColor", app.cardColor.id)
+    put("winterTheme", app.winterTheme.id)
+    put("moderationStatus", app.moderationStatus.id)
+    put("whatsNew", app.whatsNew)
+    put("comingSoon", app.comingSoon)
+}
+
+private fun stringList(json: JSONObject, key: String): List<String> {
+    val array = json.optJSONArray(key) ?: return emptyList()
+    val result = ArrayList<String>(array.length())
+    for (i in 0 until array.length()) {
+        val value = array.optString(i).trim()
+        if (value.isNotEmpty()) result += value
+    }
+    return result
+}
+
+/** Восстанавливает карточку каталога из локального кэша. */
+private fun catalogAppFromJson(json: JSONObject): StoreApp? = runCatching {
+    val id = json.optString("id").trim()
+    if (id.isBlank()) return@runCatching null
+    StoreApp(
+        id = id,
+        name = json.optString("name"),
+        kind = StoreKind.from(json.optString("kind")),
+        version = json.optString("version"),
+        description = json.optString("description"),
+        iconUrl = json.optString("iconUrl"),
+        apkUrl = json.optString("apkUrl"),
+        discordUrl = json.optString("discordUrl"),
+        initialLikes = json.optInt("likes", 0),
+        status = AppStatus.from(json.optString("status")),
+        screenshots = stringList(json, "screenshots"),
+        tags = stringList(json, "tags"),
+        sizeMb = json.optDouble("sizeMb", 0.0).toFloat(),
+        ageRating = json.optString("ageRating", "12+"),
+        downloads = json.optInt("downloads", 0),
+        developerId = json.optString("developerId"),
+        developerName = json.optString("developerName"),
+        official = json.optBoolean("official", false),
+        authorBadge = json.optString("authorBadge"),
+        isThirdParty = json.optBoolean("isThirdParty", false),
+        createdAt = json.optString("createdAt"),
+        authorId = json.optString("authorId"),
+        isCreatorApp = json.optBoolean("isCreatorApp", false),
+        cardColor = CardColor.from(json.optString("cardColor")),
+        winterTheme = WinterTheme.from(json.optString("winterTheme")),
+        moderationStatus = ModerationStatus.from(json.optString("moderationStatus")),
+        whatsNew = json.optString("whatsNew"),
+        comingSoon = json.optBoolean("comingSoon", false)
+    )
+}.getOrNull()
+
 /** Всё состояние приложения: аккаунт, данные, вкладки, диалоги и сеть. */
 class StoreState(
     val context: Context,
@@ -128,6 +211,9 @@ class StoreState(
     val deviceId: String
 ) {
     val apps = mutableStateListOf<StoreApp>()
+    private val catalogPrefs by lazy {
+        context.getSharedPreferences("ghastly_catalog_cache", Context.MODE_PRIVATE)
+    }
     val news = mutableStateListOf<NewsItem>()
     val feed = mutableStateListOf<Post>()
     val authorProfiles = mutableStateMapOf<String, Profile>()
@@ -641,7 +727,36 @@ class StoreState(
         return keys
     }
 
+    /** Локальный кэш каталога: показываем его, пока не пришёл успешный ответ. */
+    private fun restoreCatalogCache() {
+        if (apps.isNotEmpty()) return
+        val raw = runCatching { catalogPrefs.getString("apps_json", null) }.getOrNull() ?: return
+        if (raw.isBlank()) return
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        val restored = ArrayList<StoreApp>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            catalogAppFromJson(item)?.let { restored += it }
+        }
+        if (restored.isNotEmpty() && apps.isEmpty()) {
+            apps.addAll(restored.sortedByDescending { it.createdAt })
+        }
+    }
+
+    /** Сохраняет одобренные карточки каталога в локальный кэш. */
+    private fun saveCatalogCache() {
+        runCatching {
+            val array = JSONArray()
+            apps.filter { it.moderationStatus == ModerationStatus.APPROVED }
+                .forEach { array.put(catalogAppToJson(it)) }
+            catalogPrefs.edit().putString("apps_json", array.toString()).apply()
+        }
+    }
+
     fun refreshCatalog() {
+        // Сначала поднимаем последний удачный снимок каталога, чтобы
+        // сетевой таймаут или VPN-сбой не оставляли пустой список.
+        restoreCatalogCache()
         if (!supabase.isConfigured) {
             catalogLoading = false
             return
@@ -650,8 +765,26 @@ class StoreState(
         scope.launch {
             try {
                 val remote = supabase.fetchApps()
+                val others = remote
+                    .filter { it.id != OFFICIAL_APP_ID }
+                    .filter { it.developerId.isNotBlank() }
+                    .sortedByDescending { it.createdAt }
+                val hadApps = apps.any { it.id != OFFICIAL_APP_ID }
+                // Пустой ответ (таймаут, VPN, сбой сети) не затирает
+                // уже загруженный каталог и локальный кэш.
+                if (others.isEmpty() && (remote.isEmpty() || hadApps)) {
+                    if (remote.isNotEmpty()) {
+                        val official = officialCard(remote.firstOrNull { it.id == OFFICIAL_APP_ID })
+                        val index = apps.indexOfFirst { it.id == OFFICIAL_APP_ID }
+                        if (index >= 0) apps[index] = official else apps.add(0, official)
+                    }
+                    lastError = null
+                    applyLikedKeys(likedKeys)
+                    return@launch
+                }
+
                 val reviews = try {
-                    supabase.fetchAllReviews()
+                    withTimeout(15_000L) { supabase.fetchAllReviews() }
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -662,10 +795,6 @@ class StoreState(
                 official.reviews.clear()
                 official.reviews.addAll(grouped[OFFICIAL_APP_ID] ?: emptyList())
 
-                val others = remote
-                    .filter { it.id != OFFICIAL_APP_ID }
-                    .filter { it.developerId.isNotBlank() }
-                    .sortedByDescending { it.createdAt }
                 others.forEach { app ->
                     app.reviews.clear()
                     app.reviews.addAll(grouped[app.id] ?: emptyList())
@@ -674,13 +803,19 @@ class StoreState(
                 apps.clear()
                 apps.add(official)
                 apps.addAll(others)
+                saveCatalogCache()
                 lastError = null
                 applyLikedKeys(likedKeys)
                 refreshAuthorProfiles(reviews)
                 syncLikedKeys()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                // Любая ошибка сети оставляет прежний каталог (или кэш) на месте.
                 lastError = e.message ?: "Не удалось загрузить каталог"
-                toast(lastError ?: "Не удалось загрузить каталог")
+                if (apps.isEmpty()) {
+                    toast(lastError ?: "Не удалось загрузить каталог")
+                }
             } finally {
                 catalogLoading = false
             }
@@ -1368,6 +1503,7 @@ class StoreState(
     }
 
     init {
+        restoreCatalogCache()
         syncNyCosmetics()
         awardNyLoginTokens()
     }
@@ -3067,6 +3203,7 @@ class StoreState(
                 isCreatorApp = creator
             )
             apps.add(0, local)
+            saveCatalogCache()
             myApps = listOf(local) + myApps
             tab = if (request.kind == StoreKind.GAME) AppTab.GAMES else AppTab.APPS
             showPublishApp = false
@@ -3171,9 +3308,11 @@ class StoreState(
                     winterTheme = request.winterTheme,
                     official = request.official && creator,
                     isThirdParty = request.isThirdParty,
+                    comingSoon = request.comingSoon,
                     moderationStatus = initialStatus
                 )
                 apps.add(0, created)
+                saveCatalogCache()
                 myApps = listOf(created) + myApps
                 tab = if (request.kind == StoreKind.GAME) AppTab.GAMES else AppTab.APPS
                 showPublishApp = false
@@ -3505,7 +3644,8 @@ class StoreState(
         kind: StoreKind = app.kind,
         authorBadge: String = app.authorBadge,
         isThirdParty: Boolean = app.isThirdParty,
-        winterTheme: WinterTheme = app.winterTheme
+        winterTheme: WinterTheme = app.winterTheme,
+        comingSoon: Boolean = app.comingSoon
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
@@ -3565,7 +3705,8 @@ class StoreState(
                     whatsNew = changes,
                     kind = kind,
                     authorBadge = authorBadge,
-                    isThirdParty = isThirdParty
+                    isThirdParty = isThirdParty,
+                    comingSoon = comingSoon
                 )
                 if (!ok) {
                     toast("Не удалось сохранить изменения")
@@ -3583,8 +3724,10 @@ class StoreState(
                     whatsNew = changes,
                     kind = kind,
                     authorBadge = authorBadge,
-                    isThirdParty = isThirdParty
+                    isThirdParty = isThirdParty,
+                    comingSoon = comingSoon
                 )
+                saveCatalogCache()
                 // Отклонённую публикацию после правок снова отправляем на проверку.
                 if (app.rejected && !canModerate) {
                     if (supabase.moderateApp(app.id, ModerationStatus.PENDING)) {
@@ -4693,6 +4836,10 @@ class StoreState(
     // ------------------------------------------------------------ скачивание
 
     fun requestDownload(app: StoreApp) {
+        if (app.comingSoon) {
+            toast("Анонс: приложение скоро появится")
+            return
+        }
         if (app.inDevelopment) {
             toast("Приложение ещё в разработке")
             return

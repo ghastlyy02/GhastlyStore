@@ -91,7 +91,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -921,79 +924,117 @@ fun ProfileDropletOverlay(
         centerAtSplit + (targetCenterY - centerAtSplit) * phase2
     }
     val dropAlpha = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
-    val dropColor = Color(0xFF0B0B0E)
 
-    // Верхняя капля плавно выплывает из-под шапки (y = 0).
+    // Верхняя полусфера плавно выплывает из-под шапки (y = 0).
     val quarterPi = (PI / 2.0).toFloat()
-    val headerRadius = baseRadius * 0.22f * sin(phase1 * quarterPi)
-    // Нижний круг спрятан за аватаркой и постепенно обволакивает её.
-    val backingRadius = headRadius * (0.90f + 0.16f * phase2)
+    val rTop = baseRadius * 0.22f * sin(phase1 * quarterPi)
+    // Сверху аватарки мягко надувается купол rBottom и обволакивает её.
+    val dome = sin(phase2 * quarterPi)
+    val rBottom = headRadius * (0.92f + 0.14f * dome)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             if (w <= 0f) return@Canvas
             val cx = w / 2f
-            val headerY = 0f
-            val avatarY = centerY
+            val topY = 0f
+            val bottomY = centerY
+            val dropColor = Color(0xFF0B0B0E)
 
-            // Две реальные чёрные окружности.
-            if (headerRadius > 0.5f) {
+            // Две реальные чёрные окружности: верхняя полусфера и купол аватарки.
+            if (rTop > 0.5f) {
                 drawCircle(
                     color = dropColor,
-                    radius = headerRadius,
-                    center = Offset(cx, headerY),
+                    radius = rTop,
+                    center = Offset(cx, topY),
                     alpha = dropAlpha
                 )
             }
-            if (backingRadius > 0.5f) {
+            if (rBottom > 0.5f) {
                 drawCircle(
                     color = dropColor,
-                    radius = backingRadius,
-                    center = Offset(cx, avatarY),
+                    radius = rBottom,
+                    center = Offset(cx, bottomY),
                     alpha = dropAlpha
                 )
             }
 
-            // Плавная перемычка по касательным: симметричные cubicTo.
-            val d = avatarY - headerY
-            if (headerRadius > 0.5f && backingRadius > 0.5f && d > 0f) {
-                val gap = d - headerRadius - backingRadius
-                val reach = baseRadius * 0.30f
-                val raw = (1f - (gap / reach)).coerceIn(0f, 1f)
+            // Настоящая вогнутая перемычка Metaball по касательным углам
+            // (atan2 + вязкость v = 0.55f для контрольных точек cubicTo).
+            val dy = bottomY - topY
+            val d = hypot(0f, dy)
+            val bridgeReach = baseRadius * 0.42f
+            if (rTop > 0.5f && rBottom > 0.5f && dy > 0f &&
+                d < rTop + rBottom + bridgeReach
+            ) {
+                val viscosity = 0.55f
+                val raw = ((rTop + rBottom + bridgeReach - d) / bridgeReach)
+                    .coerceIn(0f, 1f)
+                // Плавное включение перемычки без рывка на границе bridgeReach.
                 val connect = raw * raw * (3f - 2f * raw)
                 if (connect > 0.01f) {
-                    val maxAngle = (PI / 2.0).toFloat()
-                    val a = maxAngle - (maxAngle - 0.18f) * connect
-                    val sinA = sin(a)
-                    val cosA = cos(a)
-                    val p1y = headerY + headerRadius * sinA
-                    val p2y = avatarY - backingRadius * sinA
-                    val span = p2y - p1y
+                    // Ось от верхней капли к нижней; геометрия не зависит от x.
+                    val axis = atan2(dy, 0f)
+                    val maxTangent = 1.34f
+                    // Вязкий коэффициент замедляет раскрытие «талии» у капель.
+                    val beta = maxTangent * connect *
+                        (1f - viscosity + viscosity * connect)
+                    val span = (dy - rTop * cos(beta) - rBottom * cos(beta))
+                        .coerceAtLeast(0f)
                     if (span > 0.5f) {
-                        val k = span * 0.50f
-                        val x1 = headerRadius * cosA
-                        val x2 = backingRadius * cosA
-                        val bridge = Path().apply {
-                            moveTo(cx - x1, p1y)
-                            cubicTo(
-                                cx - x1 + k * sinA,
-                                p1y + k * cosA,
-                                cx - x2 + k * sinA,
-                                p2y - k * cosA,
-                                cx - x2,
-                                p2y
+                        val bridge = Path()
+                        for (side in listOf(-1f, 1f)) {
+                            val topAngle = axis - side * beta
+                            val bottomAngle = axis + PI.toFloat() + side * beta
+                            val pTop = Offset(
+                                cx + rTop * cos(topAngle),
+                                topY + rTop * sin(topAngle)
                             )
-                            lineTo(cx + x2, p2y)
-                            cubicTo(
-                                cx + x2 - k * sinA,
-                                p2y - k * cosA,
-                                cx + x1 - k * sinA,
-                                p1y + k * cosA,
-                                cx + x1,
-                                p1y
+                            val pBottom = Offset(
+                                cx + rBottom * cos(bottomAngle),
+                                bottomY + rBottom * sin(bottomAngle)
                             )
-                            close()
+                            // Касательные к окружностям в точках стыка:
+                            // без изломов и острых углов на границе перемычки.
+                            val tangentTop = Offset(
+                                side * -sin(topAngle),
+                                side * cos(topAngle)
+                            )
+                            val tangentBottom = Offset(
+                                side * sin(bottomAngle),
+                                -side * cos(bottomAngle)
+                            )
+                            // Вязкий хвост Безье; ручка не пересекает ось симметрии,
+                            // поэтому перемычка остаётся вогнутой без заломов.
+                            val inward = minOf(abs(pTop.x - cx), abs(pBottom.x - cx))
+                                .coerceAtLeast(0.001f)
+                            val tangentX = maxOf(
+                                abs(tangentTop.x),
+                                abs(tangentBottom.x),
+                                0.001f
+                            )
+                            val handle = minOf(
+                                span * viscosity,
+                                inward * 0.92f / tangentX
+                            )
+                            val cp1 = pTop + tangentTop * handle
+                            val cp2 = pBottom + tangentBottom * handle
+                            if (side < 0f) {
+                                bridge.moveTo(pTop.x, pTop.y)
+                                bridge.cubicTo(
+                                    cp1.x, cp1.y,
+                                    cp2.x, cp2.y,
+                                    pBottom.x, pBottom.y
+                                )
+                            } else {
+                                bridge.lineTo(pBottom.x, pBottom.y)
+                                bridge.cubicTo(
+                                    cp2.x, cp2.y,
+                                    cp1.x, cp1.y,
+                                    pTop.x, pTop.y
+                                )
+                                bridge.close()
+                            }
                         }
                         drawPath(bridge, dropColor, alpha = dropAlpha)
                     }
