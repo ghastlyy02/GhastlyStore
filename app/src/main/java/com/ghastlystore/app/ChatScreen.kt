@@ -389,6 +389,10 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                     onDelete = {
                         state.deleteChatMessage(message)
                         selected = null
+                    },
+                    onViewGift = { payload ->
+                        openedGift = payload
+                        selected = null
                     }
                 )
             }
@@ -427,7 +431,8 @@ private fun MessageReactionOverlay(
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onPin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onViewGift: (GiftChatPayload) -> Unit = {}
 ) {
     val density = LocalDensity.current
     val bubbleWidth = with(density) { rect.width.toDp() }
@@ -453,18 +458,37 @@ private fun MessageReactionOverlay(
                     onPick = onReactionPicked
                 )
             }
-            ChatBubbleContent(
-                state = state,
-                message = message,
-                mine = mine,
-                modifier = Modifier
-                    .width(bubbleWidth)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss
-                    )
-            )
+            val giftPayload = parseGiftMessage(message.body)
+            if (giftPayload != null) {
+                ChatGiftCard(
+                    state = state,
+                    message = message,
+                    payload = giftPayload,
+                    mine = mine,
+                    cardWidth = bubbleWidth,
+                    modifier = Modifier
+                        .width(bubbleWidth)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        ),
+                    onView = { onViewGift(giftPayload) }
+                )
+            } else {
+                ChatBubbleContent(
+                    state = state,
+                    message = message,
+                    mine = mine,
+                    modifier = Modifier
+                        .width(bubbleWidth)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        )
+                )
+            }
             AnimatedVisibility(
                 visibleState = actionsVisible,
                 enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 4 },
@@ -1069,7 +1093,8 @@ private fun ChatGiftCard(
     payload: GiftChatPayload,
     mine: Boolean,
     modifier: Modifier = Modifier,
-    onView: () -> Unit
+    onView: () -> Unit,
+    cardWidth: Dp = 220.dp
 ) {
     val c = MaterialTheme.colorScheme
     val item = GiftCatalog.byId(payload.giftId)
@@ -1080,7 +1105,7 @@ private fun ChatGiftCard(
     val title = item?.name ?: payload.giftName
     Column(
         modifier = modifier
-            .width(220.dp)
+            .width(cardWidth)
             .clip(RoundedCornerShape(22.dp))
             .background(brush)
             .border(

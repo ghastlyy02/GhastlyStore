@@ -303,6 +303,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                     0 -> {
                         item {
                             PublicGiftShelf(
+                                state = state,
                                 profile = profile,
                                 gifts = state.giftsFor(profile.id)
                             )
@@ -660,8 +661,9 @@ private fun PublicTabs(current: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun PublicGiftShelf(profile: Profile, gifts: List<UserGift>) {
+private fun PublicGiftShelf(state: StoreState, profile: Profile, gifts: List<UserGift>) {
     val c = MaterialTheme.colorScheme
+    var viewedGift by remember(profile.id) { mutableStateOf<UserGift?>(null) }
     if (gifts.isEmpty()) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -725,7 +727,11 @@ private fun PublicGiftShelf(profile: Profile, gifts: List<UserGift>) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     rowGifts.forEach { gift ->
-                        ReceivedGiftCard(gift = gift, modifier = Modifier.weight(1f))
+                        ReceivedGiftCard(
+                            gift = gift,
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewedGift = gift }
+                        )
                     }
                     repeat(3 - rowGifts.size) {
                         Spacer(Modifier.weight(1f))
@@ -733,6 +739,15 @@ private fun PublicGiftShelf(profile: Profile, gifts: List<UserGift>) {
                 }
             }
         }
+    }
+
+    val picked = viewedGift
+    if (picked != null) {
+        GiftCollectionSheet(
+            state = state,
+            gift = picked,
+            onDismiss = { viewedGift = null }
+        )
     }
 }
 

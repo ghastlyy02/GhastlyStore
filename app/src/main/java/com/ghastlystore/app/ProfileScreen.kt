@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Redeem
@@ -810,13 +811,36 @@ private fun formatGiftSellRemaining(remainingMs: Long): String {
     return String.format(Locale.US, "%02d:%02d", hours, minutes)
 }
 
+/** Дата и время получения подарка в читаемом виде. */
+private fun formatGiftDate(raw: String): String {
+    val clean = raw.trim()
+    if (clean.isBlank()) return "—"
+    val instant = runCatching {
+        java.time.OffsetDateTime.parse(clean).toInstant()
+    }.recoverCatching {
+        java.time.Instant.parse(clean)
+    }.recoverCatching {
+        java.time.LocalDateTime.parse(clean).toInstant(java.time.ZoneOffset.UTC)
+    }.getOrNull() ?: return clean
+    return try {
+        val formatter = java.time.format.DateTimeFormatter.ofPattern(
+            "d MMMM yyyy, HH:mm",
+            Locale("ru")
+        )
+        instant.atZone(java.time.ZoneId.systemDefault()).format(formatter)
+    } catch (e: Exception) {
+        clean
+    }
+}
+
 /**
- * Шторка просмотра полученного подарка: фирменный фон, мини-аватарка
- * дарителя, таймер 48 часов и продажа за 70% стоимости.
+ * Шторка просмотра подарка в стиле Telegram: крупная картинка на фирменном
+ * фоне с радиальным свечением, таблица «От / Дата / Стоимость», обмен в
+ * течение 48 часов и синяя кнопка OK.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GiftCollectionSheet(
+fun GiftCollectionSheet(
     state: StoreState,
     gift: UserGift,
     onDismiss: () -> Unit
@@ -832,12 +856,23 @@ private fun GiftCollectionSheet(
         }
     }
     val remainingMs = state.giftSellRemainingMs(gift, nowMs)
-    val canSell = gift.receiver_id == state.userId && remainingMs > 0L && item != null
+    val isMine = gift.receiver_id == state.userId
+    val canSell = isMine && remainingMs > 0L && item != null
     val sellPrice = item?.let { state.giftSellPrice(it) } ?: 0
+    val giftCost = item?.priceTokens ?: 0
     val backdrop = giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
     val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
     val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
     val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
+    val senderProfile = state.profilesById[gift.sender_id]
+    val senderName = gift.sender_name.ifBlank {
+        senderProfile?.username?.ifBlank { "Аноним" } ?: "Аноним"
+    }
+    val senderHandle = when {
+        senderProfile != null && senderProfile.username.isNotBlank() -> "@${senderProfile.username}"
+        gift.sender_name.isNotBlank() -> "@${gift.sender_name.trim()}"
+        else -> ""
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -847,39 +882,48 @@ private fun GiftCollectionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(200.dp)
-                    .clip(RoundedCornerShape(26.dp))
+                    .size(196.dp)
+                    .clip(RoundedCornerShape(28.dp))
                     .background(backdrop)
                     .border(
                         width = 1.dp,
                         color = if (hasBackdrop) Color.White.copy(alpha = 0.2f)
                         else c.outlineVariant.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(26.dp)
+                        shape = RoundedCornerShape(28.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(132.dp)
+                        .size(142.dp)
                         .clip(CircleShape)
                         .background(
-                            if (hasBackdrop) Color.White.copy(alpha = 0.13f)
+                            if (hasBackdrop) Color.White.copy(alpha = 0.14f)
                             else Color.Transparent
                         )
                 )
                 GiftArtwork(
                     art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                    size = 126.dp,
+                    size = 122.dp,
                     imageUrl = item?.imageUrl.orEmpty(),
                     drawableResName = item?.drawableResName
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Подарок",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                color = onBackdropSoft
+            )
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = item?.name ?: "Подарок",
                 style = MaterialTheme.typography.headlineSmall,
@@ -896,99 +940,206 @@ private fun GiftCollectionSheet(
                     textAlign = TextAlign.Center
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
+
+            // Таблица-карточка: От / Дата / Стоимость.
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = c.surfaceContainerHigh,
+                border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    UserAvatar(
-                        avatarUrl = gift.sender_avatar,
-                        name = gift.sender_name.ifBlank { "Аноним" },
-                        size = 34.dp,
-                        shape = AvatarShapeKind.CIRCLE
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = gift.sender_name.ifBlank { "Аноним" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "От",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.onSurfaceVariant,
+                            modifier = Modifier.width(56.dp)
+                        )
+                        UserAvatar(
+                            avatarUrl = gift.sender_avatar,
+                            name = senderName,
+                            size = 34.dp,
+                            shape = AvatarShapeKind.CIRCLE
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    onDismiss()
+                                    state.openUserProfile(senderName, gift.sender_id)
+                                }
+                        ) {
+                            Text(
+                                text = senderName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (senderHandle.isNotBlank()) {
+                                Text(
+                                    text = senderHandle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            modifier = Modifier.clickable {
+                                val target = senderProfile ?: Profile(
+                                    id = gift.sender_id,
+                                    username = senderName,
+                                    bio = "",
+                                    avatarUrl = gift.sender_avatar
+                                )
+                                onDismiss()
+                                state.openGiftShop(target)
+                            },
+                            shape = PillShape,
+                            color = c.primary,
+                            contentColor = c.onPrimary
+                        ) {
+                            Text(
+                                text = "отправить подарок",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .height(1.dp)
+                            .background(c.outlineVariant.copy(alpha = 0.25f))
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Дата",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.onSurfaceVariant,
+                            modifier = Modifier.width(76.dp)
                         )
                         Text(
-                            text = gift.message.ifBlank { "Подарок для тебя" },
-                            style = MaterialTheme.typography.labelSmall,
+                            text = formatGiftDate(gift.created_at),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .height(1.dp)
+                            .background(c.outlineVariant.copy(alpha = 0.25f))
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Стоимость",
+                            style = MaterialTheme.typography.labelMedium,
                             color = c.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.width(76.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB300),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "$giftCost Токенов",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = c.onSurface
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            if (canSell) {
-                Text(
-                    text = "Осталось на раздумья: ${formatGiftSellRemaining(remainingMs)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        if (state.sellGift(gift)) onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(vertical = 14.dp)
-                ) {
+
+            if (isMine) {
+                Spacer(Modifier.height(14.dp))
+                if (canSell) {
                     Text(
-                        text = "Продать за $sellPrice Токенов",
-                        fontWeight = FontWeight.ExtraBold
+                        text = "Осталось на раздумья: ${formatGiftSellRemaining(remainingMs)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (state.sellGift(gift)) onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(vertical = 13.dp)
+                    ) {
+                        Text(
+                            text = "Обменять на $sellPrice Токенов",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = c.secondaryContainer,
+                        contentColor = c.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "В коллекции навсегда",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
+                        )
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(vertical = 14.dp)
+            ) {
                 Text(
-                    text = "После продажи подарок исчезнет из коллекции, а 70% стоимости вернётся Токенами.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = c.secondaryContainer,
-                    contentColor = c.onSecondaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "В коллекции навсегда",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "48 часов прошло — подарок остался в твоей коллекции.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    text = "OK",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
     }
 }
 
-/** Сырой прогресс скролла, сглаженный вязкой пружиной. *//** Сырой прогресс скролла, сглаженный вязкой пружиной. */
 @Composable
 fun rememberProfileSmoothProgress(
     listState: LazyListState,

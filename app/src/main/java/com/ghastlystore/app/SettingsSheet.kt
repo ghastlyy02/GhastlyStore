@@ -1188,7 +1188,7 @@ private fun SettingsGrid(
         }
         SettingsTile(
             title = "Ларёк подарков",
-            subtitle = "${state.tokens} Токенов · витрина меняется каждые 4 часа",
+            subtitle = "${state.tokens} Токенов · все подарки доступны сразу",
             icon = Icons.Rounded.Redeem,
             container = c.tertiaryContainer.copy(alpha = 0.75f),
             contentColor = c.onTertiaryContainer,

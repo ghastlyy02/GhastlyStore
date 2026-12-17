@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -88,30 +90,15 @@ fun GiftShopSheet(state: StoreState) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
 
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1000L)
-        }
-    }
-    val slotIndex = GiftCatalog.slotIndex(nowMs / 1000L)
-    val secondsLeft = GiftCatalog.secondsUntilRefresh(nowMs)
-    val shopItems = remember(slotIndex) { GiftCatalog.shopItems(nowMs / 1000L) }
+    // Постоянный ларёк: весь каталог доступен сразу, без ротации по слотам.
+    val shopItems = GiftCatalog.items
 
     var selfMode by remember { mutableStateOf(state.giftShopTarget == null) }
     var receiver by remember { mutableStateOf(state.giftShopTarget) }
     var searchQuery by remember { mutableStateOf("") }
     var searchBusy by remember { mutableStateOf(false) }
-    var selectedGift by remember(slotIndex) { mutableStateOf<GiftCatalogItem?>(null) }
+    var selectedGift by remember { mutableStateOf<GiftCatalogItem?>(null) }
     var message by remember { mutableStateOf("") }
-
-    LaunchedEffect(slotIndex) {
-        // Если выбранный подарок пропал из нового слота — сбрасываем выбор.
-        if (selectedGift != null && shopItems.none { it.id == selectedGift?.id }) {
-            selectedGift = null
-        }
-    }
 
     val candidates = state.profilesById.values
         .filter { it.id != state.userId && it.username.isNotBlank() }
@@ -170,22 +157,17 @@ fun GiftShopSheet(state: StoreState) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "Витрина обновляется каждые 4 часа",
+                            text = "Все подарки доступны сразу",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = c.onTertiaryContainer
                         )
                         Text(
-                            text = "Обновление через ${formatGiftShopCountdown(secondsLeft)}",
+                            text = "Выберите любой подарок за Токены — без ожидания обновления витрины.",
                             style = MaterialTheme.typography.labelSmall,
                             color = c.onTertiaryContainer.copy(alpha = 0.85f)
                         )
                     }
-                    Text(
-                        text = "Слот $slotIndex",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.onTertiaryContainer.copy(alpha = 0.7f)
-                    )
                 }
             }
 
@@ -382,7 +364,7 @@ fun GiftShopSheet(state: StoreState) {
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Витрина сейчас",
+                text = "Все подарки",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold
             )
@@ -426,12 +408,25 @@ fun GiftShopSheet(state: StoreState) {
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            GiftArtwork(
-                                art = picked.art,
-                                size = 58.dp,
-                                imageUrl = picked.imageUrl,
-                                drawableResName = picked.drawableResName
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        giftBackdropBrush(
+                                            item = picked,
+                                            fallback = c.surfaceContainerHigh
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GiftArtwork(
+                                    art = picked.art,
+                                    size = 52.dp,
+                                    imageUrl = picked.imageUrl,
+                                    drawableResName = picked.drawableResName
+                                )
+                            }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -547,19 +542,51 @@ private fun GiftShopCard(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val hasBackdrop = !item.backdropColorHex.isNullOrBlank()
+    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.82f) else c.onSurfaceVariant
+    val showExclusive = item.priceTokens >= 300 || !item.drawableResName.isNullOrBlank()
     Surface(
         modifier = modifier.springClick(onClick),
         shape = RoundedCornerShape(24.dp),
-        color = if (selected) c.primaryContainer.copy(alpha = 0.55f) else c.surfaceContainerHigh,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) c.primary else c.outlineVariant.copy(alpha = 0.35f)
+            color = when {
+                selected && hasBackdrop -> Color.White.copy(alpha = 0.92f)
+                selected -> c.primary
+                hasBackdrop -> Color.White.copy(alpha = 0.18f)
+                else -> c.outlineVariant.copy(alpha = 0.35f)
+            }
         )
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh))
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (showExclusive) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopEnd
+                ) {
+                    Surface(
+                        shape = PillShape,
+                        color = Color.White.copy(alpha = 0.18f),
+                        contentColor = Color.White
+                    ) {
+                        Text(
+                            text = "Эксклюзив",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
             GiftArtwork(
                 art = item.art,
                 size = 86.dp,
@@ -571,6 +598,7 @@ private fun GiftShopCard(
                 text = item.name,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.ExtraBold,
+                color = onBackdrop,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -579,7 +607,7 @@ private fun GiftShopCard(
             Text(
                 text = item.description,
                 style = MaterialTheme.typography.labelSmall,
-                color = c.onSurfaceVariant,
+                color = onBackdropSoft,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -587,8 +615,8 @@ private fun GiftShopCard(
             Spacer(Modifier.height(8.dp))
             Surface(
                 shape = PillShape,
-                color = c.primary.copy(alpha = 0.14f),
-                contentColor = c.primary
+                color = if (hasBackdrop) Color.White.copy(alpha = 0.16f) else c.primary.copy(alpha = 0.14f),
+                contentColor = if (hasBackdrop) Color.White else c.primary
             ) {
                 Text(
                     text = "${item.priceTokens} Токенов",
