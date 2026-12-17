@@ -645,7 +645,11 @@ fun CookieAvatar(
                         brush = brush,
                         style = Stroke(width = minSide * 0.052f, cap = StrokeCap.Round)
                     )
-                    // Бегущие белые блики по контуру.
+                    // Бегущие белые блики по контуру. Сдвиг фазы за полный
+                    // цикл равен ровно одному периоду пунктира, поэтому на
+                    // стыке цикла нет рывка.
+                    val dashOn = minSide * 0.14f
+                    val dashOff = minSide * 0.62f
                     drawPath(
                         path = ringPath,
                         color = Color.White.copy(alpha = 0.78f),
@@ -653,8 +657,8 @@ fun CookieAvatar(
                             width = minSide * 0.015f,
                             cap = StrokeCap.Round,
                             pathEffect = PathEffect.dashPathEffect(
-                                intervals = floatArrayOf(minSide * 0.14f, minSide * 0.62f),
-                                phase = shimmer * minSide
+                                intervals = floatArrayOf(dashOn, dashOff),
+                                phase = shimmer * (dashOn + dashOff)
                             )
                         )
                     )
@@ -683,7 +687,7 @@ fun CookieAvatar(
                 // Блики-звёздочки, облетающие контур в противофазе привидениям.
                 val orbit = minSide * 0.43f
                 for (index in 0 until 4) {
-                    val angle = -ghostShell.second * 0.7f + index * (PI / 2.0).toFloat()
+                    val angle = -ghostShell.second + index * (PI / 2.0).toFloat()
                     val sx = center.x + orbit * cos(angle)
                     val sy = center.y + orbit * sin(angle)
                     val pulse = 0.65f + 0.35f * sin(ghostShell.second * 2f + index).toFloat()

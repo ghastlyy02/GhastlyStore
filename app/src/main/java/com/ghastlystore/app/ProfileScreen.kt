@@ -74,10 +74,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +90,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -149,6 +154,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
+                .clipToBounds()
         ) {
             LazyColumn(
                 state = listState,
@@ -166,7 +172,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         profile = profile,
                         progress = smoothProgress,
                         avatarSize = 128.dp,
-                        online = true,
+                        online = profile?.isOnline() == true,
                         scrollSpan = 100.dp,
                         shatterActive = shatter.active,
                         avatarUploading = state.avatarUploading,
@@ -221,7 +227,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ProfileActionRow(state = state)
+                        ProfileActionRow(
+                            state = state,
+                            onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
+                        )
                         ProfileInfoCards(
                             profile = profile,
                             onEditUsername = {
@@ -384,7 +393,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 shape = shape,
                 avatarSize = 128.dp,
                 listTopPadding = 6.dp,
-                scrollSpan = 100.dp
+                scrollSpan = 100.dp,
+                online = profile?.isOnline() == true
             )
         }
 
@@ -414,7 +424,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
 /** Ряд круглых кнопок-пузырьков как в Telegram/iOS. */
 @Composable
-private fun ProfileActionRow(state: StoreState) {
+private fun ProfileActionRow(state: StoreState, onPickAvatar: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -447,12 +457,12 @@ private fun ProfileActionRow(state: StoreState) {
             }
         )
         ProfileActionBubble(
-            icon = Icons.Rounded.Redeem,
-            label = "Мои подарки",
+            icon = Icons.Rounded.CameraAlt,
+            label = "Аватарка",
             container = c.tertiaryContainer,
             content = c.onTertiaryContainer,
             modifier = Modifier.weight(1f),
-            onClick = { state.profileTab = ProfileTab.GIFTS }
+            onClick = onPickAvatar
         )
     }
 }
@@ -744,7 +754,7 @@ fun rememberProfileSmoothProgress(
     }
     val smoothProgress by animateFloatAsState(
         targetValue = rawProgress,
-        animationSpec = spring(dampingRatio = 0.94f, stiffness = 280f),
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 320f),
         label = "profileSmoothProgress"
     )
     return smoothProgress
@@ -769,6 +779,8 @@ fun ProfileHeaderWithMetaball(
 ) {
     val density = LocalDensity.current
     val parallaxScrollPx = progress * with(density) { scrollSpan.toPx() }
+    val baseCorner = if (LocalSlopStyle.current) 0.dp else 28.dp
+    val collapse = progress.coerceIn(0f, 1f)
     BannerBox(
         style = profile?.banner ?: BannerStyle.PLAIN,
         bannerColor = profile?.bannerColor ?: 0L,
@@ -776,9 +788,20 @@ fun ProfileHeaderWithMetaball(
             .fillMaxWidth()
             .graphicsLayer {
                 translationY = parallaxScrollPx * 0.45f
+                transformOrigin = TransformOrigin(0.5f, 0f)
                 val zoom = 1f + progress * 0.08f
                 scaleX = zoom
-                scaleY = zoom
+                // Плавно уменьшаем высоту подложки, не обрывая её скачком.
+                scaleY = zoom * (1f - collapse * 0.72f)
+                alpha = (1f - collapse * 1.45f).coerceIn(0f, 1f)
+                // Скругляем нижние углы по мере того, как подложка уходит.
+                shape = RoundedCornerShape(
+                    topStart = baseCorner,
+                    topEnd = baseCorner,
+                    bottomStart = baseCorner * (1f - collapse).coerceIn(0f, 1f),
+                    bottomEnd = baseCorner * (1f - collapse).coerceIn(0f, 1f)
+                )
+                clip = true
             }
             .then(if (shatterActive) Modifier else Modifier.clip(CardShape))
     ) {
@@ -806,7 +829,7 @@ fun ProfileHeaderWithMetaball(
                         avatarAccessory = profile?.avatarAccessory ?: "",
                         modifier = Modifier
                     )
-                    if (online) {
+                    if (online && progress <= 0.05f) {
                         Box(
                             modifier = Modifier
                                 .zIndex(10f)
@@ -856,9 +879,12 @@ fun ProfileHeaderWithMetaball(
 }
 
 /**
- * Двухфазная чёрная капля как в Telegram:
- * 1) из шапки и из макушки аватарки растут две капли навстречу;
- * 2) они сливаются в перемычку, аватарка сжимается и втягивается вверх.
+ * Настоящая плавная Metaball-капля как в Telegram:
+ * на Canvas под шапкой (y = 0f) рисуются две реальные чёрные окружности —
+ * верхняя полусфера, выплывающая из шапки, и нижний круг вокруг аватарки.
+ * Пока они далеко, их соединяют две симметричные перемычки Безье по
+ * касательным: сначала капли тянутся навстречу, затем мягко сливаются,
+ * аватарка сжимается и бесшовно уходит под шапку.
  */
 @Composable
 fun ProfileDropletOverlay(
@@ -867,7 +893,8 @@ fun ProfileDropletOverlay(
     shape: AvatarShapeKind,
     avatarSize: Dp = 128.dp,
     listTopPadding: Dp = 6.dp,
-    scrollSpan: Dp = 100.dp
+    scrollSpan: Dp = 100.dp,
+    online: Boolean = false
 ) {
     if (progress <= 0.005f) return
 
@@ -885,126 +912,92 @@ fun ProfileDropletOverlay(
         0.94f - 0.79f * phase2
     }.coerceIn(0f, 1f)
     val headRadius = baseRadius * scale
-    val centerAtSplit = (startCenterY - spanPx * split * 0.75f)
+    val centerAtSplit = (startCenterY - spanPx * split * 0.5f)
         .coerceAtLeast(baseRadius * 1.02f)
     val targetCenterY = -baseRadius * 0.18f
     val centerY = if (p <= split) {
-        (startCenterY - spanPx * p * 0.75f).coerceAtLeast(baseRadius * 1.02f)
+        (startCenterY - spanPx * p * 0.5f).coerceAtLeast(baseRadius * 1.02f)
     } else {
         centerAtSplit + (targetCenterY - centerAtSplit) * phase2
     }
-    val dropAlpha = (1f - ((p - 0.70f) / 0.30f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    val dropAlpha = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
     val dropColor = Color(0xFF0B0B0E)
-    val avatarTop = centerY - headRadius
-    val gap = avatarTop.coerceAtLeast(0f)
+
+    // Верхняя капля плавно выплывает из-под шапки (y = 0).
+    val quarterPi = (PI / 2.0).toFloat()
+    val headerRadius = baseRadius * 0.22f * sin(phase1 * quarterPi)
+    // Нижний круг спрятан за аватаркой и постепенно обволакивает её.
+    val backingRadius = headRadius * (0.90f + 0.16f * phase2)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             if (w <= 0f) return@Canvas
             val cx = w / 2f
+            val headerY = 0f
+            val avatarY = centerY
 
-            // Фаза 1: две маленькие капли тянутся навстречу друг другу.
-            if (phase2 < 0.6f) {
-                val fade1 = ((1f - phase2 / 0.6f).coerceIn(0f, 1f)) * dropAlpha
-                val topHalf = baseRadius * 0.18f * phase1
-                val topTip = gap * 0.46f * phase1
-                if (topHalf > 0f && topTip > 0f) {
-                    val headerDrop = Path().apply {
-                        moveTo(cx - topHalf, 0f)
-                        cubicTo(
-                            cx - topHalf * 0.88f,
-                            topTip * 0.58f,
-                            cx - topHalf * 0.22f,
-                            topTip * 0.92f,
-                            cx,
-                            topTip
-                        )
-                        cubicTo(
-                            cx + topHalf * 0.22f,
-                            topTip * 0.92f,
-                            cx + topHalf * 0.88f,
-                            topTip * 0.58f,
-                            cx + topHalf,
-                            0f
-                        )
-                        close()
-                    }
-                    drawPath(headerDrop, dropColor, alpha = fade1)
-                }
-
-                val avatarHalf = baseRadius * 0.40f * phase1
-                val avatarTip = avatarTop - gap * 0.46f * phase1
-                if (avatarHalf > 0f) {
-                    val avatarDrop = Path().apply {
-                        moveTo(cx - avatarHalf, avatarTop)
-                        cubicTo(
-                            cx - avatarHalf * 0.72f,
-                            avatarTop - gap * 0.22f,
-                            cx - avatarHalf * 0.18f,
-                            avatarTop - gap * 0.40f,
-                            cx,
-                            avatarTip
-                        )
-                        cubicTo(
-                            cx + avatarHalf * 0.18f,
-                            avatarTop - gap * 0.40f,
-                            cx + avatarHalf * 0.72f,
-                            avatarTop - gap * 0.22f,
-                            cx + avatarHalf,
-                            avatarTop
-                        )
-                        close()
-                    }
-                    drawPath(avatarDrop, dropColor, alpha = fade1)
-                }
+            // Две реальные чёрные окружности.
+            if (headerRadius > 0.5f) {
+                drawCircle(
+                    color = dropColor,
+                    radius = headerRadius,
+                    center = Offset(cx, headerY),
+                    alpha = dropAlpha
+                )
+            }
+            if (backingRadius > 0.5f) {
+                drawCircle(
+                    color = dropColor,
+                    radius = backingRadius,
+                    center = Offset(cx, avatarY),
+                    alpha = dropAlpha
+                )
             }
 
-            // Фаза 2: единая гладкая перемычка, обволакивающая верх аватарки.
-            if (phase2 > 0f) {
-                val hoodAlpha = (phase2 * 3f).coerceIn(0f, 1f) * dropAlpha
-                val neckHalf = (baseRadius * 0.26f * (1f - phase2 * 0.94f))
-                    .coerceAtLeast(0f)
-                val hoodRadius = headRadius * 1.06f
-                val hoodTop = centerY - hoodRadius
-                val hoodBottom = centerY + hoodRadius * 0.42f
-                val bridge = Path().apply {
-                    moveTo(cx - neckHalf, 0f)
-                    cubicTo(
-                        cx - neckHalf * 0.5f,
-                        hoodTop * 0.55f,
-                        cx - hoodRadius * 0.82f,
-                        hoodTop - hoodRadius * 0.12f,
-                        cx - hoodRadius,
-                        centerY - hoodRadius * 0.35f
-                    )
-                    cubicTo(
-                        cx - hoodRadius,
-                        centerY + hoodRadius * 0.12f,
-                        cx - hoodRadius * 0.55f,
-                        hoodBottom,
-                        cx,
-                        hoodBottom
-                    )
-                    cubicTo(
-                        cx + hoodRadius * 0.55f,
-                        hoodBottom,
-                        cx + hoodRadius,
-                        centerY + hoodRadius * 0.12f,
-                        cx + hoodRadius,
-                        centerY - hoodRadius * 0.35f
-                    )
-                    cubicTo(
-                        cx + hoodRadius * 0.82f,
-                        hoodTop - hoodRadius * 0.12f,
-                        cx + neckHalf * 0.5f,
-                        hoodTop * 0.55f,
-                        cx + neckHalf,
-                        0f
-                    )
-                    close()
+            // Плавная перемычка по касательным: симметричные cubicTo.
+            val d = avatarY - headerY
+            if (headerRadius > 0.5f && backingRadius > 0.5f && d > 0f) {
+                val gap = d - headerRadius - backingRadius
+                val reach = baseRadius * 0.30f
+                val raw = (1f - (gap / reach)).coerceIn(0f, 1f)
+                val connect = raw * raw * (3f - 2f * raw)
+                if (connect > 0.01f) {
+                    val maxAngle = (PI / 2.0).toFloat()
+                    val a = maxAngle - (maxAngle - 0.18f) * connect
+                    val sinA = sin(a)
+                    val cosA = cos(a)
+                    val p1y = headerY + headerRadius * sinA
+                    val p2y = avatarY - backingRadius * sinA
+                    val span = p2y - p1y
+                    if (span > 0.5f) {
+                        val k = span * 0.50f
+                        val x1 = headerRadius * cosA
+                        val x2 = backingRadius * cosA
+                        val bridge = Path().apply {
+                            moveTo(cx - x1, p1y)
+                            cubicTo(
+                                cx - x1 + k * sinA,
+                                p1y + k * cosA,
+                                cx - x2 + k * sinA,
+                                p2y - k * cosA,
+                                cx - x2,
+                                p2y
+                            )
+                            lineTo(cx + x2, p2y)
+                            cubicTo(
+                                cx + x2 - k * sinA,
+                                p2y - k * cosA,
+                                cx + x1 - k * sinA,
+                                p1y + k * cosA,
+                                cx + x1,
+                                p1y
+                            )
+                            close()
+                        }
+                        drawPath(bridge, dropColor, alpha = dropAlpha)
+                    }
                 }
-                drawPath(bridge, dropColor, alpha = hoodAlpha)
             }
         }
 
@@ -1033,15 +1026,19 @@ fun ProfileDropletOverlay(
                     avatarAccessory = profile?.avatarAccessory ?: "",
                     modifier = Modifier
                 )
-                Box(
-                    modifier = Modifier
-                        .zIndex(10f)
-                        .offset(x = 2.dp, y = 2.dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF22C55E))
-                        .border(3.dp, dropColor, CircleShape)
-                )
+                // Зелёный кружок онлайна виден только у реально онлайн
+                // пользователя и гаснет сразу при начале скролла.
+                if (online && p <= 0.05f) {
+                    Box(
+                        modifier = Modifier
+                            .zIndex(10f)
+                            .offset(x = 2.dp, y = 2.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF22C55E))
+                            .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                    )
+                }
             }
         }
     }
@@ -1518,7 +1515,11 @@ private fun FrameSection(state: StoreState) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .springClick { state.setAvatarFrame(id) }
+                    .springClick {
+                        state.setAvatarFrame(id)
+                        state.profileSettingsSection = SettingsSection.FRAME
+                        state.profileSettingsOpen = true
+                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -1572,7 +1573,11 @@ private fun FrameSection(state: StoreState) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .springClick { state.setAvatarAccessory(id) }
+                    .springClick {
+                        state.setAvatarAccessory(id)
+                        state.profileSettingsSection = SettingsSection.FRAME
+                        state.profileSettingsOpen = true
+                    }
             ) {
                 Row(
                     modifier = Modifier

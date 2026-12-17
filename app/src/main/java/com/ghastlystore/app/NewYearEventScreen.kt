@@ -1357,7 +1357,7 @@ fun DrawScope.drawNyAvatarOutline(
                 val t = 0.34f + i * 0.16f
                 val oy = treeTop + treeSpan * t
                 val ox = treeCx + (if (i % 2 == 0) -1f else 1f) * treeHalf * (0.44f - i * 0.06f)
-                val pulse = 0.62f + 0.38f * sin((phase * twoPi * 1.5f + i * 1.2f).toDouble()).toFloat()
+                val pulse = 0.62f + 0.38f * sin((phase * twoPi * 2f + i * 1.2f).toDouble()).toFloat()
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(ornamentColors[i].copy(alpha = 0.5f * pulse), ornamentColors[i].copy(alpha = 0f)),
@@ -1448,7 +1448,7 @@ fun DrawScope.drawNyAvatarOutline(
             )
             val orbit = minSide * 0.445f
             for (i in 0 until 8) {
-                val angle = (i / 8f) * twoPi + phase * twoPi * 0.7f
+                val angle = (i / 8f) * twoPi + phase * twoPi
                 val twinkle = 0.55f + 0.45f * sin((phase * twoPi * 2f + i * 1.4f).toDouble()).toFloat()
                 drawNySparkle(
                     cx = center.x + cos(angle.toDouble()).toFloat() * orbit,

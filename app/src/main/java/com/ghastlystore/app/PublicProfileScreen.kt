@@ -383,7 +383,8 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                 shape = profile.shape,
                 avatarSize = 112.dp,
                 listTopPadding = 2.dp,
-                scrollSpan = 92.dp
+                scrollSpan = 92.dp,
+                online = profile.isOnline()
             )
         }
     }
