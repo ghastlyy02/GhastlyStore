@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -107,6 +109,7 @@ import java.io.File
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlin.random.Random
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -131,6 +134,7 @@ fun AppSettingsSheet(state: StoreState) {
 
     var confirmLogout by remember { mutableStateOf(false) }
     var appearanceOpen by remember { mutableStateOf(false) }
+    var creatorOpen by remember { mutableStateOf(false) }
     // Системный «назад» на вкладке «Оформление» возвращает к списку настроек.
     val dismiss = {
         if (appearanceOpen) appearanceOpen = false else state.appSettingsOpen = false
@@ -157,6 +161,11 @@ fun AppSettingsSheet(state: StoreState) {
             AppearanceSettingsPage(
                 state = state,
                 onBack = { appearanceOpen = false }
+            )
+        } else if (creatorOpen) {
+            CreatorPanelPage(
+                state = state,
+                onBack = { creatorOpen = false }
             )
         } else {
         Column(
@@ -186,7 +195,13 @@ fun AppSettingsSheet(state: StoreState) {
             SettingsHero(state)
             Spacer(Modifier.height(16.dp))
             AppearanceEntry(state, onOpen = { appearanceOpen = true })
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
+            if (state.isCreator) {
+                CreatorEntry(onOpen = { creatorOpen = true })
+                Spacer(Modifier.height(16.dp))
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
             SectionLabel(
                 title = "Полезные настройки",
                 subtitle = "Только то, что действительно что-то меняет"
@@ -524,6 +539,65 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
                 Icons.Rounded.ChevronRight,
                 contentDescription = "Открыть оформление",
                 tint = c.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** Пункт «Панель создателя 👑» — виден строго аккаунту !Ghastly. */
+@Composable
+private fun CreatorEntry(onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick(onOpen),
+        shape = RoundedCornerShape(26.dp),
+        color = c.tertiaryContainer.copy(alpha = 0.85f),
+        contentColor = c.onTertiaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(AvatarShape(AvatarShapeKind.COOKIE))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(c.tertiaryContainer, c.primaryContainer)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = null,
+                    tint = c.onTertiaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Панель создателя 👑",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Промокоды, выдача валюты и тест-режим !Ghastly",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onTertiaryContainer.copy(alpha = 0.8f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = "Открыть панель создателя",
+                tint = c.onTertiaryContainer,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1795,7 +1869,562 @@ private fun PromoCard(state: StoreState) {
     }
 }
 
-// ------------------------------------------------------------ подписи
+// ------------------------------------------------------ панель создателя
+
+@Composable
+private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    if (!state.isCreator) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Панель создателя 👑",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Доступ только для аккаунта !Ghastly.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick = onBack, shape = PillShape) { Text("Назад") }
+        }
+        return
+    }
+
+    var promos by remember { mutableStateOf<List<PromoCodeRow>>(emptyList()) }
+    var promosLoading by remember { mutableStateOf(true) }
+    var promosError by remember { mutableStateOf<String?>(null) }
+
+    val reloadPromos: () -> Unit = {
+        if (!state.supabase.isConfigured) {
+            promosLoading = false
+            promosError = "Supabase не настроен"
+        } else {
+            promosLoading = true
+            scope.launch {
+                try {
+                    promos = withContext(Dispatchers.IO) { state.supabase.fetchPromoCodes() }
+                    promosError = null
+                } catch (e: Exception) {
+                    promosError = e.message ?: "Не удалось загрузить промокоды"
+                } finally {
+                    promosLoading = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { reloadPromos() }
+
+    var code by remember { mutableStateOf("") }
+    var rewardType by remember { mutableStateOf("tokens") }
+    var rewardValue by remember { mutableStateOf("50") }
+    var maxUses by remember { mutableStateOf("1") }
+    var creating by remember { mutableStateOf(false) }
+
+    var grantUsername by remember { mutableStateOf("") }
+    var grantCurrency by remember { mutableStateOf("tokens") }
+    var grantAmount by remember { mutableStateOf("100") }
+    var granting by remember { mutableStateOf(false) }
+
+    val rewardTypes = listOf(
+        Triple("tokens", "Токены", true),
+        Triple("winter_tokens", "Новогодние жетоны", true),
+        Triple("banner", "Фон профиля", false),
+        Triple("outline", "Обводка аватарки", false),
+        Triple("accessory", "Аксессуар", false)
+    )
+    val currentType = rewardTypes.firstOrNull { it.first == rewardType } ?: rewardTypes.first()
+    val valueOptions: List<Pair<String, String>> = when (rewardType) {
+        "banner" -> BannerStyle.exclusive().map { it.id to it.label }
+        "outline" -> NyOutline.values()
+            .filter { it != NyOutline.NONE }
+            .map { it.id to it.title }
+        "accessory" -> NyAccessory.values()
+            .filter { it != NyAccessory.NONE }
+            .map { it.id to it.title }
+        else -> emptyList()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .blockSheetDrag()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(top = 12.dp, bottom = 36.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PinnedBackBubble(onClick = onBack)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Панель создателя 👑",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Только для !Ghastly · Токенов: ${state.tokens} · Жетонов: ${state.nyTokens}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // ---------- Конструктор промокодов ----------
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = c.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Конструктор промокодов",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Код сохраняется в таблицу promo_codes. Награда выдаётся при активации в настройках.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        FormField(
+                            value = code,
+                            onValueChange = {
+                                if (it.length <= 24) code = it.uppercase(Locale.US)
+                            },
+                            label = "Код промокода",
+                            keyboardType = KeyboardType.Ascii,
+                            enabled = !creating
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                            val suffix = (1..6).map { alphabet[Random.nextInt(alphabet.length)] }.joinToString("")
+                            code = "GHASTLY-$suffix"
+                        },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text("Случайный", fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Тип награды",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rewardTypes.forEach { (id, label, _) ->
+                        CreatorChip(
+                            label = label,
+                            active = rewardType == id,
+                            onClick = {
+                                rewardType = id
+                                rewardValue = when (id) {
+                                    "tokens", "winter_tokens" -> "50"
+                                    "banner" -> BannerStyle.exclusive().firstOrNull()?.id ?: "aurora"
+                                    "outline" -> NyOutline.values()
+                                        .firstOrNull { it != NyOutline.NONE }?.id ?: "tree"
+                                    "accessory" -> NyAccessory.values()
+                                        .firstOrNull { it != NyAccessory.NONE }?.id ?: "hat"
+                                    else -> ""
+                                }
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                if (currentType.third) {
+                    FormField(
+                        value = rewardValue,
+                        onValueChange = { input ->
+                            rewardValue = input.filter { it.isDigit() }.take(7)
+                        },
+                        label = if (rewardType == "winter_tokens") {
+                            "Сколько Новогодних жетонов дать"
+                        } else {
+                            "Сколько Токенов дать"
+                        },
+                        keyboardType = KeyboardType.Number,
+                        enabled = !creating
+                    )
+                } else {
+                    Text(
+                        text = "Что именно выдать",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        valueOptions.forEach { (id, label) ->
+                            CreatorChip(
+                                label = label,
+                                active = rewardValue == id,
+                                onClick = { rewardValue = id }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                FormField(
+                    value = maxUses,
+                    onValueChange = { input ->
+                        maxUses = input.filter { it.isDigit() }.take(5)
+                    },
+                    label = "Лимит активаций (например 1, 5, 50)",
+                    keyboardType = KeyboardType.Number,
+                    enabled = !creating
+                )
+
+                Spacer(Modifier.height(12.dp))
+                val parsedMaxUses = maxUses.toIntOrNull() ?: 0
+                val amountOk = if (currentType.third) {
+                    (rewardValue.toIntOrNull() ?: 0) in 1..1_000_000
+                } else {
+                    rewardValue.isNotBlank()
+                }
+                Button(
+                    onClick = {
+                        val normalized = code.trim().uppercase(Locale.US)
+                        if (normalized.isBlank()) {
+                            state.toast("Введите код промокода")
+                            return@Button
+                        }
+                        if (!amountOk) {
+                            state.toast("Укажите корректную награду")
+                            return@Button
+                        }
+                        if (parsedMaxUses <= 0) {
+                            state.toast("Лимит активаций должен быть больше 0")
+                            return@Button
+                        }
+                        creating = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    state.supabase.createPromoCode(
+                                        PromoCodeRow(
+                                            code = normalized,
+                                            rewardType = rewardType,
+                                            rewardValue = rewardValue,
+                                            creatorOnly = false,
+                                            maxUses = parsedMaxUses,
+                                            uses = 0,
+                                            isActive = true
+                                        )
+                                    )
+                                }
+                                state.toast("Промокод $normalized создан · лимит $parsedMaxUses")
+                                code = ""
+                                reloadPromos()
+                            } catch (e: Exception) {
+                                state.toast(e.message ?: "Не удалось создать промокод")
+                            } finally {
+                                creating = false
+                            }
+                        }
+                    },
+                    enabled = !creating,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    if (creating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = c.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = if (creating) "Создаём…" else "Создать промокод",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Активные промокоды",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (promosLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        TextButton(onClick = reloadPromos) { Text("Обновить") }
+                    }
+                }
+                if (promosError != null) {
+                    Text(
+                        text = promosError ?: "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.error
+                    )
+                }
+                val activePromos = promos.filter { it.isActive }
+                if (!promosLoading && activePromos.isEmpty()) {
+                    Text(
+                        text = "Активных промокодов пока нет.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                } else {
+                    activePromos.forEach { promo ->
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = c.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = promo.code,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = creatorPromoRewardLabel(promo.rewardType, promo.rewardValue),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (promo.maxUses <= 0) {
+                                            "Без лимита · использован ${promo.uses} раз"
+                                        } else {
+                                            "Осталось ${promo.remaining} из ${promo.maxUses} активаций"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (promo.remaining > 0) c.primary else c.error
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) {
+                                                runCatching { state.supabase.deletePromoCode(promo.code) }
+                                                    .getOrDefault(false)
+                                            }
+                                            if (ok) {
+                                                state.toast("Промокод ${promo.code} удалён")
+                                                reloadPromos()
+                                            } else {
+                                                state.toast("Не удалось удалить промокод")
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Удалить промокод",
+                                        tint = c.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // ---------- Выдача валюты пользователям ----------
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = c.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Выдача валюты пользователям",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Баланс обновляется в Supabase (profiles.tokens / profiles.winter_tokens).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                FormField(
+                    value = grantUsername,
+                    onValueChange = { grantUsername = it.take(40) },
+                    label = "@username или ник пользователя",
+                    enabled = !granting
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CreatorChip(
+                        label = "Токены",
+                        active = grantCurrency == "tokens",
+                        onClick = { grantCurrency = "tokens" }
+                    )
+                    CreatorChip(
+                        label = "Новогодние жетоны",
+                        active = grantCurrency == "winter_tokens",
+                        onClick = { grantCurrency = "winter_tokens" }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FormField(
+                    value = grantAmount,
+                    onValueChange = { input ->
+                        grantAmount = input.filter { it.isDigit() }.take(7)
+                    },
+                    label = "Сумма к начислению",
+                    keyboardType = KeyboardType.Number,
+                    enabled = !granting
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        val clean = grantUsername.trim().removePrefix("@").trim()
+                        val amount = grantAmount.toIntOrNull() ?: 0
+                        if (clean.isEmpty()) {
+                            state.toast("Введите @username или ник")
+                            return@Button
+                        }
+                        if (amount <= 0) {
+                            state.toast("Введите сумму больше 0")
+                            return@Button
+                        }
+                        granting = true
+                        scope.launch {
+                            state.grantCreatorCurrency(clean, grantCurrency, amount)
+                            granting = false
+                        }
+                    },
+                    enabled = !granting && grantUsername.isNotBlank() && grantAmount.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = if (granting) "Начисляем…" else "Начислить",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // ---------- Тест-режим создателя ----------
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = c.tertiaryContainer.copy(alpha = 0.7f),
+            contentColor = c.onTertiaryContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Тест-режим создателя",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Откроет весь Адвент, добавит все фоны, обводки и аксессуары в unlocked_winter_items и начислит 1000 Токенов и 2000 жетонов.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onTertiaryContainer.copy(alpha = 0.85f)
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { state.unlockEverythingForCreator() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Открыть всё себе (Тест-режим создателя)",
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreatorChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.springClick(onClick),
+        shape = PillShape,
+        color = if (active) c.primary else c.surfaceContainerLow,
+        contentColor = if (active) c.onPrimary else c.onSurfaceVariant
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
+
+private fun creatorPromoRewardLabel(type: String, value: String): String = when (type) {
+    "tokens", "token" -> "$value Токенов"
+    "winter_tokens", "winter_token", "winter" -> "$value Новогодних жетонов"
+    "banner" -> "Фон профиля: ${BannerStyle.from(value).label}"
+    "outline", "frame", "avatar_frame" -> "Обводка: ${NyOutline.from(value).title}"
+    "accessory", "acc", "avatar_accessory" -> "Аксессуар: ${NyAccessory.from(value).title}"
+    "badge" -> "Бейдж: $value"
+    else -> "$type · $value"
+}
 
 @Composable
 private fun SectionLabel(title: String, subtitle: String) {    Text(

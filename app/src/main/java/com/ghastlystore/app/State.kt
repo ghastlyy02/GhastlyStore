@@ -316,6 +316,8 @@ class StoreState(
         get() = profile?.id?.takeIf { it.isNotBlank() } ?: sessionId ?: deviceId
 
     val isOwner: Boolean get() = profile?.isOwner == true
+    /** Панель создателя видна строго аккаунту !Ghastly. */
+    val isCreator: Boolean get() = isOwner
     val canPostNews: Boolean get() = isOwner
     val canPublishApps: Boolean get() = devMode || hasDeveloperBadge
 
@@ -824,6 +826,7 @@ class StoreState(
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
+            syncWalletFromCloud()
             val myName = profile?.username.orEmpty()
             repostKeys = supabase.fetchRepostKeys(userId, myName) + LocalPrefs.localReposts(context)
             myReposts = supabase.fetchReposts(userId, myName)
@@ -1369,6 +1372,7 @@ class StoreState(
         val next = (nyTokens + amount).coerceAtLeast(0)
         nyTokens = next
         LocalPrefs.setNyTokens(context, next)
+        pushWallet()
     }
 
     /** Токены (tokens) — редкая постоянная валюта. */
@@ -1376,6 +1380,46 @@ class StoreState(
         val next = (tokens + amount).coerceAtLeast(0)
         tokens = next
         LocalPrefs.setTokens(context, next)
+        pushWallet()
+    }
+
+    /** Заливает локальный баланс в profiles (tokens, winter_tokens). */
+    private fun pushWallet() {
+        if (!supabase.isConfigured || sessionId == null) return
+        val id = userId
+        if (id.isBlank()) return
+        val t = tokens
+        val w = nyTokens
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { supabase.updateWallet(id, t, w) }
+            }
+        }
+    }
+
+    /** Подтягивает баланс из облака (начисления от создателя). */
+    private suspend fun syncWalletFromCloud() {
+        if (!supabase.isConfigured) return
+        val wallet = runCatching {
+            withContext(Dispatchers.IO) { supabase.fetchWallet(userId) }
+        }.getOrNull() ?: return
+        val nextTokens = if (wallet.tokens == 0 && tokens > 0) tokens else wallet.tokens
+        val nextWinter = if (wallet.winterTokens == 0 && nyTokens > 0) nyTokens else wallet.winterTokens
+        if (nextTokens != tokens) {
+            tokens = nextTokens
+            LocalPrefs.setTokens(context, nextTokens)
+        }
+        if (nextWinter != nyTokens) {
+            nyTokens = nextWinter
+            LocalPrefs.setNyTokens(context, nextWinter)
+        }
+        if (wallet.tokens != nextTokens || wallet.winterTokens != nextWinter) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    supabase.updateWallet(userId, nextTokens, nextWinter)
+                }
+            }
+        }
     }
 
     /** Ежедневные Новогодние жетоны за вход в приложение в период ивента. */
@@ -2185,10 +2229,10 @@ class StoreState(
         scope.launch {
             try {
                 val promo = withContext(Dispatchers.IO) {
-                    supabase.fetchPromoCode(code)
+                    supabase.claimPromoCode(code)
                 }
                 if (promo == null) {
-                    promoMessage = "Промокод не найден или неактивен"
+                    promoMessage = "Промокод не найден, неактивен или закончился"
                     return@launch
                 }
                 val latest = profile?.takeIf { it.id == current.id } ?: current
@@ -2203,7 +2247,11 @@ class StoreState(
                     "tokens", "token" -> grantPromoTokens(promo.rewardValue, winter = false)
                     "winter_tokens", "winter_token", "winter" ->
                         grantPromoTokens(promo.rewardValue, winter = true)
-                    else -> promoMessage = "Промокоды выдают только бейджи, фоны и токены"
+                    "outline", "frame", "avatar_frame" ->
+                        grantWinterCosmetic("outline", promo.rewardValue)
+                    "accessory", "acc", "avatar_accessory" ->
+                        grantWinterCosmetic("accessory", promo.rewardValue)
+                    else -> promoMessage = "Промокоды выдают только токены, фон, обводку и аксессуары"
                 }
             } catch (t: Throwable) {
                 promoMessage = "Не удалось проверить промокод: " +
@@ -2226,6 +2274,123 @@ class StoreState(
             promoMessage = "Вам начислено $amount Токенов"
             toast("+$amount Токенов")
         }
+    }
+
+    /** Обводка или аксессуар из промокода (новогодняя косметика). */
+    private fun grantWinterCosmetic(kind: String, rawValue: String) {
+        val value = rawValue.trim().lowercase(Locale.US)
+            .removePrefix("outline:").removePrefix("acc:").removePrefix("accessory:")
+        if (kind == "outline") {
+            val outline = NyOutline.values().firstOrNull {
+                it != NyOutline.NONE && it.id == value
+            }
+            if (outline == null) {
+                promoMessage = "Награда промокода недоступна"
+                return
+            }
+            nyOwned = nyOwned + "outline:${outline.id}"
+            nyOutline = outline
+            persistNyCosmetics()
+            showReward(title = "Поздравляем!", message = "Вы получили обводку «${outline.title}»")
+            promoMessage = "Поздравляем! Вы получили обводку «${outline.title}»"
+        } else {
+            val accessory = NyAccessory.values().firstOrNull {
+                it != NyAccessory.NONE && it.id == value
+            }
+            if (accessory == null) {
+                promoMessage = "Награда промокода недоступна"
+                return
+            }
+            nyOwned = nyOwned + "acc:${accessory.id}"
+            nyAccessory = accessory
+            persistNyCosmetics()
+            showReward(title = "Поздравляем!", message = "Вы получили аксессуар «${accessory.title}»")
+            promoMessage = "Поздравляем! Вы получили аксессуар «${accessory.title}»"
+        }
+    }
+
+    // ------------------------------------------------------ панель создателя
+
+    /**
+     * Начисляет Токены или Новогодние жетоны пользователю.
+     * Баланс хранится в profiles (tokens, winter_tokens); себе — ещё и локально.
+     */
+    fun grantCreatorCurrency(rawUsername: String, currency: String, amount: Int) {
+        if (!isCreator) {
+            toast("Панель создателя доступна только !Ghastly")
+            return
+        }
+        if (!supabase.isConfigured) {
+            toast("Supabase не настроен")
+            return
+        }
+        val clean = rawUsername.trim().removePrefix("@").trim()
+        if (clean.isEmpty()) {
+            toast("Введите @username или ник пользователя")
+            return
+        }
+        if (amount <= 0 || amount > 1_000_000) {
+            toast("Сумма должна быть от 1 до 1 000 000")
+            return
+        }
+        scope.launch {
+            try {
+                val target = profilesById.values.firstOrNull {
+                    it.username.equals(clean, ignoreCase = true) || it.id == clean
+                } ?: withContext(Dispatchers.IO) { supabase.fetchProfileByUsername(clean) }
+                if (target == null) {
+                    toast("Пользователь @$clean не найден")
+                    return@launch
+                }
+                val updated = withContext(Dispatchers.IO) {
+                    supabase.addCurrencyToUser(target.id, currency, amount)
+                }
+                if (target.id == userId) {
+                    tokens = updated.tokens
+                    LocalPrefs.setTokens(context, updated.tokens)
+                    nyTokens = updated.winterTokens
+                    LocalPrefs.setNyTokens(context, updated.winterTokens)
+                }
+                profilesById[target.id] = target
+                val winter = currency.startsWith("winter", ignoreCase = true)
+                val label = if (winter) "Новогодних жетонов" else "Токенов"
+                toast("Начислено $amount $label пользователю @${target.username}")
+            } catch (e: Exception) {
+                toast("Ошибка начисления: ${e.message ?: "сеть"}")
+            }
+        }
+    }
+
+    /** Тест-режим создателя: весь Адвент, вся косметика и запас валют. */
+    fun unlockEverythingForCreator() {
+        if (!isCreator) {
+            toast("Панель создателя доступна только !Ghastly")
+            return
+        }
+        val allItems = buildSet {
+            NyOutline.values().filter { it != NyOutline.NONE }.forEach { add("outline:${it.id}") }
+            NyAccessory.values().filter { it != NyAccessory.NONE }.forEach { add("acc:${it.id}") }
+            NyBackground.values().filter { it != NyBackground.NONE }.forEach { add("bg:${it.id}") }
+            NY_SHOP_ITEMS.forEach { add(it.id) }
+        }
+        nyOwned = nyOwned + allItems
+        // Открываем весь Адвент-календарь (1 декабря — 8 января).
+        val today = LocalDate.now()
+        val startYear = if (today.monthValue == 1) today.year - 1 else today.year
+        var date = LocalDate.of(startYear, 12, 1)
+        val end = LocalDate.of(startYear + 1, 1, 8)
+        val keys = mutableSetOf<String>()
+        while (!date.isAfter(end)) {
+            keys += "ny:${date.year}:${date.dayOfYear}"
+            date = date.plusDays(1)
+        }
+        nyAdventClaimed = nyAdventClaimed + keys
+        LocalPrefs.setNyAdventClaimed(context, nyAdventClaimed)
+        persistNyCosmetics()
+        addTokens(1000)
+        addNyTokens(2000)
+        pushWallet()
+        toast("Тест-режим: всё открыто · +1000 Токенов и +2000 жетонов")
     }
 
     /** Косметический бейдж из кода. Роли и служебные значения отсекаются. */
