@@ -565,8 +565,8 @@ private fun PublicInfoCards(profile: Profile) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PublicInfoCard(
             icon = Icons.Rounded.Person,
-            caption = "Имя пользователя",
-            value = "@${profile.username}",
+            caption = "@username",
+            value = "@${profile.atUsername?.takeIf { it.isNotBlank() } ?: profile.username}",
             container = c.primaryContainer,
             content = c.onPrimaryContainer
         )

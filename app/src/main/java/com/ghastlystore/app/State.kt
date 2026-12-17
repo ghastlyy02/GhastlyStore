@@ -415,12 +415,17 @@ class StoreState(
         }
     }
 
-    fun register(usernameRaw: String, password: String) {
+    fun register(usernameRaw: String, password: String, atUsernameRaw: String = "") {
         if (authLoading) return
         val username = usernameRaw.trim()
+        val atUsername = normalizeAtUsername(atUsernameRaw)
         val problem = validateCredentials(username, password)
         if (problem != null) {
             authError = problem
+            return
+        }
+        if (atUsername.isNotEmpty() && atUsername.length < 3) {
+            authError = "Юзернейм должен быть от 3 символов"
             return
         }
         if (!supabase.isConfigured) {
@@ -438,6 +443,7 @@ class StoreState(
                 val draft = Profile(
                     id = deviceId,
                     username = username,
+                    atUsername = atUsername.takeIf { it.isNotEmpty() },
                     bio = "",
                     avatarUrl = "",
                     shape = AvatarShapeKind.COOKIE
@@ -875,6 +881,7 @@ class StoreState(
             ghostFrame = mergedFrame == "ghost" || local.ghostFrame,
             avatarFrame = mergedFrame,
             avatarAccessory = mergedAccessory,
+            atUsername = remote.atUsername?.takeIf { it.isNotBlank() } ?: local.atUsername,
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
             bannerColor = if (local.bannerColor != 0L) local.bannerColor else remote.bannerColor,
             badges = badges,
@@ -911,15 +918,29 @@ class StoreState(
 
     // -------------------------------------------------------------- профиль
 
-    fun saveProfile(username: String, bio: String, shape: AvatarShapeKind) {
+    /** Оставляет в @username только латиницу, цифры и `_` (без `@`). */
+    private fun normalizeAtUsername(raw: String): String = raw.trim()
+        .removePrefix("@")
+        .trim()
+        .filter { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' }
+        .take(24)
+
+    fun saveProfile(
+        username: String,
+        bio: String,
+        shape: AvatarShapeKind,
+        atUsername: String = ""
+    ) {
         val current = profile ?: return
         val nowOwner = isOwnerName(username)
         val badges = current.badges
+        val cleanAt = normalizeAtUsername(atUsername)
         // Бейдж «Создатель» упразднён: у !Ghastly есть только зелёная
         // галочка Verified рядом с ником, отдельный бейдж не выдаём.
         val updated = current.copy(
             id = userId,
             username = username.trim(),
+            atUsername = cleanAt.takeIf { it.isNotEmpty() },
             bio = bio.trim(),
             shape = shape,
             ghostFrame = if (nowOwner) current.ghostFrame else false,
@@ -927,6 +948,30 @@ class StoreState(
             badges = badges,
             selectedBadges = current.selectedBadges.filter { badges.contains(it) }
         )
+        if (cleanAt.isNotEmpty()) {
+            val duplicateLocal = profilesById.values.any {
+                it.id != current.id && it.atUsername.equals(cleanAt, ignoreCase = true)
+            }
+            if (duplicateLocal) {
+                toast("Юзернейм @$cleanAt уже занят")
+                return
+            }
+            if (supabase.isConfigured && !profileSaving) {
+                profileSaving = true
+                scope.launch {
+                    val taken = runCatching {
+                        withContext(Dispatchers.IO) { supabase.atUsernameTaken(cleanAt, userId) }
+                    }.getOrDefault(false)
+                    profileSaving = false
+                    if (taken) {
+                        toast("Юзернейм @$cleanAt уже занят")
+                    } else {
+                        persistProfile(updated, "Профиль сохранён")
+                    }
+                }
+                return
+            }
+        }
         persistProfile(updated, "Профиль сохранён")
     }
 
@@ -956,6 +1001,7 @@ class StoreState(
                 }
                 val merged = saved.copy(
                     avatarUrl = mergedAvatar,
+                    atUsername = updated.atUsername ?: saved.atUsername,
                     badges = updated.badges,
                     selectedBadges = updated.selectedBadges,
                     rotateAvatarShape = updated.rotateAvatarShape,

@@ -190,7 +190,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             // Аватарка — отдельный «осколок» глобального рассыпания.
                             ShatterPiece(seed = 21) {
                                 Box(
-                                    contentAlignment = Alignment.BottomEnd,
                                     modifier = Modifier.graphicsLayer {
                                         // Как только страница пошла вниз, эстафету
                                         // забирает «капля» поверх списка.
@@ -217,30 +216,8 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                         spin = profile?.rotateAvatarShape == true,
                                         avatarFrame = profile?.avatarFrame ?: "",
                                         avatarAccessory = profile?.avatarAccessory ?: "",
-                                        modifier = Modifier,
-                                        onClick = {
-                                            if (!state.avatarUploading) pickAvatar.launch("image/*")
-                                        }
-                                    )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                        shadowElevation = 6.dp,
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .springClick {
-                                                if (!state.avatarUploading) pickAvatar.launch("image/*")
-                                            }
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CameraAlt,
-                                                contentDescription = "Выбрать аватарку",
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
+                                    )
                                 }
                             }
 
@@ -299,14 +276,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                                     )
                                 }
                             }
-                            if (allBadges.isEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Бейджи не выбраны · включите их в настройках профиля",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 }
@@ -316,26 +285,11 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                         ProfileActionRow(state = state)
                         ProfileInfoCards(
                             profile = profile,
-                            username = myUsername,
-                            ghostFrame = state.ghostFrameEnabled
+                            onEditUsername = {
+                                state.profileSettingsSection = SettingsSection.PROFILE
+                                state.profileSettingsOpen = true
+                            }
                         )
-                    }
-                }
-
-                item {
-                    Button(
-                        onClick = { state.openGiftShop() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = PillShape,
-                        contentPadding = PaddingValues(vertical = 12.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Redeem,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Отправить подарок", fontWeight = FontWeight.ExtraBold)
                     }
                 }
 
@@ -350,9 +304,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     ProfileTab.GIFTS -> {
                         item {
                             MyGiftsGrid(state = state)
-                        }
-                        item {
-                            GiftShowcase(state = state)
                         }
                     }
 
@@ -485,23 +436,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     }
                 }
 
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Аккаунт: ${profile?.id ?: state.userId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (state.supabase.isConfigured) {
-                            "Профиль, посты, репосты, диалоги и публикации синхронизируются с Supabase."
-                        } else {
-                            "Supabase не настроен — данные хранятся на телефоне."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
 
             // Пружинистая капля-метаболл, вытекающая из аватарки к верхнему краю.
@@ -576,7 +510,7 @@ private fun ProfileActionRow(state: StoreState) {
             container = c.tertiaryContainer,
             content = c.onTertiaryContainer,
             modifier = Modifier.weight(1f),
-            onClick = { state.profileTab = ProfileTab.POSTS }
+            onClick = { state.profileTab = ProfileTab.GIFTS }
         )
     }
 }
@@ -634,18 +568,21 @@ private fun ProfileActionBubble(
     }
 }
 
-/** Тональные карточки: @username, био и статус онлайна. */
+/** Тональные карточки: отдельный @username, био и статус онлайна. */
 @Composable
-private fun ProfileInfoCards(profile: Profile?, username: String, ghostFrame: Boolean) {
+private fun ProfileInfoCards(profile: Profile?, onEditUsername: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val online = profile?.isOnline() == true
+    val handle = profile?.atUsername?.trim().orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ProfileInfoCard(
             icon = Icons.Rounded.Person,
-            caption = "Имя пользователя",
-            value = if (username.isNotBlank()) "@$username" else "@username",
+            caption = "@username",
+            value = if (handle.isNotBlank()) "@$handle" else "Указать @username",
             container = c.primaryContainer,
-            content = c.onPrimaryContainer
+            content = c.onPrimaryContainer,
+            valueColor = if (handle.isNotBlank()) c.onSurface else c.primary,
+            onClick = onEditUsername
         )
         ProfileInfoCard(
             icon = Icons.Rounded.Article,
@@ -661,10 +598,7 @@ private fun ProfileInfoCards(profile: Profile?, username: String, ghostFrame: Bo
         ProfileInfoCard(
             icon = Icons.Rounded.Forum,
             caption = "Статус",
-            value = buildString {
-                append(profile?.presenceText() ?: "был(а) давно")
-                if (ghostFrame) append(" · обводка привидения активна")
-            },
+            value = profile?.presenceText() ?: "был(а) давно",
             valueColor = if (online) Color(0xFF22C55E) else c.onSurface,
             container = c.tertiaryContainer,
             content = c.onTertiaryContainer
@@ -679,13 +613,16 @@ private fun ProfileInfoCard(
     value: String,
     container: Color,
     content: Color,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: (() -> Unit)? = null
 ) {
     val c = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = c.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.springClick(onClick) else Modifier)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -734,20 +671,6 @@ private fun MyGiftsGrid(state: StoreState) {
     val c = MaterialTheme.colorScheme
     val gifts = state.giftsFor(state.userId)
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Подарки",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (gifts.isEmpty()) "пока пусто" else "${gifts.size} шт.",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         if (gifts.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -855,132 +778,6 @@ fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-    }
-}
-
-/** Полка полученных подарков: обводки, аксессуары и фоны из ивента. */
-@Composable
-private fun GiftShowcase(state: StoreState) {
-    val c = MaterialTheme.colorScheme
-    val gifts = buildList {
-        state.nyOwned.forEach { raw ->
-            val id = raw.substringAfter(':', raw)
-            when {
-                raw.startsWith("outline:") -> NyOutline.values()
-                    .firstOrNull { it.id == id && it != NyOutline.NONE }
-                    ?.let { add("Обводка" to it.title) }
-                raw.startsWith("acc:") -> NyAccessory.values()
-                    .firstOrNull { it.id == id && it != NyAccessory.NONE }
-                    ?.let { add("Аксессуар" to it.title) }
-                raw.startsWith("bg:") -> NyBackground.values()
-                    .firstOrNull { it.id == id && it != NyBackground.NONE }
-                    ?.let { add("Фон профиля" to it.title) }
-            }
-        }
-    }.distinct()
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Подарки",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (gifts.isEmpty()) "пока пусто" else "${gifts.size} шт.",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        if (gifts.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = c.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(c.tertiaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Redeem,
-                            contentDescription = null,
-                            tint = c.onTertiaryContainer,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Подарков пока нет",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Награды Адвента и ларька появятся здесь и их можно будет надеть",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                gifts.forEachIndexed { index, gift ->
-                    val palette = when (index % 3) {
-                        0 -> c.primaryContainer to c.onPrimaryContainer
-                        1 -> c.secondaryContainer to c.onSecondaryContainer
-                        else -> c.tertiaryContainer to c.onTertiaryContainer
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = c.surfaceContainerHigh,
-                        modifier = Modifier.width(138.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.first),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Redeem,
-                                    contentDescription = null,
-                                    tint = palette.second,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = gift.first,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.onSurfaceVariant
-                            )
-                            Text(
-                                text = gift.second,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -1240,6 +1037,9 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
     val sheetScroll = rememberScrollState()
 
     var username by remember(profile.id, profile.username) { mutableStateOf(profile.username) }
+    var atUsername by remember(profile.id, profile.atUsername) {
+        mutableStateOf(profile.atUsername.orEmpty())
+    }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
     var seen by remember { mutableStateOf(LocalPrefs.seenBadges(state.context)) }
 
@@ -1306,6 +1106,8 @@ fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
                     state = state,
                     username = username,
                     onUsernameChange = { username = it },
+                    atUsername = atUsername,
+                    onAtUsernameChange = { atUsername = it },
                     bio = bio,
                     onBioChange = { bio = it }
                 )
@@ -1938,6 +1740,8 @@ private fun ProfileFormSection(
     state: StoreState,
     username: String,
     onUsernameChange: (String) -> Unit,
+    atUsername: String,
+    onAtUsernameChange: (String) -> Unit,
     bio: String,
     onBioChange: (String) -> Unit
 ) {
@@ -1953,6 +1757,25 @@ private fun ProfileFormSection(
             value = username,
             onValueChange = { if (it.length <= 24) onUsernameChange(it) },
             label = "Никнейм"
+        )
+        Spacer(Modifier.height(12.dp))
+        FormField(
+            value = atUsername,
+            onValueChange = { input ->
+                val clean = input.trim().removePrefix("@")
+                    .filter { ch ->
+                        (ch in 'a'..'z') || (ch in 'A'..'Z') || (ch in '0'..'9') || ch == '_'
+                    }
+                    .take(24)
+                onAtUsernameChange(clean)
+            },
+            label = "Юзернейм (@username)"
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Необязательно — можно указать позже. Латиница, цифры и _",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
         FormField(
@@ -1973,7 +1796,14 @@ private fun ProfileFormSection(
 
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = { state.saveProfile(username, bio, profile.shape) },
+            onClick = {
+                val cleanHandle = atUsername.trim().removePrefix("@")
+                if (cleanHandle.isNotEmpty() && cleanHandle.length < 3) {
+                    state.toast("Юзернейм должен быть от 3 символов")
+                } else {
+                    state.saveProfile(username, bio, profile.shape, cleanHandle)
+                }
+            },
             enabled = username.isNotBlank() && !state.profileSaving,
             modifier = Modifier.fillMaxWidth(),
             shape = SmallShape,

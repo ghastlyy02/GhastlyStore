@@ -71,6 +71,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val profileColumns = "$profileColumnsBase,avatar_frame,avatar_accessory"
     private val profileColumnsPresence = "$profileColumns,last_seen_at"
     private val profileColumnsUnlocked = "$profileColumnsPresence,unlocked_winter_items"
+    private val profileColumnsAt = "$profileColumnsUnlocked,at_username"
     private val profileColumnsNoFrame = "$profileColumnsBase,last_seen_at"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
@@ -1428,6 +1429,11 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         // молча откатываемся на набор без неё, профиль всё равно загрузится.
         // Сначала пробуем и last_seen_at, и unlocked_winter_items; если
         // колонки ещё не добавлены в базе — откатываемся без ошибок.
+        val withAt = request(
+            "/rest/v1/profiles?$filter&select=$profileColumnsAt&limit=1",
+            "GET"
+        )
+        if (withAt.first in 200..299) return withAt
         val unlocked = request(
             "/rest/v1/profiles?$filter&select=$profileColumnsUnlocked&limit=1",
             "GET"
@@ -1560,6 +1566,23 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     }
 
     /** Вход: ник + хеш пароля. null — неверные данные. */
+
+    /** Проверяет, занят ли @username другим пользователем. */
+    suspend fun atUsernameTaken(atUsername: String, exceptId: String = ""): Boolean =
+        withContext(Dispatchers.IO) {
+            val clean = atUsername.trim().removePrefix("@").trim()
+            if (clean.isBlank()) return@withContext false
+            val filter = buildString {
+                append("/rest/v1/profiles?at_username=eq.${enc(clean)}")
+                if (exceptId.isNotBlank()) append("&id=neq.${enc(exceptId)}")
+                append("&select=id&limit=1")
+            }
+            val (code, body) = request(filter, "GET")
+            if (code !in 200..299) return@withContext false
+            val array = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext false
+            array.length() > 0
+        }
+
     suspend fun findAccount(username: String, passwordHash: String): Profile? =
         withContext(Dispatchers.IO) {
             if (username.isBlank() || passwordHash.isBlank()) return@withContext null
@@ -1580,12 +1603,46 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             val payload = profilePayload(profile).apply {
                 put("password_hash", passwordHash)
             }
-            val (code, body) = request(
+            val optional = listOf(
+                "at_username",
+                "unlocked_winter_items",
+                "selected_badges",
+                "badges",
+                "banner_color",
+                "banner",
+                "avatar_accessory",
+                "avatar_frame",
+                "ghost_frame",
+                "rotate_avatar_shape",
+                "avatar_shape"
+            )
+            var response = request(
                 "/rest/v1/profiles",
                 "POST",
                 payload.toString(),
                 prefer = "resolution=merge-duplicates,return=representation"
             )
+            var removed = 0
+            while (response.first !in 200..299 && removed < optional.size) {
+                val column = optional[removed]
+                removed++
+                if (!payload.has(column)) continue
+                val canRetry = response.first == 400 ||
+                    response.first == 404 ||
+                    response.second.contains("PGRST204") ||
+                    response.second.contains(column) ||
+                    response.second.contains("column") ||
+                    response.second.contains("schema cache")
+                if (!canRetry) break
+                payload.remove(column)
+                response = request(
+                    "/rest/v1/profiles",
+                    "POST",
+                    payload.toString(),
+                    prefer = "resolution=merge-duplicates,return=representation"
+                )
+            }
+            val (code, body) = response
             if (code !in 200..299) {
                 throw IOException(accountErrorMessage(code, body))
             }
@@ -1712,6 +1769,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
+            if (profile.atUsername != null) put("at_username", profile.atUsername) else put("at_username", JSONObject.NULL)
             put("bio", profile.bio)
             // Локальный файл нельзя писать в базу: у других людей такого пути
             // нет. Пустая строка тем более не должна затирать облачную
@@ -1742,6 +1800,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             if (passwordHash != null) payload.put("password_hash", passwordHash)
 
             val optional = listOf(
+                "at_username",
                 "unlocked_winter_items",
                 "password_hash",
                 "selected_badges",
@@ -2615,9 +2674,16 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         )
     }
 
-    private fun JSONObject.toProfile(): Profile = Profile(
+    private fun JSONObject.toProfile(): Profile {
+        val atUsername = if (isNull("at_username")) {
+            null
+        } else {
+            optString("at_username").trim().takeIf { it.isNotEmpty() }
+        }
+        return Profile(
         id = optString("id"),
         username = optString("username"),
+        atUsername = atUsername,
         bio = optString("bio"),
         avatarUrl = optString("avatar_url").trim(),
         shape = AvatarShapeKind.from(optString("avatar_shape")),
@@ -2633,5 +2699,6 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         ),
         lastSeenAt = optString("last_seen_at").trim(),
         unlockedWinterItems = parseStringList(opt("unlocked_winter_items")).toSet()
-    )
+        )
+    }
 }

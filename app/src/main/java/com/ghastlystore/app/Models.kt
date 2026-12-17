@@ -343,6 +343,8 @@ enum class UiStyle(val label: String, val id: String, val subtitle: String) {
 data class Profile(
     val id: String,
     val username: String,
+    /** Отдельный @username (колонка `at_username`), необязателен. */
+    val atUsername: String? = null,
     val bio: String,
     val avatarUrl: String,
     val shape: AvatarShapeKind = AvatarShapeKind.COOKIE,

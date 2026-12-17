@@ -90,6 +90,7 @@ import kotlin.math.sin
 fun AuthScreen(state: StoreState) {
     var formOpen by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf(state.authPrefillUser) }
+    var atUsername by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
@@ -277,6 +278,8 @@ fun AuthScreen(state: StoreState) {
                     state = state,
                     username = username,
                     onUsernameChange = { username = it },
+                    atUsername = atUsername,
+                    onAtUsernameChange = { atUsername = it },
                     password = password,
                     onPasswordChange = { password = it },
                     passwordVisible = passwordVisible,
@@ -308,6 +311,8 @@ private fun AuthForm(
     state: StoreState,
     username: String,
     onUsernameChange: (String) -> Unit,
+    atUsername: String,
+    onAtUsernameChange: (String) -> Unit,
     password: String,
     onPasswordChange: (String) -> Unit,
     passwordVisible: Boolean,
@@ -364,6 +369,33 @@ private fun AuthForm(
                 colors = fieldColors
             )
             Spacer(Modifier.height(12.dp))
+
+            if (isRegister) {
+                FormField(
+                    value = atUsername,
+                    onValueChange = { input ->
+                        onAtUsernameChange(
+                            input.trim().removePrefix("@")
+                                .filter { ch ->
+                                    (ch in 'a'..'z') || (ch in 'A'..'Z') ||
+                                        (ch in '0'..'9') || ch == '_'
+                                }
+                                .take(24)
+                        )
+                    },
+                    label = "Юзернейм (@username)",
+                    enabled = !state.authLoading,
+                    keyboardType = KeyboardType.Ascii,
+                    colors = fieldColors
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Необязательно — можно указать позже в профиле",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                Spacer(Modifier.height(12.dp))
+            }
 
             OutlinedTextField(
                 value = password,
@@ -437,7 +469,7 @@ private fun AuthForm(
             Button(
                 onClick = {
                     if (isRegister) {
-                        state.register(username, password)
+                        state.register(username, password, atUsername)
                     } else {
                         state.login(username, password)
                     }

@@ -308,6 +308,7 @@ object LocalPrefs {
         val json = JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
+            put("at_username", profile.atUsername.orEmpty())
             put("bio", profile.bio)
             put("avatar_url", profile.avatarUrl)
             put("avatar_shape", profile.shape.id)
@@ -355,6 +356,7 @@ object LocalPrefs {
             Profile(
                 id = json.optString("id", deviceId),
                 username = json.optString("username"),
+                atUsername = json.optString("at_username").trim().takeIf { it.isNotEmpty() },
                 bio = json.optString("bio"),
                 avatarUrl = json.optString("avatar_url"),
                 shape = AvatarShapeKind.from(json.optString("avatar_shape")),
