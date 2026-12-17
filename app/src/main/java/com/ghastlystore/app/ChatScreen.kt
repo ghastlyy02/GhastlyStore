@@ -107,6 +107,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -488,6 +489,8 @@ fun PresenceAvatar(peer: Profile?, name: String, size: androidx.compose.ui.unit.
         if (peer?.isOnline() == true) {
             Box(
                 modifier = Modifier
+                    // Кружок онлайна рисуется строго поверх любой обводки.
+                    .zIndex(10f)
                     .offset(x = 1.dp, y = 1.dp)
                     .size(size * 0.28f)
                     .clip(CircleShape)

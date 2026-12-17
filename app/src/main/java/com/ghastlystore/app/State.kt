@@ -806,6 +806,11 @@ class StoreState(
                 syncNyStateFromProfile(merged)
                 syncNyCosmetics()
                 refreshBadgeNotice()
+                // Если локально уже есть полученные награды, а в облаке их
+                // ещё нет — досылаем unlocked_winter_items в Supabase.
+                if (merged.unlockedWinterItems != remote.unlockedWinterItems) {
+                    runCatching { supabase.upsertProfile(merged) }
+                }
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
@@ -859,7 +864,9 @@ class StoreState(
             banner = if (local.banner != BannerStyle.PLAIN) local.banner else remote.banner,
             bannerColor = if (local.bannerColor != 0L) local.bannerColor else remote.bannerColor,
             badges = badges,
-            selectedBadges = selected
+            selectedBadges = selected,
+            // Полученные награды не теряем: объединяем облако, локальный профиль и кэш ивента.
+            unlockedWinterItems = remote.unlockedWinterItems + local.unlockedWinterItems + nyOwned
         )
     }
 
@@ -1313,6 +1320,14 @@ class StoreState(
             nyAccessory = nextAccessory
             LocalPrefs.setNyAccessory(context, nextAccessory.id)
         }
+        // Награды Адвента/ларёк, пришедшие из облака, сразу кладём в гардероб.
+        if (me.unlockedWinterItems.isNotEmpty()) {
+            val mergedOwned = nyOwned + me.unlockedWinterItems
+            if (mergedOwned != nyOwned) {
+                nyOwned = mergedOwned
+                LocalPrefs.setNyOwned(context, mergedOwned)
+            }
+        }
     }
 
     /** Синхронизирует выбранный новогодний образ с CookieAvatar по нику. */
@@ -1374,12 +1389,16 @@ class StoreState(
             currentAcc in NY_ACCESSORY_IDS -> ""
             else -> currentAcc
         }
-        if (frameId != currentFrame || accValue != currentAcc) {
+        // Все полученные предметы (включая награды Адвента) попадают в
+        // profiles.unlocked_winter_items и в локальный профиль.
+        val mergedItems = current.unlockedWinterItems + nyOwned
+        if (frameId != currentFrame || accValue != currentAcc || mergedItems != current.unlockedWinterItems) {
             persistProfile(
                 current.copy(
                     avatarFrame = frameId,
                     avatarAccessory = accValue,
-                    ghostFrame = frameId == "ghost"
+                    ghostFrame = frameId == "ghost",
+                    unlockedWinterItems = mergedItems
                 )
             )
         }
@@ -1427,8 +1446,25 @@ class StoreState(
         nyAdventClaimed = nyAdventClaimed + dayKey
         LocalPrefs.setNyAdventClaimed(context, nyAdventClaimed)
         equipNyReward(day.reward, equip = true)
+        // Гарантированно фиксируем ID предмета в коллекции и профиле
+        // (локально + unlocked_winter_items в Supabase), чтобы он сразу
+        // появился в гардеробе и его можно было надеть.
+        nyRewardItemId(day.reward)?.let { itemId ->
+            nyOwned = nyOwned + itemId
+        }
         persistNyCosmetics()
         toast("Награда получена: ${day.reward.title}")
+    }
+
+    /** ID предмета из награды для коллекции `nyOwned` / `unlocked_winter_items`. */
+    private fun nyRewardItemId(reward: NyReward): String? = when (reward) {
+        is NyReward.Tokens -> null
+        is NyReward.Outline ->
+            if (reward.outline == NyOutline.NONE) null else "outline:${reward.outline.id}"
+        is NyReward.Accessory ->
+            if (reward.accessory == NyAccessory.NONE) null else "acc:${reward.accessory.id}"
+        is NyReward.Background ->
+            if (reward.background == NyBackground.NONE) null else "bg:${reward.background.id}"
     }
 
     /** Покупка предмета в Новогоднем ларьке за снежинки-токены. */
@@ -1440,7 +1476,7 @@ class StoreState(
         }
         addNyTokens(-item.price)
         nyOwned = nyOwned + item.id
-        LocalPrefs.setNyOwned(context, nyOwned)
+        persistNyCosmetics()
         toast("Куплено: ${item.title}")
         return true
     }

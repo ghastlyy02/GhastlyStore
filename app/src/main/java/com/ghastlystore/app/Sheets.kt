@@ -772,13 +772,9 @@ fun WinterThemePicker(
 fun EditAppSheet(state: StoreState) {
     val app = state.editingApp ?: return
     val allowHide = remember(app.id) { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        // Свайп закрывает шторку только с верхней шапки при скролле в самом верху.
-        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
-    )
     val context = state.context
     val sheetScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     // Если редактор закрыт во время сохранения — загрузка отменяется,
     // индикаторы сбрасываются, вкладки не зависают.
@@ -822,6 +818,53 @@ fun EditAppSheet(state: StoreState) {
         isThirdParty != app.isThirdParty ||
         iconUri != null ||
         apkUri != null
+
+    // Шторку нельзя «молча» увести вниз, пока в форме есть правки:
+    // иначе редактор исчезает, а нижняя панель остаётся скрытой.
+    // Вместо этого показываем вопрос о сбросе, а шторка остаётся на месте.
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            when {
+                target != SheetValue.Hidden -> true
+                !allowHide.value -> false
+                dirty && !state.editingSaving -> {
+                    showResetDialog = true
+                    false
+                }
+                else -> true
+            }
+        }
+    )
+
+    // «Нет» в диалоге: закрывается только сам диалог, редактор и форма остаются.
+    val keepEditing: () -> Unit = {
+        showResetDialog = false
+        allowHide.value = false
+        scope.launch { if (!sheetState.isVisible) sheetState.show() }
+    }
+
+    // «Да»: форма сбрасывается к сохранённым значениям и редактор закрывается,
+    // главный экран снова показывает нижнюю панель.
+    val resetAndClose: () -> Unit = {
+        showResetDialog = false
+        allowHide.value = false
+        name = app.name
+        description = app.description
+        version = app.version
+        sizeMb = initialSize
+        iconUrl = app.iconUrl
+        cardColor = app.cardColor
+        winterTheme = app.winterTheme
+        iconUri = null
+        apkUri = null
+        apkFileName = ""
+        whatsNew = app.whatsNew
+        kind = app.kind
+        isThirdParty = app.isThirdParty
+        state.closeEditApp()
+    }
+
     val requestClose: () -> Unit = {
         when {
             state.editingSaving -> state.closeEditApp()
@@ -841,7 +884,17 @@ fun EditAppSheet(state: StoreState) {
     }
 
     ModalBottomSheet(
-        onDismissRequest = { requestClose() },
+        onDismissRequest = {
+            // Если шторку всё-таки увели вниз с несохранёнными правками —
+            // возвращаем её на место и спрашиваем про сброс.
+            if (dirty && !state.editingSaving) {
+                showResetDialog = true
+                allowHide.value = false
+                scope.launch { if (!sheetState.isVisible) sheetState.show() }
+            } else {
+                requestClose()
+            }
+        },
         sheetState = sheetState,
         dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1164,17 +1217,17 @@ fun EditAppSheet(state: StoreState) {
 
     if (showResetDialog) {
         AlertDialog(
-            onDismissRequest = { showResetDialog = false },
+            // Тап мимо диалога и системный «назад» — это тоже «Нет»:
+            // редактор должен остаться открытым вместе с введёнными данными.
+            onDismissRequest = keepEditing,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = CardShape,
             title = { Text("Сбросить прогресс?") },
             text = { Text("Вы правда хотите сбросить ваш прогресс редактирования?") },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        showResetDialog = false
-                        state.closeEditApp()
-                    }
+                    enabled = !state.editingSaving,
+                    onClick = resetAndClose
                 ) {
                     Text(
                         text = "Да",
@@ -1184,7 +1237,7 @@ fun EditAppSheet(state: StoreState) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
+                TextButton(onClick = keepEditing) {
                     Text("Нет")
                 }
             }

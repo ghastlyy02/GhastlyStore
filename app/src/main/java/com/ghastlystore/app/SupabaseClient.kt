@@ -47,6 +47,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             "banner,banner_color,badges,selected_badges"
     private val profileColumns = "$profileColumnsBase,avatar_frame,avatar_accessory"
     private val profileColumnsPresence = "$profileColumns,last_seen_at"
+    private val profileColumnsUnlocked = "$profileColumnsPresence,unlocked_winter_items"
     private val profileColumnsNoFrame = "$profileColumnsBase,last_seen_at"
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
@@ -1307,6 +1308,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private fun profileQuery(filter: String): Pair<Int, String> {
         // Сначала пробуем колонку last_seen_at; если её ещё нет в базе —
         // молча откатываемся на набор без неё, профиль всё равно загрузится.
+        // Сначала пробуем и last_seen_at, и unlocked_winter_items; если
+        // колонки ещё не добавлены в базе — откатываемся без ошибок.
+        val unlocked = request(
+            "/rest/v1/profiles?$filter&select=$profileColumnsUnlocked&limit=1",
+            "GET"
+        )
+        if (unlocked.first in 200..299) return unlocked
         val presence = request(
             "/rest/v1/profiles?$filter&select=$profileColumnsPresence&limit=1",
             "GET"
@@ -1516,6 +1524,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         profile.badges.forEach { badgesJson.put(it.id()) }
         val selectedJson = JSONArray()
         profile.selectedBadges.forEach { selectedJson.put(it.id()) }
+        val winterJson = JSONArray()
+        profile.unlockedWinterItems.sorted().forEach { winterJson.put(it) }
         return JSONObject().apply {
             put("id", profile.id)
             put("username", profile.username)
@@ -1538,6 +1548,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             put("banner_color", profile.bannerColor)
             put("badges", badgesJson)
             put("selected_badges", selectedJson)
+            // text[]: PostgREST принимает JSON-массив строк.
+            put("unlocked_winter_items", winterJson)
         }
     }
 
@@ -1547,6 +1559,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             if (passwordHash != null) payload.put("password_hash", passwordHash)
 
             val optional = listOf(
+                "unlocked_winter_items",
                 "password_hash",
                 "selected_badges",
                 "badges",
@@ -2379,6 +2392,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         selectedBadges = BadgeKind.fromList(
             parseStringList(opt("selected_badges")).joinToString(",")
         ),
-        lastSeenAt = optString("last_seen_at").trim()
+        lastSeenAt = optString("last_seen_at").trim(),
+        unlockedWinterItems = parseStringList(opt("unlocked_winter_items")).toSet()
     )
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -281,55 +282,100 @@ private fun decodeLocalAvatar(context: Context, raw: String, targetPx: Int): Ima
 /** Последняя удачная картинка по URL: не даёт аватарке мигнуть буквой при рекомпозиции. */
 private val recentAvatarCache = LruCache<String, ImageBitmap>(96)
 
+/**
+ * Постоянный дисковый кэш картинок. Лежит в filesDir/img_cache, а не в
+ * cacheDir: систему нельзя «попросить» очистить его между запусками,
+ * поэтому аватарки и иконки не пропадают в букву после перезапуска.
+ */
 private fun avatarDiskDir(context: Context): File =
-    File(context.cacheDir, "avatars").apply { mkdirs() }
+    File(context.filesDir, "img_cache").apply { runCatching { mkdirs() } }
 
-private fun avatarDiskFile(context: Context, url: String): File {
+private fun urlFileName(url: String): String {
     val digest = MessageDigest.getInstance("SHA-1")
         .digest(url.toByteArray(Charsets.UTF_8))
-    val name = digest.joinToString("") { "%02x".format(it) }
-    return File(avatarDiskDir(context), name)
+    return digest.joinToString("") { "%02x".format(it) }
 }
+
+private fun avatarDiskFile(context: Context, url: String): File {
+    return File(avatarDiskDir(context), urlFileName(url))
+}
+
+/** Старый кэш в cacheDir/avatars — читаем, чтобы перенести в постоянный. */
+private fun legacyAvatarDiskFile(context: Context, url: String): File =
+    File(File(context.cacheDir, "avatars"), urlFileName(url))
 
 /**
  * Скачивает сетевой avatarUrl в фоне через HttpURLConnection, кэширует
  * байты на диск (cacheDir/avatars) и декодирует в Bitmap. Повторные
  * запуски читают файл с диска — без сети и без мигания буквой.
  */
+private fun readDiskBytes(file: File): ByteArray? {
+    if (!file.exists() || file.length() <= 0L) return null
+    return runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+}
+
+/** Одна попытка скачать картинку по сети. Возвращает байты или null. */
+private fun downloadBytes(url: String): ByteArray? {
+    return runCatching {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Accept", "image/*")
+            connection.setRequestProperty("User-Agent", "GhastlyStore/1.0")
+            val code = connection.responseCode
+            if (code !in 200..299) return@runCatching null
+            connection.inputStream.use { it.readBytes() }.takeIf { it.isNotEmpty() }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+}
+
+/**
+ * Скачивает сетевую картинку в фоне через HttpURLConnection, кэширует
+ * байты на диске (filesDir/img_cache) и декодирует в Bitmap. Повторные
+ * запуски читают файл с диска — без сети и без мигания буквой.
+ * При обрыве/VPN делает несколько повторных попыток.
+ */
 private fun loadRemoteAvatar(context: Context, raw: String, targetPx: Int): ImageBitmap? {
     return runCatching {
         val url = raw.trim()
         if (url.isEmpty()) return@runCatching null
         val diskFile = avatarDiskFile(context, url)
-        val cachedBytes = if (diskFile.exists() && diskFile.length() > 0) {
-            runCatching { diskFile.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
-        } else null
-        val bytes = cachedBytes ?: run {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 12_000
-                connection.readTimeout = 20_000
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("Accept", "image/*")
-                connection.setRequestProperty("User-Agent", "GhastlyStore/1.0")
-                val code = connection.responseCode
-                if (code !in 200..299) return@runCatching null
-                val downloaded = connection.inputStream.use { it.readBytes() }
-                if (downloaded.isEmpty()) return@runCatching null
-                // Пишем атомарно через временный файл, чтобы не оставить огрызок.
-                runCatching {
-                    val tmp = File(diskFile.parentFile, "${diskFile.name}.tmp")
-                    tmp.writeBytes(downloaded)
-                    if (!tmp.renameTo(diskFile)) {
-                        tmp.copyTo(diskFile, overwrite = true)
-                        tmp.delete()
-                    }
+        val legacyFile = legacyAvatarDiskFile(context, url)
+        val diskBytes = readDiskBytes(diskFile) ?: readDiskBytes(legacyFile)?.also { bytes ->
+            // Переносим старый кэш из cacheDir в постоянный filesDir/img_cache.
+            runCatching {
+                val tmp = File(diskFile.parentFile, "${diskFile.name}.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(diskFile)) {
+                    tmp.copyTo(diskFile, overwrite = true)
+                    tmp.delete()
                 }
-                downloaded
-            } finally {
-                connection.disconnect()
             }
+        }
+        val bytes = diskBytes ?: run {
+            // До трёх попыток: сеть/VPN может моргнуть на первом запросе.
+            var downloaded: ByteArray? = null
+            for (attempt in 0 until 3) {
+                downloaded = downloadBytes(url)
+                if (downloaded != null) break
+                if (attempt < 2) runCatching { Thread.sleep(600L * (attempt + 1)) }
+            }
+            val result = downloaded ?: return@runCatching null
+            // Пишем атомарно через временный файл, чтобы не оставить огрызок.
+            runCatching {
+                val tmp = File(diskFile.parentFile, "${diskFile.name}.tmp")
+                tmp.writeBytes(result)
+                if (!tmp.renameTo(diskFile)) {
+                    tmp.copyTo(diskFile, overwrite = true)
+                    tmp.delete()
+                }
+            }
+            result
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -341,6 +387,75 @@ private fun loadRemoteAvatar(context: Context, raw: String, targetPx: Int): Imag
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
     }.getOrNull()
 }
+
+/**
+ * Общий загрузчик картинок (аватарки, иконки приложений).
+ * Порядок: память (LruCache) → постоянный диск (filesDir/img_cache) →
+ * сеть с повторными попытками. Пока грузится новая — старая картинка
+ * остаётся на экране, поэтому буква не мелькает при рекомпозиции,
+ * смене размера или медленном VPN.
+ */
+@Composable
+private fun rememberCachedBitmap(imageUrl: String, targetPx: Int): ImageBitmap? {
+    val context = LocalContext.current
+    val requestKey = imageUrl.trim()
+    val isLocalImage = requestKey.startsWith("file:", ignoreCase = true) ||
+        requestKey.startsWith("content:", ignoreCase = true) ||
+        requestKey.startsWith("/")
+    val remoteUrl = requestKey.takeIf {
+        it.startsWith("http://", ignoreCase = true) ||
+            it.startsWith("https://", ignoreCase = true)
+    }
+    val cacheKey = if (requestKey.isEmpty()) "" else "$requestKey@$targetPx"
+    val fallbackBitmap = if (requestKey.isEmpty()) null else {
+        avatarMemoryCache.get(cacheKey) ?: recentAvatarCache.get(requestKey)
+    }
+    val imageBitmap by produceState<ImageBitmap?>(
+        initialValue = fallbackBitmap,
+        key1 = cacheKey
+    ) {
+        if (cacheKey.isEmpty()) {
+            value = null
+            return@produceState
+        }
+        val cached = avatarMemoryCache.get(cacheKey)
+        if (cached != null) {
+            recentAvatarCache.put(requestKey, cached)
+            value = cached
+            return@produceState
+        }
+        var loaded: ImageBitmap? = null
+        // Несколько попыток: при обрыве сети/VPN не оседаем в букву.
+        for (attempt in 0 until 3) {
+            loaded = withContext(Dispatchers.IO) {
+                when {
+                    isLocalImage -> decodeLocalAvatar(context, requestKey, targetPx)
+                    remoteUrl != null -> loadRemoteAvatar(context, remoteUrl, targetPx)
+                    else -> null
+                }
+            }
+            if (loaded != null) break
+            if (attempt < 2) delay(700L * (attempt + 1))
+        }
+        if (loaded != null) {
+            avatarMemoryCache.put(cacheKey, loaded)
+            recentAvatarCache.put(requestKey, loaded)
+            value = loaded
+        } else {
+            // Не сбрасываем уже показанную картинку в пустую букву из-за
+            // случайного обрыва сети — оставляем последнюю удачную.
+            value = recentAvatarCache.get(requestKey)
+        }
+    }
+    // Если картинка уже была загружена — показываем её сразу,
+    // даже пока новый размер декодируется в фоне.
+    return imageBitmap ?: fallbackBitmap
+}
+
+/** Иконка приложения из того же постоянного кэша (filesDir/img_cache). */
+@Composable
+fun rememberCachedImage(url: String, targetPx: Int = 256): ImageBitmap? =
+    rememberCachedBitmap(url, targetPx)
 
 /**
  * Аватарка-фигура: фото внутри обрезается по выбранной форме,
@@ -459,55 +574,9 @@ fun CookieAvatar(
     // декодируем через BitmapFactory сразу, без сети и Coil. Сетевой
     // avatarUrl (http/https) скачиваем в фоне через HttpURLConnection.
     // Если ссылка пустая/битая или декодирование не удалось — рисуем букву.
-    // Ссылка читается с очисткой пробелов и нечувствительных к мусору краёв.
-    val requestKey = imageUrl.trim()
-    val isLocalImage = requestKey.startsWith("file:", ignoreCase = true) ||
-        requestKey.startsWith("content:", ignoreCase = true) ||
-        requestKey.startsWith("/")
-    val remoteUrl = requestKey.takeIf {
-        it.startsWith("http://", ignoreCase = true) ||
-            it.startsWith("https://", ignoreCase = true)
-    }
     // Ключ кэша включает размер: аватарка 36.dp не должна декодироваться в 512px.
     val targetPx = avatarTargetPx(context, size)
-    val cacheKey = if (requestKey.isEmpty()) "" else "$requestKey@$targetPx"
-    val fallbackBitmap = if (requestKey.isEmpty()) null else {
-        avatarMemoryCache.get(cacheKey) ?: recentAvatarCache.get(requestKey)
-    }
-    val imageBitmap by produceState<ImageBitmap?>(
-        initialValue = fallbackBitmap,
-        key1 = cacheKey
-    ) {
-        if (cacheKey.isEmpty()) {
-            value = null
-            return@produceState
-        }
-        val cached = avatarMemoryCache.get(cacheKey)
-        if (cached != null) {
-            recentAvatarCache.put(requestKey, cached)
-            value = cached
-            return@produceState
-        }
-        val loaded = withContext(Dispatchers.IO) {
-            when {
-                isLocalImage -> decodeLocalAvatar(context, requestKey, targetPx)
-                remoteUrl != null -> loadRemoteAvatar(context, remoteUrl, targetPx)
-                else -> null
-            }
-        }
-        if (loaded != null) {
-            avatarMemoryCache.put(cacheKey, loaded)
-            recentAvatarCache.put(requestKey, loaded)
-            value = loaded
-        } else {
-            // Не сбрасываем уже показанную картинку в пустую букву из-за
-            // случайного обрыва сети — оставляем последнюю удачную.
-            value = recentAvatarCache.get(requestKey)
-        }
-    }
-    // Если картинка уже была загружена для этого URL — показываем её сразу,
-    // даже пока новый размер декодируется в фоне.
-    val shownBitmap = imageBitmap ?: fallbackBitmap
+    val shownBitmap = rememberCachedBitmap(imageUrl, targetPx)
     val hasPhoto = shownBitmap != null
     // Пока фото грузится или ссылка битая — показываем букву, а не пустоту.
     val showLetter = !hasPhoto

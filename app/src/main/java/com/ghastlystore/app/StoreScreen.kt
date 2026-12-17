@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -563,6 +564,9 @@ private fun StorePreview(app: StoreApp, width: Dp, height: Dp) {
 /** Иконка приложения 56.dp со скруглением 14.dp и мягким градиентом. */
 @Composable
 fun StoreAppIcon(app: StoreApp, size: Dp) {
+    // Иконка грузится через постоянный кэш filesDir/img_cache:
+    // переживает перезапуск и не сбрасывается в букву при медленной сети/VPN.
+    val iconBitmap = rememberCachedImage(app.iconUrl, 256)
     Box(
         modifier = Modifier
             .size(size)
@@ -587,7 +591,14 @@ fun StoreAppIcon(app: StoreApp, size: Dp) {
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        if (app.iconUrl.isNotBlank()) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = "Иконка ${app.name}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (app.iconUrl.isNotBlank()) {
             AsyncImage(
                 model = app.iconUrl,
                 contentDescription = "Иконка ${app.name}",

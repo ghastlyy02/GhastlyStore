@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -150,8 +151,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                     ShatterPiece(seed = 21) {
                     Box(contentAlignment = Alignment.BottomEnd) {
                         // Зелёный кружок: пока экран открыт, мы «в сети».
+                        // zIndex(10f) держит его строго поверх любой обводки.
                         Box(
                             modifier = Modifier
+                                .zIndex(10f)
                                 .offset(x = (-30).dp, y = (-6).dp)
                                 .size(22.dp)
                                 .clip(CircleShape)

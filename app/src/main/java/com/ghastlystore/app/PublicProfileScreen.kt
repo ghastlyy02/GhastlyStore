@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 
 /**
  * Полноценный экран чужого профиля: оформлен так же, как свой, но без
@@ -182,6 +183,8 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                             if (profile.isOnline()) {
                                 Box(
                                     modifier = Modifier
+                                        // Кружок онлайна всегда поверх обводки аватарки.
+                                        .zIndex(10f)
                                         .offset(x = 2.dp, y = 2.dp)
                                         .size(24.dp)
                                         .clip(CircleShape)

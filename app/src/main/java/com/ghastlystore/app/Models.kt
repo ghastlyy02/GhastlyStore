@@ -354,7 +354,13 @@ data class Profile(
     val badges: Set<BadgeKind> = emptySet(),
     val selectedBadges: List<BadgeKind> = emptyList(),
     /** Колонка `last_seen_at` в profiles: ISO-время последней активности. */
-    val lastSeenAt: String = ""
+    val lastSeenAt: String = "",
+    /**
+     * Колонка `unlocked_winter_items` в profiles: id новогодних предметов,
+     * полученных из Адвента и ларька (например `outline:aurora`, `bg:aurora_trees`).
+     * Нужна, чтобы награда не терялась при переустановке и была видна в гардеробе.
+     */
+    val unlockedWinterItems: Set<String> = emptySet()
 ) {
     val displayName: String get() = username.ifBlank { "Без имени" }
     val initial: String get() = username.trim().take(1).uppercase(Locale.getDefault()).ifBlank { "?" }

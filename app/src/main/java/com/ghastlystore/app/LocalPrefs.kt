@@ -312,6 +312,9 @@ object LocalPrefs {
             put("banner_color", profile.bannerColor)
             put("badges", badges)
             put("selected_badges", selected)
+            val winterItems = JSONArray()
+            profile.unlockedWinterItems.sorted().forEach { winterItems.put(it) }
+            put("unlocked_winter_items", winterItems)
         }
         prefs(context).edit().putString(KEY_PROFILE, json.toString()).apply()
     }
@@ -334,6 +337,14 @@ object LocalPrefs {
                     BadgeKind.from(selectedArray.optString(index))?.let { selected.add(it) }
                 }
             }
+            val winterItems = mutableSetOf<String>()
+            val winterArray = json.optJSONArray("unlocked_winter_items")
+            if (winterArray != null) {
+                for (index in 0 until winterArray.length()) {
+                    val item = winterArray.optString(index).trim()
+                    if (item.isNotEmpty()) winterItems.add(item)
+                }
+            }
             Profile(
                 id = json.optString("id", deviceId),
                 username = json.optString("username"),
@@ -347,7 +358,8 @@ object LocalPrefs {
                 banner = BannerStyle.from(json.optString("banner")),
                 bannerColor = json.optLong("banner_color", 0L),
                 badges = badges,
-                selectedBadges = selected
+                selectedBadges = selected,
+                unlockedWinterItems = winterItems
             )
         } catch (e: Exception) {
             null
