@@ -1629,7 +1629,7 @@ private fun FrameSection(state: StoreState) {
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                         .springClick {
-                            state.setNyBackground(if (selected) NyBackground.NONE else bg)
+                            state.selectNyBackground(if (selected) NyBackground.NONE else bg)
                         }
                 ) {
                     Row(

@@ -1637,7 +1637,7 @@ class StoreState(
     }
 
     /** Гардероб профиля: выбирает живой новогодний фон или выключает его. */
-    fun setNyBackground(background: NyBackground) {
+    fun selectNyBackground(background: NyBackground) {
         if (background != NyBackground.NONE && "bg:${background.id}" !in nyOwned) {
             toast("Сначала разблокируйте этот фон в Новогоднем ивенте")
             return
