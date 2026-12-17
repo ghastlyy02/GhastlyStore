@@ -139,7 +139,9 @@ fun PublishAppSheet(state: StoreState) {
     var isThirdParty by remember { mutableStateOf(false) }
     // Анонс «Скоро появится»: APK не обязателен.
     var comingSoon by remember { mutableStateOf(false) }
-    val isOwner = state.profile?.isOwner == true
+    // Официальный раздел доступен владельцу и аккаунту !Ghastly всегда,
+    // независимо от того, обычная это публикация или анонс.
+    val isOwner = state.profile?.isOwner == true || state.isCreator
 
     val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) iconUri = uri
@@ -323,7 +325,7 @@ fun PublishAppSheet(state: StoreState) {
                         )
                         Text(
                             text = if (comingSoon) {
-                                "Анонс без APK: в каталоге будет бейдж «Скоро появится»"
+                                "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
                             } else {
                                 "Обычная публикация с готовым файлом"
                             },
@@ -351,13 +353,13 @@ fun PublishAppSheet(state: StoreState) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "Опубликовать в раздел Ghastly",
+                                text = "Выложить в раздел Ghastly",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = if (official) {
-                                    "Официальный проект !Ghastly"
+                                    "Официальный проект !Ghastly · работает и для анонса"
                                 } else {
                                     "В общий каталог «Все»"
                                 },
@@ -839,6 +841,7 @@ fun EditAppSheet(state: StoreState) {
     var kind by remember(app.id) { mutableStateOf(app.kind) }
     var isThirdParty by remember(app.id) { mutableStateOf(app.isThirdParty) }
     var comingSoon by remember(app.id) { mutableStateOf(app.comingSoon) }
+    var official by remember(app.id) { mutableStateOf(app.official) }
     var showResetDialog by remember(app.id) { mutableStateOf(false) }
 
     // Есть ли несохранённые правки: при закрытии спрашиваем подтверждение.
@@ -854,6 +857,7 @@ fun EditAppSheet(state: StoreState) {
         kind != app.kind ||
         isThirdParty != app.isThirdParty ||
         comingSoon != app.comingSoon ||
+        official != app.official ||
         iconUri != null ||
         apkUri != null
 
@@ -901,6 +905,7 @@ fun EditAppSheet(state: StoreState) {
         kind = app.kind
         isThirdParty = app.isThirdParty
         comingSoon = app.comingSoon
+        official = app.official
         state.closeEditApp()
     }
 
@@ -1044,7 +1049,7 @@ fun EditAppSheet(state: StoreState) {
                         )
                         Text(
                             text = if (comingSoon) {
-                                "Анонс без APK: в каталоге будет бейдж «Скоро появится»"
+                                "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
                             } else {
                                 "Обычная публикация с файлом"
                             },
@@ -1057,6 +1062,41 @@ fun EditAppSheet(state: StoreState) {
                         onCheckedChange = { if (!state.editingSaving) comingSoon = it },
                         enabled = !state.editingSaving
                     )
+                }
+            }
+            if (state.isCreator) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Выложить в раздел Ghastly",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (official) {
+                                    "Официальный проект !Ghastly · доступно и для анонса"
+                                } else {
+                                    "В общий каталог «Все»"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = official,
+                            onCheckedChange = { if (!state.editingSaving) official = it },
+                            enabled = !state.editingSaving
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -1210,7 +1250,8 @@ fun EditAppSheet(state: StoreState) {
                         // Зелёная галочка остаётся только у аккаунта !Ghastly.
                         authorBadge = if (app.isGhastlyAuthor) "green" else "",
                         isThirdParty = isThirdParty,
-                        comingSoon = comingSoon
+                        comingSoon = comingSoon,
+                        official = official
                     )
                 },
                 enabled = name.isNotBlank() && !state.editingSaving &&

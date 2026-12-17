@@ -50,6 +50,15 @@ data class UserWallet(
     val winterTokens: Int = 0
 )
 
+/** Последняя версия приложения из таблицы app_updates для OTA-обновления. */
+data class AppUpdateInfo(
+    val id: String = "",
+    val versionCode: Int = 0,
+    val versionName: String = "",
+    val apkUrl: String = "",
+    val createdAt: String = ""
+)
+
 /**
  * Минимальный клиент Supabase REST + Storage без тяжёлых SDK:
  * HttpURLConnection, org.json и корутины на Dispatchers.IO.
@@ -77,6 +86,63 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     private val profileColumnsAuth = "$profileColumns,password_hash"
     private val profileColumnsMid = "id,username,bio,avatar_url,avatar_shape"
     private val profileColumnsLegacy = "id,username,bio,avatar_url"
+
+    // ------------------------------------------------------------------ OTA
+
+    /** Последняя запись app_updates: version_code / version_name / apk_url. */
+    suspend fun fetchLatestAppUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        val (code, body) = request(
+            "/rest/v1/app_updates?select=*&order=version_code.desc&limit=1",
+            "GET"
+        )
+        if (code !in 200..299) throw IOException("Supabase $code: ${body.take(160)}")
+        if (body.isBlank()) return@withContext null
+        val array = JSONArray(body)
+        if (array.length() == 0) return@withContext null
+        val row = array.getJSONObject(0)
+        AppUpdateInfo(
+            id = row.optString("id"),
+            versionCode = row.optInt("version_code", 0),
+            versionName = row.optString("version_name").trim(),
+            apkUrl = row.optString("apk_url").trim(),
+            createdAt = row.optString("created_at")
+        ).takeIf { it.versionCode > 0 || it.versionName.isNotBlank() || it.apkUrl.isNotBlank() }
+    }
+
+    /** Записывает новую версию в app_updates после загрузки APK в Storage. */
+    suspend fun publishAppUpdate(
+        versionCode: Int,
+        versionName: String,
+        apkUrl: String
+    ): AppUpdateInfo = withContext(Dispatchers.IO) {
+        val cleanName = versionName.trim()
+        val cleanUrl = apkUrl.trim()
+        val payload = JSONObject().apply {
+            put("version_code", versionCode)
+            put("version_name", cleanName)
+            put("apk_url", cleanUrl)
+        }
+        val (code, body) = request("/rest/v1/app_updates", "POST", payload.toString())
+        if (code !in 200..299) {
+            throw IOException("app_updates ($code): ${body.take(160)}")
+        }
+        val fallback = AppUpdateInfo(
+            versionCode = versionCode,
+            versionName = cleanName,
+            apkUrl = cleanUrl
+        )
+        if (body.isBlank()) return@withContext fallback
+        val array = JSONArray(body)
+        if (array.length() == 0) return@withContext fallback
+        val row = array.getJSONObject(0)
+        AppUpdateInfo(
+            id = row.optString("id"),
+            versionCode = row.optInt("version_code", versionCode),
+            versionName = row.optString("version_name").ifBlank { cleanName },
+            apkUrl = row.optString("apk_url").ifBlank { cleanUrl },
+            createdAt = row.optString("created_at")
+        )
+    }
 
     // ------------------------------------------------------------------ apps
 
@@ -306,7 +372,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         kind: StoreKind? = null,
         authorBadge: String? = null,
         isThirdParty: Boolean? = null,
-        comingSoon: Boolean? = null
+        comingSoon: Boolean? = null,
+        official: Boolean? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("name", name)
@@ -323,11 +390,13 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             authorBadge?.let { put("author_badge", it.trim()) }
             isThirdParty?.let { put("is_third_party", it) }
             comingSoon?.let { put("coming_soon", it) }
+            official?.let { put("is_official", it) }
         }
         val optional = listOf(
             "coming_soon",
             "winter_theme",
             "is_third_party",
+            "is_official",
             "whats_new",
             "card_color",
             "size_mb",

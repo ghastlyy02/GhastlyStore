@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -37,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.verticalScroll
@@ -54,15 +56,19 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -235,6 +241,9 @@ fun AppSettingsSheet(state: StoreState) {
                 onAbout = { aboutOpen = true }
             )
 
+            Spacer(Modifier.height(10.dp))
+            UpdateSettingsCard(state = state)
+
             Spacer(Modifier.height(18.dp))
             EventTeaser(
                 onClick = {
@@ -282,6 +291,10 @@ fun AppSettingsSheet(state: StoreState) {
 
     if (passwordOpen) {
         PasswordDialog(state = state, onClose = { passwordOpen = false })
+    }
+
+    if (state.updateDialogOpen) {
+        AppUpdateDialog(state = state)
     }
 
     if (aboutOpen) {
@@ -1331,6 +1344,319 @@ private fun SettingsTile(
 }
 
 @Composable
+private fun UpdateSettingsCard(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    val latest = state.latestUpdate
+    val subtitle = when {
+        state.updateChecking -> "Проверяем последнюю версию…"
+        state.updateAvailable && latest != null -> {
+            val name = latest.versionName.ifBlank { latest.versionCode.toString() }
+            "Доступна версия $name · сборка ${latest.versionCode}"
+        }
+        latest != null -> "У вас последняя версия"
+        else -> "Версия ${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}"
+    }
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = c.primaryContainer.copy(alpha = 0.65f),
+        contentColor = c.onPrimaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .springClick {
+                state.updateDialogOpen = true
+                state.checkForAppUpdate(silent = true)
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(c.primary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdateAlt,
+                    contentDescription = null,
+                    tint = c.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Обновление",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = c.onPrimaryContainer
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            if (state.updateAvailable) {
+                Box(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF34C759))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = c.onPrimaryContainer.copy(alpha = 0.72f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(state: StoreState) {
+    val c = MaterialTheme.colorScheme
+    var otaUri by remember { mutableStateOf<Uri?>(null) }
+    var otaVersionName by remember { mutableStateOf(BuildConfig.VERSION_NAME) }
+    var otaVersionCode by remember { mutableStateOf((BuildConfig.VERSION_CODE + 1).toString()) }
+    val apkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) otaUri = uri }
+    val latest = state.latestUpdate
+    val latestName = latest?.versionName?.takeIf { it.isNotBlank() }
+        ?: latest?.versionCode?.toString().orEmpty()
+    val canDownload = state.updateAvailable &&
+        !latest?.apkUrl.isNullOrBlank() &&
+        !state.updateInstalling
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!state.updateUploading) state.updateDialogOpen = false
+        },
+        icon = { Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null) },
+        title = { Text("Обновление", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = "Текущая версия: v${BuildConfig.VERSION_NAME} · сборка " +
+                        "${BuildConfig.VERSION_CODE}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                when {
+                    state.updateChecking -> Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Проверяем обновления…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.onSurfaceVariant
+                        )
+                    }
+                    latest == null -> Text(
+                        text = "Данные о новой версии ещё не загружены",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant
+                    )
+                    else -> {
+                        Text(
+                            text = "Последняя в app_updates: $latestName · " +
+                                "код ${latest.versionCode}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (state.updateAvailable) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF34C759))
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = "Доступно обновление $latestName",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E9E5B)
+                                )
+                            }
+                            if (latest.apkUrl.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = latest.apkUrl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "У вас последняя версия",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2E9E5B)
+                            )
+                        }
+                    }
+                }
+
+                val error = state.updateError
+                if (!error.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (state.updateInstalling) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Скачиваем обновление… ${state.updateDownloadProgress}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (state.isCreator) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "Выложить обновление по воздуху",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "APK загрузится в Supabase Storage, а версия — в app_updates.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { apkPicker.launch("*/*") },
+                        enabled = !state.updateUploading,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SmallShape
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (otaUri == null) "Выбрать .apk" else "APK выбран",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FormField(
+                        value = otaVersionName,
+                        onValueChange = { otaVersionName = it },
+                        label = "Версия (version_name)",
+                        enabled = !state.updateUploading
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FormField(
+                        value = otaVersionCode,
+                        onValueChange = { otaVersionCode = it.filter { ch -> ch.isDigit() } },
+                        label = "version_code",
+                        enabled = !state.updateUploading,
+                        keyboardType = KeyboardType.Number
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val uri = otaUri
+                            val code = otaVersionCode.toIntOrNull()
+                            val name = otaVersionName.trim()
+                            when {
+                                uri == null -> state.toast("Выберите APK-файл")
+                                name.isBlank() -> state.toast("Укажите версию")
+                                code == null || code <= 0 -> state.toast("Введите version_code")
+                                else -> state.publishOtaUpdate(
+                                    uri = uri,
+                                    fileName = "GhastlyStore-$name.apk",
+                                    versionCode = code,
+                                    versionName = name
+                                )
+                            }
+                        },
+                        enabled = !state.updateUploading && otaUri != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SmallShape
+                    ) {
+                        if (state.updateUploading) {
+                            Text("Загрузка… ${state.updateUploadProgress}%")
+                        } else {
+                            Text("Выложить обновление по воздуху")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                Button(
+                    onClick = { state.downloadAndInstallUpdate() },
+                    enabled = canDownload,
+                    shape = SmallShape
+                ) {
+                    Icon(
+                        Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (state.updateInstalling) "Скачиваем…" else "Скачать и установить")
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = { state.checkForAppUpdate(silent = false) },
+                    enabled = !state.updateChecking
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Проверить обновления")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { state.updateDialogOpen = false },
+                enabled = !state.updateUploading
+            ) { Text("Закрыть") }
+        }
+    )
+}
+
+@Composable
 private fun EventTeaser(onClick: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "eventTeaser")
     val phase by transition.animateFloat(
@@ -1441,8 +1767,7 @@ private fun EventTeaser(onClick: () -> Unit) {
                 shape = PillShape,
                 color = Color(0xFFEAF5FF),
                 contentColor = Color(0xFF0B2A52),
-                shadowElevation = 3.dp,
-                modifier = Modifier.springClick(onClick)
+                shadowElevation = 3.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),

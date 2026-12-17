@@ -153,6 +153,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     }
 
     val listState = rememberLazyListState()
+    // При переключении нижней вкладки и возврате в «Профиль» — наверх к шапке.
+    LaunchedEffect(state.tabScrollReset) {
+        listState.scrollToItem(0)
+    }
     // Одна вязкая пружина на шапку и каплю: движение остаётся синхронным.
     val smoothProgress = rememberProfileSmoothProgress(listState, scrollSpan = 100.dp)
 
@@ -1872,11 +1876,6 @@ private fun FrameSection(state: StoreState) {
             .filter { it != NyAccessory.NONE && state.nyOwned.contains("acc:${it.id}") }
             .forEach { add(it.id to it.title) }
     }
-    // Все полученные живые фоны ("bg:<id>").
-    val backgrounds = NyBackground.values().filter {
-        it != NyBackground.NONE && state.nyOwned.contains("bg:${it.id}")
-    }
-
     Column {
         Text(
             text = "Обводка и аксессуары",
@@ -1966,16 +1965,11 @@ private fun FrameSection(state: StoreState) {
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CookieAvatar(
-                        imageUrl = "",
-                        name = profile.displayName,
-                        size = 46.dp,
+                    NyAvatarMiniPreview(
                         shape = profile.shape,
-                        spin = false,
-                        avatarFrame = id,
-                        avatarAccessory = "",
-                        nyOutline = NyOutline.NONE,
-                        nyAccessory = NyAccessory.NONE
+                        outline = if (id == "ghost") NyOutline.NONE else NyOutline.from(id),
+                        ghostRing = id == "ghost",
+                        accessory = NyAccessory.NONE
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -2024,16 +2018,10 @@ private fun FrameSection(state: StoreState) {
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CookieAvatar(
-                        imageUrl = "",
-                        name = profile.displayName,
-                        size = 46.dp,
+                    NyAvatarMiniPreview(
                         shape = profile.shape,
-                        spin = false,
-                        avatarFrame = "",
-                        avatarAccessory = id,
-                        nyOutline = NyOutline.NONE,
-                        nyAccessory = NyAccessory.NONE
+                        outline = NyOutline.NONE,
+                        accessory = NyAccessory.from(id)
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -2053,64 +2041,68 @@ private fun FrameSection(state: StoreState) {
                 }
             }
         }
-        if (backgrounds.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Фон профиля",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            backgrounds.forEach { bg ->
-                val selected = state.nyBackground == bg
-                Surface(
-                    shape = SmallShape,
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .springClick {
-                            state.selectNyBackground(if (selected) NyBackground.NONE else bg)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NewYearBackgroundArt(
-                            background = bg,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = bg.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (selected) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = "Выбрано",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(4.dp))
         Text(
             text = "Новые фоны, обводки и аксессуары открываются в Новогоднем ивенте, Адвент-календаре и ларьке.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/** Уменьшенное Canvas-превью обводки/аксессуара без буквы-заглушки. */
+@Composable
+private fun NyAvatarMiniPreview(
+    shape: AvatarShapeKind,
+    outline: NyOutline = NyOutline.NONE,
+    accessory: NyAccessory = NyAccessory.NONE,
+    ghostRing: Boolean = false,
+    size: Dp = 46.dp
+) {
+    val c = MaterialTheme.colorScheme
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val avatarPath = avatarShapePath(this.size, shape, 0f)
+        drawPath(
+            path = avatarPath,
+            brush = Brush.linearGradient(
+                colors = listOf(c.secondaryContainer, c.primaryContainer),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+        )
+        if (ghostRing) {
+            val ringPath = avatarShapePath(
+                this.size,
+                shape,
+                0f,
+                inset = this.size.minDimension * 0.05f
+            )
+            val ringBrush = Brush.sweepGradient(
+                0.0f to Color(0xFF34D399),
+                0.25f to Color(0xFF38BDF8),
+                0.5f to Color(0xFF8B7BFF),
+                0.75f to Color(0xFF38BDF8),
+                1.0f to Color(0xFF34D399),
+                center = Offset(w / 2f, h / 2f)
+            )
+            drawPath(
+                path = ringPath,
+                brush = ringBrush,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = this.size.minDimension * 0.07f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
+        }
+        if (outline != NyOutline.NONE) {
+            drawNyAvatarOutline(outline, shape, 0.25f)
+        }
+        if (accessory != NyAccessory.NONE) {
+            drawNyAvatarAccessory(accessory, 0.25f)
+        }
     }
 }
 

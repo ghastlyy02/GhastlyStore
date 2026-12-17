@@ -189,6 +189,11 @@ private fun AppRoot(state: StoreState, snackbar: SnackbarHostState) {
 private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
 
+    // Тихая фоновая проверка последней версии приложения в Supabase.
+    LaunchedEffect(Unit) {
+        state.checkForAppUpdate(silent = true)
+    }
+
     val backConsumes = state.publicProfileTarget != null ||
         state.authorTarget != null ||
         state.detailApp != null ||
@@ -270,7 +275,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.authorTarget != null -> state.authorTarget = null
             state.dialogTarget != null -> state.closeChat()
             state.detailApp != null -> state.closeDetail()
-            else -> state.tab = AppTab.APPS
+            else -> state.selectTab(AppTab.APPS)
         }
     }
 
@@ -288,6 +293,23 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             }
         } else {
             state.toast("Разрешение на установку не выдано")
+        }
+    }
+
+    // OTA-обновление: после выдачи разрешения на установку запускаем установщик.
+    val updatePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        state.installPendingUpdate()
+    }
+    val pendingUpdateFile = state.pendingUpdateFile
+    LaunchedEffect(pendingUpdateFile) {
+        if (pendingUpdateFile != null && !ApkInstaller.canInstall(context)) {
+            try {
+                updatePermissionLauncher.launch(ApkInstaller.permissionIntent(context))
+            } catch (e: Exception) {
+                state.toast("Откройте настройки и разрешите установку")
+            }
         }
     }
 
@@ -814,8 +836,7 @@ private fun AppBottomBar(state: StoreState) {
                         selected = tab == state.tab,
                         modifier = Modifier.weight(1f)
                     ) {
-                        state.tab = tab
-                        state.detailApp = null
+                        state.selectTab(tab)
                     }
                 }
             }

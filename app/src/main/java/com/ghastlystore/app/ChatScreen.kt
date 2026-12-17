@@ -2229,6 +2229,10 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
     LaunchedEffect(Unit) {
         if (!state.dialogsLoading) state.refreshDialogs()
     }
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.tabScrollReset) {
+        listState.scrollToItem(0)
+    }
 
     Column(
         modifier = Modifier
@@ -2289,6 +2293,7 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)

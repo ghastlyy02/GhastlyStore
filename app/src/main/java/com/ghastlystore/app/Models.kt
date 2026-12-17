@@ -754,6 +754,8 @@ class StoreApp(
         get() = if (reviews.isEmpty()) 0f else reviews.sumOf { it.stars }.toFloat() / reviews.size
 
     val inDevelopment: Boolean get() = status == AppStatus.IN_DEVELOPMENT
+    /** Анонс без APK: в интерфейсе показывается «В разработке (скачивание пока недоступно)». */
+    val isComingSoon: Boolean get() = comingSoon
     val isGame: Boolean get() = kind == StoreKind.GAME
     /** Официальный проект Ghastly: колонка `is_official` в таблице apps. */
     val isOfficial: Boolean get() = official
@@ -802,12 +804,17 @@ class StoreApp(
     val pending: Boolean get() = moderationStatus == ModerationStatus.PENDING
     val rejected: Boolean get() = moderationStatus == ModerationStatus.REJECTED
     val displayDeveloper: String
-        get() = developerName.ifBlank { if (official) OWNER_USERNAME else "Независимый разработчик" }
+        get() = when {
+            developerName.isNotBlank() -> developerName
+            official || isCreatorApp || isGhastlyAuthor || isOwnerName(developerName) ||
+                developerId == OFFICIAL_DEVELOPER_ID -> OWNER_USERNAME
+            else -> "Независимый разработчик"
+        }
     val displaySize: String
         get() = if (sizeMb > 0f) String.format(Locale.US, "%.1f МБ", sizeMb) else "— МБ"
     val displayDownloads: String
         get() = when {
-            inDevelopment -> "Скоро выйдет"
+            comingSoon || inDevelopment -> "В разработке (скачивание пока недоступно)"
             downloads <= 0 -> "Нет скачиваний"
             downloads < 1000 -> "$downloads скачиваний"
             else -> String.format(Locale.US, "%.1f тыс.", downloads / 1000f)
@@ -830,7 +837,8 @@ class StoreApp(
         winterTheme: WinterTheme = this.winterTheme,
         moderationStatus: ModerationStatus = this.moderationStatus,
         whatsNew: String = this.whatsNew,
-        comingSoon: Boolean = this.comingSoon
+        comingSoon: Boolean = this.comingSoon,
+        official: Boolean = this.official
     ): StoreApp {
         val updated = StoreApp(
             id = id,

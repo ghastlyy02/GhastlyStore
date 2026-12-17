@@ -220,6 +220,8 @@ class StoreState(
     val profilesById = mutableStateMapOf<String, Profile>()
 
     var tab by mutableStateOf(AppTab.APPS)
+    /** Растёт при переключении вкладки — экраны сбрасывают прокрутку наверх. */
+    var tabScrollReset by mutableIntStateOf(0)
     var devMode by mutableStateOf(LocalPrefs.devUnlocked(context))
     // 7 быстрых тапов по заголовку «GhastlyStore» — заявка в разработчики.
     var titleTaps by mutableIntStateOf(0)
@@ -391,6 +393,18 @@ class StoreState(
 
     /** Пакеты, найденные на телефоне: appId -> packageName. */
     val installedPackages = mutableStateMapOf<String, String>()
+
+    // OTA-обновления приложения (таблица app_updates + bucket apks)
+    var latestUpdate by mutableStateOf<AppUpdateInfo?>(null)
+    var updateChecking by mutableStateOf(false)
+    var updateError by mutableStateOf<String?>(null)
+    var updateDialogOpen by mutableStateOf(false)
+    var updateAvailable by mutableStateOf(false)
+    var updateInstalling by mutableStateOf(false)
+    var updateDownloadProgress by mutableIntStateOf(0)
+    var updateUploading by mutableStateOf(false)
+    var updateUploadProgress by mutableIntStateOf(0)
+    var pendingUpdateFile by mutableStateOf<File?>(null)
 
     // Публикация
     var publishing by mutableStateOf(false)
@@ -3756,7 +3770,8 @@ class StoreState(
         authorBadge: String = app.authorBadge,
         isThirdParty: Boolean = app.isThirdParty,
         winterTheme: WinterTheme = app.winterTheme,
-        comingSoon: Boolean = app.comingSoon
+        comingSoon: Boolean = app.comingSoon,
+        official: Boolean = app.official
     ) {
         if (editingSaving) return
         if (!canEditApp(app)) {
@@ -3764,6 +3779,7 @@ class StoreState(
             return
         }
         val changes = whatsNew.trim()
+        val finalOfficial = if (isCreator) official else app.official
         if (apkUri != null && changes.isBlank()) {
             toast("Опишите изменения в блоке «• Что нового»")
             return
@@ -3817,7 +3833,8 @@ class StoreState(
                     kind = kind,
                     authorBadge = authorBadge,
                     isThirdParty = isThirdParty,
-                    comingSoon = comingSoon
+                    comingSoon = comingSoon,
+                    official = finalOfficial
                 )
                 if (!ok) {
                     toast("Не удалось сохранить изменения")
@@ -3836,7 +3853,8 @@ class StoreState(
                     kind = kind,
                     authorBadge = authorBadge,
                     isThirdParty = isThirdParty,
-                    comingSoon = comingSoon
+                    comingSoon = comingSoon,
+                    official = finalOfficial
                 )
                 saveCatalogCache()
                 // Отклонённую публикацию после правок снова отправляем на проверку.
@@ -4944,11 +4962,177 @@ class StoreState(
         detailApp = null
     }
 
+    /** Переключение нижней вкладки со сбросом прокрутки наверх. */
+    fun selectTab(next: AppTab) {
+        tab = next
+        detailApp = null
+        tabScrollReset++
+    }
+
+    // ------------------------------------------------------------ OTA
+
+    /** Проверяет последнюю версию в Supabase (app_updates). */
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (updateChecking) return
+        if (!supabase.isConfigured) {
+            if (!silent) {
+                updateError = "Supabase не настроен"
+                toast("Проверка обновлений недоступна без сети")
+            }
+            return
+        }
+        updateChecking = true
+        if (!silent) updateError = null
+        scope.launch {
+            try {
+                val latest = supabase.fetchLatestAppUpdate()
+                latestUpdate = latest
+                updateAvailable = latest != null && latest.versionCode > BuildConfig.VERSION_CODE
+                updateError = null
+                if (!silent) {
+                    val label = latest?.versionName?.takeIf { it.isNotBlank() }
+                        ?: latest?.versionCode?.toString().orEmpty()
+                    toast(
+                        when {
+                            latest == null -> "Записей об обновлениях пока нет"
+                            updateAvailable -> "Доступно обновление $label"
+                            else -> "У вас последняя версия"
+                        }
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateError = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Не удалось проверить обновления"
+                if (!silent) toast(updateError ?: "Не удалось проверить обновления")
+            } finally {
+                updateChecking = false
+            }
+        }
+    }
+
+    /** Скачивает APK новой версии и открывает системный установщик. */
+    fun downloadAndInstallUpdate() {
+        val info = latestUpdate ?: run {
+            toast("Сначала проверьте обновления")
+            return
+        }
+        if (updateInstalling) return
+        if (info.apkUrl.isBlank()) {
+            updateError = "В app_updates не указан apk_url"
+            toast(updateError ?: "")
+            return
+        }
+        updateInstalling = true
+        updateDownloadProgress = 0
+        updateError = null
+        val versionLabel = info.versionName.ifBlank { info.versionCode.toString() }
+        val fileName = ApkInstaller.fileNameFor("GhastlyStore", versionLabel)
+        ApkInstaller.launchDownload(
+            context = context,
+            url = info.apkUrl,
+            fileName = fileName,
+            appId = "app_update",
+            onProgress = { fraction ->
+                updateDownloadProgress = (fraction * 100f).toInt().coerceIn(0, 100)
+            },
+            onSuccess = { file ->
+                updateInstalling = false
+                updateDownloadProgress = 100
+                pendingUpdateFile = file
+                if (ApkInstaller.canInstall(context)) {
+                    if (!ApkInstaller.install(context, file)) {
+                        toast("Не удалось открыть установщик")
+                    }
+                } else {
+                    // Разрешение на установку запрашивает MainActivity по pendingUpdateFile.
+                    toast("Разрешите установку из GhastlyStore")
+                }
+            },
+            onError = { error ->
+                updateInstalling = false
+                updateDownloadProgress = 0
+                if (error !is CancellationException) {
+                    val message = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Не удалось скачать обновление"
+                    updateError = message
+                    toast(message)
+                }
+            }
+        )
+    }
+
+    /** Повторная попытка установки после выдачи разрешения на установку. */
+    fun installPendingUpdate() {
+        val file = pendingUpdateFile ?: return
+        if (!ApkInstaller.canInstall(context)) {
+            toast("Разрешение на установку не выдано")
+            return
+        }
+        if (ApkInstaller.install(context, file)) {
+            pendingUpdateFile = null
+        } else {
+            toast("Не удалось открыть установщик")
+        }
+    }
+
+    /** !Ghastly: загружает APK в Storage и пишет новую версию в app_updates. */
+    fun publishOtaUpdate(uri: Uri, fileName: String, versionCode: Int, versionName: String) {
+        if (updateUploading) return
+        if (!isCreator) {
+            toast("Выкладывать обновления может только !Ghastly")
+            return
+        }
+        if (!supabase.isConfigured) {
+            updateError = "Supabase не настроен"
+            toast(updateError ?: "")
+            return
+        }
+        if (versionCode <= 0 || versionName.isBlank()) {
+            toast("Укажите версию и version code")
+            return
+        }
+        updateUploading = true
+        updateUploadProgress = 0
+        updateError = null
+        scope.launch {
+            try {
+                val apkUrl = supabase.uploadUri(
+                    context = context,
+                    uri = uri,
+                    fileName = fileName.ifBlank { "GhastlyStore-$versionName.apk" },
+                    folder = "updates",
+                    mime = "application/vnd.android.package-archive",
+                    onProgress = { updateUploadProgress = it }
+                )
+                val saved = supabase.publishAppUpdate(
+                    versionCode = versionCode,
+                    versionName = versionName.trim(),
+                    apkUrl = apkUrl
+                )
+                updateUploadProgress = 100
+                latestUpdate = saved
+                updateAvailable = saved.versionCode > BuildConfig.VERSION_CODE
+                toast("Обновление ${saved.versionName.ifBlank { versionCode.toString() }} выложено")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Не удалось выложить обновление"
+                updateError = message
+                toast(message)
+            } finally {
+                updateUploading = false
+            }
+        }
+    }
+
     // ------------------------------------------------------------ скачивание
 
     fun requestDownload(app: StoreApp) {
         if (app.comingSoon) {
-            toast("Анонс: приложение скоро появится")
+            toast("В разработке (скачивание пока недоступно)")
             return
         }
         if (app.inDevelopment) {

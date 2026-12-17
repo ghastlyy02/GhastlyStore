@@ -264,7 +264,11 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = if (app.official) "Скоро выйдет" else app.kind.label,
+                                text = if (app.isComingSoon) {
+                                    "В разработке (скачивание пока недоступно)"
+                                } else {
+                                    app.kind.label
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -297,7 +301,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 ) {
                                     if (app.comingSoon) {
                                         HeaderChip(
-                                            text = "Скоро появится",
+                                            text = "В разработке (скачивание пока недоступно)",
                                             container = MaterialTheme.colorScheme.secondaryContainer,
                                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
@@ -500,7 +504,9 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                     when {
                         app.comingSoon -> {
                             Button(
-                                onClick = { state.toast("Анонс: приложение скоро появится") },
+                                onClick = {
+                                    state.toast("В разработке (скачивание пока недоступно)")
+                                },
                                 enabled = false,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -512,9 +518,11 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 )
                             ) {
                                 Text(
-                                    text = "Скоро выйдет",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    text = "В разработке (скачивание пока недоступно)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
                                 )
                             }
                         }
