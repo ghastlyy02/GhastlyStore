@@ -2564,6 +2564,17 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         throw IOException("user_gifts ($code): ${body.take(180)}")
     }
 
+    /** Удаляет проданный подарок из коллекции. */
+    suspend fun deleteUserGift(giftId: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = giftId.trim()
+        if (clean.isBlank()) return@withContext false
+        val (code, _) = request(
+            "/rest/v1/user_gifts?id=eq.${enc(clean)}",
+            "DELETE"
+        )
+        code in 200..299
+    }
+
     // ------------------------------------------------------------------ HTTP
 
     private fun request(

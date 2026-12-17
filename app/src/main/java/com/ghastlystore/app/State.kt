@@ -1883,6 +1883,116 @@ class StoreState(
         }
     }
 
+    /** Окно на продажу полученного подарка — 48 часов с момента вручения. */
+    private val giftSellWindowMs: Long get() = 48L * 60L * 60L * 1000L
+
+    private fun parseGiftCreatedAtMs(raw: String): Long? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        return runCatching { java.time.OffsetDateTime.parse(clean).toInstant().toEpochMilli() }
+            .recoverCatching { java.time.Instant.parse(clean).toEpochMilli() }
+            .recoverCatching {
+                java.time.LocalDateTime.parse(clean).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+            }
+            .getOrNull()
+    }
+
+    /** Сколько миллисекунд осталось на продажу подарка (0 — окно закрыто). */
+    fun giftSellRemainingMs(
+        gift: UserGift,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val created = parseGiftCreatedAtMs(gift.created_at) ?: nowMs
+        return (created + giftSellWindowMs - nowMs).coerceAtLeast(0L)
+    }
+
+    /** 70% от цены подарка — сумма продажи. */
+    fun giftSellPrice(item: GiftCatalogItem): Int =
+        (item.priceTokens * 70 / 100).coerceAtLeast(if (item.priceTokens > 0) 1 else 0)
+
+    fun canSellGift(gift: UserGift): Boolean =
+        gift.receiver_id == userId &&
+            gift.catalogItem != null &&
+            giftSellRemainingMs(gift) > 0L
+
+    /** Продажа полученного подарка в течение 48 часов: удаляем и начисляем токены. */
+    fun sellGift(gift: UserGift): Boolean {
+        if (gift.receiver_id != userId) {
+            toast("Продать можно только свой подарок")
+            return false
+        }
+        val item = gift.catalogItem
+        if (item == null) {
+            toast("Подарок отсутствует в каталоге")
+            return false
+        }
+        if (giftSellRemainingMs(gift) <= 0L) {
+            toast("48 часов прошло — подарок в коллекции навсегда")
+            return false
+        }
+        val price = giftSellPrice(item)
+        val next = receivedGifts.filterNot { it.id == gift.id }
+        receivedGifts = next
+        giftsByUser[userId] = next
+        giftsByUser[gift.receiver_id] = next
+        LocalPrefs.setReceivedGifts(context, next)
+        addTokens(price)
+        if (supabase.isConfigured) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { supabase.deleteUserGift(gift.id) }
+                }
+            }
+        }
+        showReward(
+            title = "Подарок продан",
+            message = "«${item.name}» продан за $price Токенов"
+        )
+        toast("Подарок продан · +$price Токенов")
+        return true
+    }
+
+    /** Служебное сообщение подарка в ЛС: GIFT_MSG|id|name|sender|timestamp|comment. */
+    private fun deliverGiftMessage(receiver: Profile, me: Profile?, item: GiftCatalogItem, comment: String) {
+        val senderId = me?.id ?: userId
+        val senderUsername = me?.username ?: "Аноним"
+        val senderName = (me?.displayName ?: "Аноним").replace("|", "/")
+        val giftName = item.name.replace("|", "/")
+        val timestamp = System.currentTimeMillis().toString()
+        val body = "GIFT_MSG|${item.id}|$giftName|$senderName|$timestamp|${comment.trim()}"
+        val local = DirectMessage(
+            id = "gift-local-${System.currentTimeMillis()}",
+            senderId = senderId,
+            senderName = senderUsername,
+            recipientId = receiver.id,
+            recipientName = receiver.username,
+            body = body,
+            createdAt = "",
+            date = "только что"
+        )
+        if (dialogTarget?.id == receiver.id) {
+            messages = messages + local
+        }
+        if (!supabase.isConfigured || me == null) return
+        scope.launch {
+            try {
+                val saved = supabase.sendMessage(me, receiver, body)
+                if (dialogTarget?.id == receiver.id) {
+                    messages = if (messages.any { it.id == local.id }) {
+                        messages.map { if (it.id == local.id) saved else it }
+                    } else {
+                        messages + saved
+                    }
+                }
+                refreshDialogs()
+            } catch (e: Exception) {
+                if (dialogTarget?.id == receiver.id) {
+                    messages = messages.filterNot { it.id == local.id }
+                }
+            }
+        }
+    }
+
     /** Покупка подарка себе в коллекцию за Токены. */
     fun buyGiftForSelf(item: GiftCatalogItem, message: String = ""): Boolean {
         if (giftSending) return false
@@ -1939,6 +2049,7 @@ class StoreState(
             created_at = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString()
         )
         persistGift(gift, receiver.id)
+        deliverGiftMessage(receiver, me, item, message)
         giftSending = false
         toast("Подарок «${item.name}» отправлен пользователю ${receiver.displayName}")
         return true

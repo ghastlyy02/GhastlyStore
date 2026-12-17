@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -100,6 +102,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +112,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -120,6 +124,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 /** Авторские векторные реакции в пилюле над сообщением. */
 private data class ChatReactionSpec(val id: String, val label: String)
@@ -164,6 +169,30 @@ private fun normalizeReactionId(raw: String): String = when (raw.trim()) {
     else -> raw.trim()
 }
 
+/** Содержимое служебного сообщения подарка в ЛС. */
+private data class GiftChatPayload(
+    val giftId: String,
+    val giftName: String,
+    val senderName: String,
+    val timestamp: String,
+    val comment: String
+)
+
+private fun parseGiftMessage(body: String): GiftChatPayload? {
+    if (!body.startsWith("GIFT_MSG|")) return null
+    val parts = body.split("|", limit = 6)
+    if (parts.size < 5) return null
+    val giftId = parts[1].trim()
+    if (giftId.isBlank()) return null
+    return GiftChatPayload(
+        giftId = giftId,
+        giftName = parts[2].trim().ifBlank { "Подарок" },
+        senderName = parts[3].trim().ifBlank { "Друг" },
+        timestamp = parts[4].trim(),
+        comment = parts.getOrNull(5)?.trim().orEmpty()
+    )
+}
+
 /**
  * Личный диалог в стиле Telegram:
  * плавающие пузырьки «Назад» и «Три точки», закреп сверху,
@@ -187,6 +216,12 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
     val entries = remember(state.messages) { buildChatEntries(state.messages) }
     var selected by remember(peer.id) { mutableStateOf<DirectMessage?>(null) }
     var selectedRect by remember(peer.id) { mutableStateOf<Rect?>(null) }
+    var openedGift by remember(peer.id) { mutableStateOf<GiftChatPayload?>(null) }
+    val context = LocalContext.current
+    val giftPrefs = remember(context) {
+        context.getSharedPreferences("ghastly_chat_seen_gifts", Context.MODE_PRIVATE)
+    }
+    var confettiKey by remember(peer.id) { mutableStateOf<String?>(null) }
     // Точные координаты каждого пузырька в корневых координатах: меню и
     // реакции появляются ровно над/под сообщением, не сдвигая его в центр.
     val bubbleBounds = remember(peer.id) { HashMap<String, Rect>() }
@@ -216,6 +251,21 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
     LaunchedEffect(state.messages.size) {
         if (entries.isNotEmpty()) {
             listState.animateScrollToItem(entries.lastIndex)
+        }
+    }
+
+    // Первое открытие чата с непросмотренным входящим подарком — салют.
+    LaunchedEffect(state.messages) {
+        val giftMessage = state.messages.lastOrNull { message ->
+            message.senderId != myId && parseGiftMessage(message.body) != null
+        } ?: return@LaunchedEffect
+        val payload = parseGiftMessage(giftMessage.body) ?: return@LaunchedEffect
+        val key = giftMessage.id.ifBlank { "gift:${payload.giftId}:${payload.timestamp}" }
+        val seen = giftPrefs.getStringSet("seen", emptySet()).orEmpty().toMutableSet()
+        if (key !in seen) {
+            seen += key
+            giftPrefs.edit().putStringSet("seen", seen).apply()
+            confettiKey = key
         }
     }
 
@@ -287,7 +337,8 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                                             onSelect = {
                                                 selectedRect = bubbleBounds[message.id]
                                                 selected = message
-                                            }
+                                            },
+                                            onViewGift = { openedGift = it }
                                         )
                                     }
                                 }
@@ -341,6 +392,22 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
                     }
                 )
             }
+        }
+
+        // Салют-хлопушка поверх экрана чата на 2.5 секунды.
+        confettiKey?.let { key ->
+            ConfettiBurstOverlay(
+                burstKey = key,
+                onFinished = { if (confettiKey == key) confettiKey = null }
+            )
+        }
+
+        // Карточка «Посмотреть»: увеличенный просмотр подарка.
+        openedGift?.let { payload ->
+            ChatGiftPreviewDialog(
+                payload = payload,
+                onDismiss = { openedGift = null }
+            )
         }
     }
 }
@@ -785,7 +852,8 @@ private fun ChatMessageRow(
     peer: Profile,
     lastInSeries: Boolean,
     onBounds: (Rect) -> Unit,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    onViewGift: (GiftChatPayload) -> Unit = {}
 ) {
     // Плавное появление новых сообщений: лёгкий подъём, масштаб и фейд.
     val appears = remember(message.id) {
@@ -821,16 +889,32 @@ private fun ChatMessageRow(
             }
 
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                ChatBubbleContent(
-                    state = state,
-                    message = message,
-                    mine = mine,
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            onBounds(coords.boundsInRoot())
-                        }
-                        .springClick(onSelect)
-                )
+                val giftPayload = parseGiftMessage(message.body)
+                if (giftPayload != null) {
+                    ChatGiftCard(
+                        state = state,
+                        message = message,
+                        payload = giftPayload,
+                        mine = mine,
+                        modifier = Modifier
+                            .onGloballyPositioned { coords ->
+                                onBounds(coords.boundsInRoot())
+                            }
+                            .springClick(onSelect),
+                        onView = { onViewGift(giftPayload) }
+                    )
+                } else {
+                    ChatBubbleContent(
+                        state = state,
+                        message = message,
+                        mine = mine,
+                        modifier = Modifier
+                            .onGloballyPositioned { coords ->
+                                onBounds(coords.boundsInRoot())
+                            }
+                            .springClick(onSelect)
+                    )
+                }
                 if (reaction != null) {
                     ReactionBadge(reactionId = reaction)
                 }
@@ -971,6 +1055,359 @@ private fun ChatBubbleContent(
                             modifier = Modifier.size(15.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Квадратная карточка подарка в ЛС — как в Telegram. */
+@Composable
+private fun ChatGiftCard(
+    state: StoreState,
+    message: DirectMessage,
+    payload: GiftChatPayload,
+    mine: Boolean,
+    modifier: Modifier = Modifier,
+    onView: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    val item = GiftCatalog.byId(payload.giftId)
+    val brush = giftBackdropBrush(
+        item = item,
+        fallback = if (mine) c.primary else c.tertiary
+    )
+    val title = item?.name ?: payload.giftName
+    Column(
+        modifier = modifier
+            .width(220.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(brush)
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(22.dp)
+            )
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "ПОДАРОК",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp,
+                color = Color.White.copy(alpha = 0.72f)
+            )
+            Text(
+                text = timeLabel(message),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.66f),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(142.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+            )
+            GiftArtwork(
+                art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                size = 118.dp,
+                imageUrl = item?.imageUrl.orEmpty(),
+                drawableResName = item?.drawableResName
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.Black.copy(alpha = 0.24f),
+            contentColor = Color.White,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (payload.comment.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "«${payload.comment}»",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "от ${payload.senderName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.92f),
+            contentColor = Color(0xFF151515),
+            modifier = Modifier
+                .fillMaxWidth()
+                .springClick(onView)
+        ) {
+            Text(
+                text = "Посмотреть",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(vertical = 10.dp)
+            )
+        }
+    }
+}
+
+/** Увеличенный просмотр подарка из карточки в ЛС. */
+@Composable
+private fun ChatGiftPreviewDialog(
+    payload: GiftChatPayload,
+    onDismiss: () -> Unit
+) {
+    val item = GiftCatalog.byId(payload.giftId)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Color.Transparent,
+            modifier = Modifier.width(300.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        giftBackdropBrush(
+                            item = item,
+                            fallback = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "ПОДАРОК",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp,
+                    color = Color.White.copy(alpha = 0.75f)
+                )
+                Spacer(Modifier.height(14.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(172.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                    )
+                    GiftArtwork(
+                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                        size = 176.dp,
+                        imageUrl = item?.imageUrl.orEmpty(),
+                        drawableResName = item?.drawableResName
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = item?.name ?: payload.giftName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Black.copy(alpha = 0.24f),
+                    contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (payload.comment.isNotBlank()) {
+                            Text(
+                                text = "«${payload.comment}»",
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        Text(
+                            text = "Подарил(а) ${payload.senderName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.78f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.92f),
+                    contentColor = Color(0xFF151515),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .springClick(onDismiss)
+                ) {
+                    Text(
+                        text = "Закрыть",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 11.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Частица конфетти для салюта-хлопушки. */
+private data class ConfettiParticle(
+    val angle: Float,
+    val speed: Float,
+    val color: Color,
+    val size: Float,
+    val spin: Float,
+    val round: Boolean,
+    val ribbon: Boolean,
+    val delay: Float
+)
+
+/**
+ * Плавная Canvas-анимация выстрела конфетти из хлопушки на 2.5 секунды.
+ * Кадры берутся через withFrameNanos — 60/120 FPS без таймеров.
+ */
+@Composable
+private fun ConfettiBurstOverlay(
+    burstKey: String,
+    onFinished: () -> Unit
+) {
+    val particles = remember(burstKey) {
+        val rnd = Random(burstKey.hashCode())
+        val palette = listOf(
+            Color(0xFFFFD54F), Color(0xFFFF6F91), Color(0xFF64B5F6),
+            Color(0xFF81C784), Color(0xFFBA68C8), Color(0xFFFF8A65),
+            Color(0xFF4DD0E1), Color(0xFFFFFFFF)
+        )
+        List(96) {
+            val angle = (-164f + rnd.nextFloat() * 148f) * (PI.toFloat() / 180f)
+            ConfettiParticle(
+                angle = angle,
+                speed = 0.42f + rnd.nextFloat() * 0.74f,
+                color = palette[rnd.nextInt(palette.size)],
+                size = 6f + rnd.nextFloat() * 8f,
+                spin = -720f + rnd.nextFloat() * 1440f,
+                round = rnd.nextFloat() < 0.28f,
+                ribbon = rnd.nextFloat() < 0.22f,
+                delay = rnd.nextFloat() * 0.12f
+            )
+        }
+    }
+    var elapsed by remember(burstKey) { mutableStateOf(0f) }
+    LaunchedEffect(burstKey) {
+        val start = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val t = (now - start) / 1_000_000_000f
+            elapsed = t
+            if (t >= 2.5f) {
+                onFinished()
+                break
+            }
+        }
+    }
+    if (elapsed <= 0f || elapsed >= 2.5f) return
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val scale = (w / 1080f).coerceIn(0.65f, 1.5f)
+        val origin = Offset(w * 0.5f, h * 0.72f)
+        val gravity = 1500f * scale
+        val t = elapsed
+
+        // Вспышка и «чпок» хлопушки в первые доли секунды.
+        if (t < 0.22f) {
+            val flash = (1f - t / 0.22f).coerceIn(0f, 1f)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.55f * flash),
+                radius = (34f + t * 520f) * scale,
+                center = origin
+            )
+            for (spoke in 0 until 14) {
+                val a = (-164f + spoke * 11.2f) * (PI.toFloat() / 180f)
+                val len = (70f + 190f * flash) * scale
+                drawLine(
+                    color = Color(0xFFFFF3B0).copy(alpha = 0.75f * flash),
+                    start = origin,
+                    end = Offset(
+                        origin.x + cos(a) * len,
+                        origin.y + sin(a) * len
+                    ),
+                    strokeWidth = 3.2f * scale,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        val fade = if (t > 1.7f) ((2.5f - t) / 0.8f).coerceIn(0f, 1f) else 1f
+        particles.forEach { p ->
+            val local = (t - p.delay).coerceAtLeast(0f)
+            if (local <= 0f) return@forEach
+            val v = p.speed * 1080f * scale
+            val drag = 1f / (1f + 1.1f * local)
+            val dx = cos(p.angle) * v * local * 0.88f * drag
+            val dy = sin(p.angle) * v * local * 0.88f * drag +
+                0.5f * gravity * local * local * 0.42f
+            val x = origin.x + dx
+            val y = origin.y + dy
+            val alpha = fade * (1f - (local / 2.5f) * 0.45f).coerceIn(0f, 1f)
+            val half = p.size * scale * 0.5f
+            val color = p.color.copy(alpha = alpha)
+            rotate(degrees = p.spin * local, pivot = Offset(x, y)) {
+                if (p.round) {
+                    drawCircle(color = color, radius = half, center = Offset(x, y))
+                } else if (p.ribbon) {
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(x - half * 1.7f, y - half * 0.45f),
+                        size = Size(half * 3.4f, half * 0.9f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(half * 0.4f)
+                    )
+                } else {
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(x - half, y - half * 0.62f),
+                        size = Size(half * 2f, half * 1.24f)
+                    )
                 }
             }
         }

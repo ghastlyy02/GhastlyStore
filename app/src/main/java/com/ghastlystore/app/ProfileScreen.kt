@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -90,6 +91,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -621,10 +624,12 @@ private fun ProfileInfoCard(
  * Сетка из 3 колонок с полученными подарками пользователя (как в Telegram):
  * в левом верхнем углу каждой карточки — мини-аватарка отправителя.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MyGiftsGrid(state: StoreState) {
     val c = MaterialTheme.colorScheme
     val gifts = state.giftsFor(state.userId)
+    var viewedGift by remember { mutableStateOf<UserGift?>(null) }
     Column {
         if (gifts.isEmpty()) {
             Surface(
@@ -673,7 +678,11 @@ private fun MyGiftsGrid(state: StoreState) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         rowGifts.forEach { gift ->
-                            ReceivedGiftCard(gift = gift, modifier = Modifier.weight(1f))
+                            ReceivedGiftCard(
+                                gift = gift,
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewedGift = gift }
+                            )
                         }
                         repeat(3 - rowGifts.size) {
                             Spacer(Modifier.weight(1f))
@@ -683,42 +692,97 @@ private fun MyGiftsGrid(state: StoreState) {
             }
         }
     }
+
+    val picked = viewedGift
+    if (picked != null) {
+        GiftCollectionSheet(
+            state = state,
+            gift = picked,
+            onDismiss = { viewedGift = null }
+        )
+    }
 }
 
 @Composable
-fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
+fun ReceivedGiftCard(
+    gift: UserGift,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     val c = MaterialTheme.colorScheme
     val item = gift.catalogItem
+    val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
+    val backdrop = if (hasBackdrop) {
+        giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
+    } else {
+        Brush.linearGradient(listOf(c.surfaceContainerHigh, c.surfaceContainerHigh))
+    }
+    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = c.surfaceContainerHigh,
-        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.25f))
+        modifier = modifier.then(clickModifier),
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            1.dp,
+            if (hasBackdrop) Color.White.copy(alpha = 0.18f)
+            else c.outlineVariant.copy(alpha = 0.25f)
+        )
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(backdrop)
+                .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
-                GiftArtwork(
-                    art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                    size = 72.dp,
-                    imageUrl = item?.imageUrl.orEmpty(),
-                    modifier = Modifier.align(Alignment.Center)
-                )
-                UserAvatar(
-                    avatarUrl = gift.sender_avatar,
-                    name = gift.sender_name.ifBlank { "Аноним" },
-                    size = 22.dp,
-                    shape = AvatarShapeKind.CIRCLE,
-                    modifier = Modifier.align(Alignment.TopStart)
-                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(78.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasBackdrop) Color.White.copy(alpha = 0.12f)
+                            else Color.Transparent
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GiftArtwork(
+                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                        size = 72.dp,
+                        imageUrl = item?.imageUrl.orEmpty(),
+                        drawableResName = item?.drawableResName,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (hasBackdrop) Color.Black.copy(alpha = 0.24f) else c.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    UserAvatar(
+                        avatarUrl = gift.sender_avatar,
+                        name = gift.sender_name.ifBlank { "Аноним" },
+                        size = 22.dp,
+                        shape = AvatarShapeKind.CIRCLE
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = item?.name ?: "Подарок",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
+                color = onBackdrop,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -728,7 +792,7 @@ fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
                 Text(
                     text = gift.message,
                     style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant,
+                    color = onBackdropSoft,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -738,7 +802,193 @@ fun ReceivedGiftCard(gift: UserGift, modifier: Modifier = Modifier) {
     }
 }
 
-/** Сырой прогресс скролла, сглаженный вязкой пружиной. */
+/** Остаток 48-часового окна продажи в формате ЧЧ:ММ. */
+private fun formatGiftSellRemaining(remainingMs: Long): String {
+    val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    return String.format(Locale.US, "%02d:%02d", hours, minutes)
+}
+
+/**
+ * Шторка просмотра полученного подарка: фирменный фон, мини-аватарка
+ * дарителя, таймер 48 часов и продажа за 70% стоимости.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GiftCollectionSheet(
+    state: StoreState,
+    gift: UserGift,
+    onDismiss: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    val item = gift.catalogItem
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var nowMs by remember(gift.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(gift.id) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val remainingMs = state.giftSellRemainingMs(gift, nowMs)
+    val canSell = gift.receiver_id == state.userId && remainingMs > 0L && item != null
+    val sellPrice = item?.let { state.giftSellPrice(it) } ?: 0
+    val backdrop = giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
+    val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
+    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(200.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(backdrop)
+                    .border(
+                        width = 1.dp,
+                        color = if (hasBackdrop) Color.White.copy(alpha = 0.2f)
+                        else c.outlineVariant.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(26.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(132.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasBackdrop) Color.White.copy(alpha = 0.13f)
+                            else Color.Transparent
+                        )
+                )
+                GiftArtwork(
+                    art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                    size = 126.dp,
+                    imageUrl = item?.imageUrl.orEmpty(),
+                    drawableResName = item?.drawableResName
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = item?.name ?: "Подарок",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                color = onBackdrop
+            )
+            if (!item?.description.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item?.description.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onBackdropSoft,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = c.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UserAvatar(
+                        avatarUrl = gift.sender_avatar,
+                        name = gift.sender_name.ifBlank { "Аноним" },
+                        size = 34.dp,
+                        shape = AvatarShapeKind.CIRCLE
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = gift.sender_name.ifBlank { "Аноним" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = gift.message.ifBlank { "Подарок для тебя" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (canSell) {
+                Text(
+                    text = "Осталось на раздумья: ${formatGiftSellRemaining(remainingMs)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (state.sellGift(gift)) onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Продать за $sellPrice Токенов",
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "После продажи подарок исчезнет из коллекции, а 70% стоимости вернётся Токенами.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = c.secondaryContainer,
+                    contentColor = c.onSecondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "В коллекции навсегда",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "48 часов прошло — подарок остался в твоей коллекции.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** Сырой прогресс скролла, сглаженный вязкой пружиной. *//** Сырой прогресс скролла, сглаженный вязкой пружиной. */
 @Composable
 fun rememberProfileSmoothProgress(
     listState: LazyListState,

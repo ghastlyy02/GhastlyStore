@@ -476,7 +476,13 @@ data class GiftCatalogItem(
     /** Зарезервировано под будущие PNG-подарки; для вектора пусто. */
     val imageUrl: String = "",
     /** Редкость для акцента карточки: "common", "rare", "epic", "legendary". */
-    val rarity: String = "common"
+    val rarity: String = "common",
+    /** Имя drawable в res/drawable (например "gift_custom_1") для PNG-подарка. */
+    val drawableResName: String? = null,
+    /** Индивидуальный цвет фона карточки: "#1E4E8C", "#166534", "#6B21A8"… */
+    val backdropColorHex: String? = null,
+    /** Эксклюзивный подарок: фирменный градиент и цена продажи 70%. */
+    val exclusive: Boolean = false
 )
 
 /**
@@ -497,7 +503,9 @@ object GiftCatalog {
             description = "Прозрачное сердце с мягким внутренним сиянием.",
             priceTokens = 25,
             art = GiftArt.CRYSTAL_HEART,
-            rarity = "rare"
+            rarity = "rare",
+            backdropColorHex = "#6B21A8",
+            exclusive = true
         ),
         GiftCatalogItem(
             id = "gold_crown",
@@ -505,7 +513,9 @@ object GiftCatalog {
             description = "Корона для тех, кто всегда на высоте.",
             priceTokens = 40,
             art = GiftArt.GOLD_CROWN,
-            rarity = "epic"
+            rarity = "epic",
+            backdropColorHex = "#9A3412",
+            exclusive = true
         ),
         GiftCatalogItem(
             id = "space_ghost",
@@ -513,7 +523,9 @@ object GiftCatalog {
             description = "Маленький дух в шлеме, прилетевший с орбиты.",
             priceTokens = 30,
             art = GiftArt.SPACE_GHOST,
-            rarity = "rare"
+            rarity = "rare",
+            backdropColorHex = "#1E4E8C",
+            exclusive = true
         ),
         GiftCatalogItem(
             id = "neon_crystal",
@@ -521,7 +533,9 @@ object GiftCatalog {
             description = "Яркий кристалл с неоновой подсветкой граней.",
             priceTokens = 20,
             art = GiftArt.NEON_CRYSTAL,
-            rarity = "common"
+            rarity = "common",
+            backdropColorHex = "#166534",
+            exclusive = true
         ),
         GiftCatalogItem(
             id = "holiday_cake",
@@ -529,7 +543,9 @@ object GiftCatalog {
             description = "Свежий торт со свечкой — просто так, для настроения.",
             priceTokens = 15,
             art = GiftArt.HOLIDAY_CAKE,
-            rarity = "common"
+            rarity = "common",
+            backdropColorHex = "#9A3412",
+            exclusive = true
         ),
         GiftCatalogItem(
             id = "diamond_cup",
@@ -537,7 +553,9 @@ object GiftCatalog {
             description = "Главный приз за победу в чём угодно.",
             priceTokens = 50,
             art = GiftArt.DIAMOND_CUP,
-            rarity = "legendary"
+            rarity = "legendary",
+            backdropColorHex = "#1E4E8C",
+            exclusive = true
         )
     )
 

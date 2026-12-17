@@ -1,5 +1,6 @@
 package com.ghastlystore.app
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -50,7 +51,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -425,7 +429,8 @@ fun GiftShopSheet(state: StoreState) {
                             GiftArtwork(
                                 art = picked.art,
                                 size = 58.dp,
-                                imageUrl = picked.imageUrl
+                                imageUrl = picked.imageUrl,
+                                drawableResName = picked.drawableResName
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -558,7 +563,8 @@ private fun GiftShopCard(
             GiftArtwork(
                 art = item.art,
                 size = 86.dp,
-                imageUrl = item.imageUrl
+                imageUrl = item.imageUrl,
+                drawableResName = item.drawableResName
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -595,8 +601,38 @@ private fun GiftShopCard(
     }
 }
 
+/** Фирменный цвет фона подарка из hex-строки вида "#1E4E8C". */
+fun giftBackdropColor(hex: String?, fallback: Color): Color {
+    val clean = hex?.trim().orEmpty()
+    if (clean.isEmpty()) return fallback
+    return try {
+        val parsed = android.graphics.Color.parseColor(
+            if (clean.startsWith("#")) clean else "#$clean"
+        )
+        Color(parsed)
+    } catch (e: Exception) {
+        fallback
+    }
+}
+
 /**
- * Векторная отрисовка подарка (PNG можно передать через imageUrl).
+ * Радиальный градиент карточки подарка: светлее в центре за самим
+ * подарком и глубже к краям — как коллекционные подарки Telegram.
+ */
+fun giftBackdropBrush(item: GiftCatalogItem?, fallback: Color): Brush {
+    val base = giftBackdropColor(item?.backdropColorHex, fallback)
+    val light = lerp(base, Color.White, 0.34f)
+    val dark = lerp(base, Color.Black, 0.42f)
+    return Brush.radialGradient(
+        colors = listOf(light, base, dark),
+        center = Offset.Unspecified,
+        radius = Float.POSITIVE_INFINITY
+    )
+}
+
+/**
+ * Векторная отрисовка подарка. Приоритет: PNG из res/drawable
+ * (drawableResName), затем PNG по imageUrl, затем встроенный вектор.
  * Используется в ларьке, профиле и карточках подарков.
  */
 @Composable
@@ -604,8 +640,38 @@ fun GiftArtwork(
     art: GiftArt,
     size: Dp,
     modifier: Modifier = Modifier,
-    imageUrl: String = ""
+    imageUrl: String = "",
+    drawableResName: String? = null
 ) {
+    val context = LocalContext.current
+    val resName = drawableResName?.trim().orEmpty()
+    if (resName.isNotEmpty()) {
+        val drawableBitmap = remember(context, resName) {
+            val resId = context.resources.getIdentifier(
+                resName,
+                "drawable",
+                context.packageName
+            )
+            if (resId != 0) {
+                try {
+                    BitmapFactory.decodeResource(context.resources, resId)
+                } catch (e: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+        }
+        if (drawableBitmap != null) {
+            Image(
+                bitmap = drawableBitmap.asImageBitmap(),
+                contentDescription = art.name,
+                modifier = modifier.size(size),
+                contentScale = ContentScale.Fit
+            )
+            return
+        }
+    }
     if (imageUrl.isNotBlank()) {
         val bitmap = rememberCachedImage(imageUrl, 256)
         if (bitmap != null) {
