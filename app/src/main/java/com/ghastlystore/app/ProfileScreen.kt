@@ -188,6 +188,10 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 listState.firstVisibleItemScrollOffset == 0
         }
     }
+    // В покое (scrollOffset == 0) принудительно держим прогресс на нуле:
+    // аватарка всегда alpha = 1f, scale = 1f, без сдвига и чёрной капли,
+    // даже пока пружина smoothProgress ещё догоняет возврат наверх.
+    val layoutProgress = if (atRest) 0f else smoothProgress
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -210,7 +214,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 item {
                     ProfileHeaderWithMetaball(
                         profile = profile,
-                        progress = smoothProgress,
+                        progress = layoutProgress,
                         avatarSize = 128.dp,
                         online = profile?.isOnline() == true,
                         scrollSpan = 100.dp,
@@ -429,7 +433,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
             // Та же чёрная двойная капля, что и в чужом профиле.
             ProfileDropletOverlay(
-                progress = smoothProgress,
+                progress = layoutProgress,
                 profile = profile,
                 shape = shape,
                 avatarSize = 128.dp,
