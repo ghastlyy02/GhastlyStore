@@ -3,6 +3,7 @@ package com.ghastlystore.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.animation.core.LinearEasing
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -45,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -142,6 +146,26 @@ fun avatarShapePath(
         }
     }
     return path
+}
+
+/**
+ * Поворачивает заранее построенный базовый контур через android.graphics.Matrix.
+ * Синусы/косинусы при этом не пересчитываются на каждом кадре.
+ */
+private fun rotatedShapePath(
+    base: Path,
+    matrix: Matrix,
+    degrees: Float,
+    cx: Float,
+    cy: Float,
+    target: android.graphics.Path
+): Path {
+    if (degrees == 0f) return base
+    matrix.reset()
+    matrix.postRotate(degrees, cx, cy)
+    target.rewind()
+    matrix.mapPath(base.asAndroidPath(), target)
+    return target.asComposePath()
 }
 
 /** Shape для clip(): используется там, где нужен обычный Modifier.clip. */
@@ -476,9 +500,37 @@ fun CookieAvatar(
     nyAccessory: NyAccessory? = null,
     avatarFrame: String = "",
     avatarAccessory: String = "",
-    rotationProvider: (() -> Float)? = null
+    rotationProvider: (() -> Float)? = null,
+    nyPhaseProvider: (() -> Float)? = null
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val canvasSize = with(density) {
+        val px = size.roundToPx().coerceAtLeast(1)
+        Size(px.toFloat(), px.toFloat())
+    }
+    // Базовые контуры строятся один раз на (shape, size), а на кадрах
+    // только вращаются матрицей — без пересчёта тригонометрии.
+    val baseShellPath = remember(shape, canvasSize) {
+        avatarShapePath(canvasSize, shape, 0f)
+    }
+    val baseGhostRingPath = remember(shape, canvasSize) {
+        val minSide = min(canvasSize.width, canvasSize.height)
+        avatarShapePath(canvasSize, shape, 0f, inset = minSide * 0.05f)
+    }
+    val baseGhostInnerRingPath = remember(shape, canvasSize) {
+        val minSide = min(canvasSize.width, canvasSize.height)
+        avatarShapePath(
+            canvasSize,
+            shape,
+            0f,
+            inset = minSide * 0.05f + minSide * 0.032f
+        )
+    }
+    val rotationMatrix = remember { Matrix() }
+    val rotatedShellNative = remember { android.graphics.Path() }
+    val rotatedGhostRingNative = remember { android.graphics.Path() }
+    val rotatedGhostInnerNative = remember { android.graphics.Path() }
     // Каждый пользователь показывает строго свою обводку и аксессуар
     // из своего Profile. Пустая строка = никакой обводки.
     val frameId = avatarFrame.trim().lowercase()
@@ -502,8 +554,8 @@ fun CookieAvatar(
     // если в системе отключены анимации, infinite-переход замирает и форма
     // «не крутится». withFrameNanos работает в любом случае.
     var maskAngle by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(spin) {
-        if (!spin) {
+    LaunchedEffect(spin, rotationProvider != null) {
+        if (!spin || rotationProvider != null) {
             maskAngle = 0f
             return@LaunchedEffect
         }
@@ -517,14 +569,6 @@ fun CookieAvatar(
                 last = now
             }
         }
-    }
-    // Угол поворота только для маски/обводки. Картинка всегда остаётся
-    // неподвижной (rotationZ = 0f). Внешний провайдер (например, с верхнего
-    // уровня экрана) имеет приоритет над встроенным spin.
-    val rotationDeg = when {
-        rotationProvider != null -> rotationProvider().mod(360f)
-        spin -> maskAngle
-        else -> 0f
     }
 
     // Новогодние обводка и аксессуар: явные параметры нужны только для
@@ -540,8 +584,8 @@ fun CookieAvatar(
     }
     val nyAnimated = nyLook.outline != NyOutline.NONE || nyLook.accessory != NyAccessory.NONE
     var nyPhase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(nyAnimated) {
-        if (!nyAnimated) {
+    LaunchedEffect(nyAnimated, nyPhaseProvider != null) {
+        if (!nyAnimated || nyPhaseProvider != null) {
             nyPhase = 0f
             return@LaunchedEffect
         }
@@ -599,11 +643,26 @@ fun CookieAvatar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val minSide = this.size.minDimension
-            // Вращается только фигурная маска и обводка: контур строится
-            // сразу с поворотом, а фото рисуется строго прямо, без
-            // графических трансформаций (никакого rotationZ у картинки).
-            val rotationRad = (rotationDeg * PI / 180.0).toFloat()
-            val shellPath = avatarShapePath(this.size, shape, rotationRad)
+            // Провайдеры читаются только здесь, в draw-фазе: внешние часы
+            // с верхнего уровня экрана не рекомпозируют аватарку на кадре.
+            val rotationDeg = if (rotationProvider != null) {
+                rotationProvider().mod(360f)
+            } else if (spin) {
+                maskAngle
+            } else {
+                0f
+            }
+            val nyPhaseValue = nyPhaseProvider?.invoke() ?: nyPhase
+            // Вращается только фигурная маска и обводка: базовый Path
+            // поворачивается матрицей, а фото рисуется строго прямо.
+            val shellPath = rotatedShapePath(
+                baseShellPath,
+                rotationMatrix,
+                rotationDeg,
+                center.x,
+                center.y,
+                rotatedShellNative
+            )
             clipPath(shellPath) {
                 if (hasPhoto) {
                     // Страховка: даже если битмап окажется странным,
@@ -621,12 +680,13 @@ fun CookieAvatar(
                 }
             }
                 if (showGhost) {
-                    val ringInset = minSide * 0.05f
-                    val ringPath = avatarShapePath(
-                        this.size,
-                        shape,
-                        rotationRad,
-                        inset = ringInset
+                    val ringPath = rotatedShapePath(
+                        baseGhostRingPath,
+                        rotationMatrix,
+                        rotationDeg,
+                        center.x,
+                        center.y,
+                        rotatedGhostRingNative
                     )
                     val shimmer = ghostShell.first / 360f
                     // Мягкое изумрудно-лазурное сияние вокруг контура.
@@ -675,11 +735,13 @@ fun CookieAvatar(
                         )
                     )
                     // Второй тонкий контур внутри для эффекта стеклянной кромки.
-                    val innerRing = avatarShapePath(
-                        this.size,
-                        shape,
-                        rotationRad,
-                        inset = ringInset + minSide * 0.032f
+                    val innerRing = rotatedShapePath(
+                        baseGhostInnerRingPath,
+                        rotationMatrix,
+                        rotationDeg,
+                        center.x,
+                        center.y,
+                        rotatedGhostInnerNative
                     )
                     drawPath(
                         path = innerRing,
@@ -689,11 +751,11 @@ fun CookieAvatar(
                 }
                 if (nyLook.outline != NyOutline.NONE) {
                     rotate(degrees = rotationDeg, pivot = center) {
-                        drawNyAvatarOutline(nyLook.outline, shape, nyPhase)
+                        drawNyAvatarOutline(nyLook.outline, shape, nyPhaseValue)
                     }
                 }
             if (nyLook.accessory != NyAccessory.NONE) {
-                drawNyAvatarAccessory(nyLook.accessory, nyPhase)
+                drawNyAvatarAccessory(nyLook.accessory, nyPhaseValue)
             }
             if (showGhost) {
                 val shimmer = ghostShell.first / 360f
@@ -806,7 +868,8 @@ fun UserAvatar(
     nyAccessory: NyAccessory? = null,
     avatarFrame: String = "",
     avatarAccessory: String = "",
-    rotationProvider: (() -> Float)? = null
+    rotationProvider: (() -> Float)? = null,
+    nyPhaseProvider: (() -> Float)? = null
 ) {
     CookieAvatar(
         imageUrl = avatarUrl,
@@ -820,7 +883,8 @@ fun UserAvatar(
         nyAccessory = nyAccessory,
         avatarFrame = avatarFrame,
         avatarAccessory = avatarAccessory,
-        rotationProvider = rotationProvider
+        rotationProvider = rotationProvider,
+        nyPhaseProvider = nyPhaseProvider
     )
 }
 
