@@ -426,6 +426,12 @@ class StoreState(
     val isCreator: Boolean
         get() = profile?.username?.trim().equals(OWNER_USERNAME, ignoreCase = true) == true
     /**
+     * Аккаунт создателя !Ghastly или включённый тест-режим: все узоры
+     * панельки и новогодние панельки открыты сразу, без промокодов.
+     */
+    val allCosmeticsUnlocked: Boolean
+        get() = isCreator || devMode
+    /**
      * Тест-режим предпросмотра Адвента: у создателя открыты все 31 дверка,
      * если в profiles.advent_claimed_days сохранён полный набор дней месяца.
      */
@@ -1791,7 +1797,10 @@ class StoreState(
 
     /** Гардероб профиля: выбирает живой новогодний фон или выключает его. */
     fun selectNyBackground(background: NyBackground) {
-        if (background != NyBackground.NONE && "bg:${background.id}" !in nyOwned) {
+        if (background != NyBackground.NONE &&
+            !allCosmeticsUnlocked &&
+            "bg:${background.id}" !in nyOwned
+        ) {
             toast("Сначала разблокируйте этот фон в Новогоднем ивенте")
             return
         }
@@ -2161,7 +2170,10 @@ class StoreState(
 
     fun setBanner(style: BannerStyle) {
         val current = profile ?: return
-        if (style.exclusive && !LocalPrefs.unlockedBanners(context).contains(style)) {
+        if (style.exclusive &&
+            !allCosmeticsUnlocked &&
+            !LocalPrefs.unlockedBanners(context).contains(style)
+        ) {
             toast("Сначала введите промокод на этот фон")
             return
         }
@@ -2703,6 +2715,16 @@ class StoreState(
             toast("Панель создателя доступна только !Ghastly")
             return
         }
+        // Включаем тест-режим навсегда: все узоры и новогодние панельки
+        // остаются открытыми и после перезапуска приложения.
+        if (!devMode) {
+            devMode = true
+            LocalPrefs.setDevUnlocked(context, true)
+        }
+        LocalPrefs.setUnlockedBanners(
+            context,
+            LocalPrefs.unlockedBanners(context) + BannerStyle.exclusive()
+        )
         val allItems = buildSet {
             NyOutline.values().filter { it != NyOutline.NONE }.forEach { add("outline:${it.id}") }
             NyAccessory.values().filter { it != NyAccessory.NONE }.forEach { add("acc:${it.id}") }

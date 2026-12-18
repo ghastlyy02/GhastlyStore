@@ -2215,6 +2215,7 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
                     BannerStyle.values().forEach { banner ->
                         val selected = profile?.banner == banner
                         val locked = banner.exclusive &&
+                            !state.allCosmeticsUnlocked &&
                             !LocalPrefs.unlockedBanners(state.context).contains(banner)
                         Column(
                             modifier = Modifier
