@@ -3,13 +3,8 @@ package com.ghastlystore.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,7 +28,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -76,7 +70,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,7 +83,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -168,31 +160,6 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     // Одна вязкая пружина на шапку и каплю: движение остаётся синхронным.
     val smoothProgress = rememberProfileSmoothProgress(listState, scrollSpan = 100.dp)
 
-    // Вращение формы аватарки поднято на верхний уровень экрана: переход
-    // не пересоздаётся внутри LazyColumn при скролле и не откатывается назад.
-    val avatarSpin = rememberInfiniteTransition(label = "profileAvatarRotation")
-    val avatarAngle = avatarSpin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing)
-        ),
-        label = "profileAvatarAngle"
-    )
-    val avatarRotation: () -> Float = {
-        if (profile?.rotateAvatarShape == true) avatarAngle.value else 0f
-    }
-    val atRest by remember(listState) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset == 0
-        }
-    }
-    // В покое (scrollOffset == 0) принудительно держим прогресс на нуле:
-    // аватарка всегда alpha = 1f, scale = 1f, без сдвига и чёрной капли,
-    // даже пока пружина smoothProgress ещё догоняет возврат наверх.
-    val layoutProgress = if (atRest) 0f else smoothProgress
-
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -214,14 +181,13 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                 item {
                     ProfileHeaderWithMetaball(
                         profile = profile,
-                        progress = layoutProgress,
+                        progress = smoothProgress,
                         avatarSize = 128.dp,
                         online = profile?.isOnline() == true,
                         scrollSpan = 100.dp,
                         shatterActive = shatter.active,
                         avatarUploading = state.avatarUploading,
                         avatarProgress = state.avatarProgress,
-                        avatarRotation = avatarRotation,
                         background = {
                             if (state.nyBackground != NyBackground.NONE) {
                                 NewYearBackgroundArt(
@@ -433,23 +399,20 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
 
             // Та же чёрная двойная капля, что и в чужом профиле.
             ProfileDropletOverlay(
-                progress = layoutProgress,
+                progress = smoothProgress,
                 profile = profile,
                 shape = shape,
                 avatarSize = 128.dp,
                 listTopPadding = 6.dp,
                 scrollSpan = 100.dp,
-                online = profile?.isOnline() == true,
-                avatarRotation = avatarRotation,
-                atRest = atRest
+                online = profile?.isOnline() == true
             )
         }
 
         if (state.profileSettingsOpen) {
             ProfileSettingsSheet(
                 state = state,
-                onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") },
-                avatarRotation = avatarRotation
+                onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
             )
         }
 
@@ -754,11 +717,13 @@ fun ReceivedGiftCard(
     val c = MaterialTheme.colorScheme
     val item = gift.catalogItem
     val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
-    val exclusive = item?.isExclusive == true
-    val backdrop = giftCardBrush(item = item, fallback = c.surfaceContainerHigh)
-    val onBackdrop = if (exclusive || hasBackdrop) Color.White else c.onSurface
-    val onBackdropSoft = if (exclusive || hasBackdrop) Color.White.copy(alpha = 0.80f) else c.onSurfaceVariant
-    val base = giftBackdropColor(item?.backdropColorHex, c.surfaceContainerHigh)
+    val backdrop = if (hasBackdrop) {
+        giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
+    } else {
+        Brush.linearGradient(listOf(c.surfaceContainerHigh, c.surfaceContainerHigh))
+    }
+    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
     val clickModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
@@ -766,89 +731,77 @@ fun ReceivedGiftCard(
     }
     Surface(
         modifier = modifier.then(clickModifier),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = Color.Transparent,
-        border = giftCardBorder(item = item, selected = false, fallback = c.surfaceContainerHigh)
+        border = BorderStroke(
+            1.dp,
+            if (hasBackdrop) Color.White.copy(alpha = 0.18f)
+            else c.outlineVariant.copy(alpha = 0.25f)
+        )
     ) {
-        Box(modifier = Modifier.fillMaxWidth().background(backdrop)) {
-            if (exclusive) {
-                GiftExclusivePatterns(
-                    item = item,
-                    modifier = Modifier.matchParentSize()
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(if (exclusive) 86.dp else 82.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        GiftArtworkAura(
-                            color = base,
-                            exclusive = exclusive,
-                            size = if (exclusive) 86.dp else 78.dp
-                        )
-                        GiftArtwork(
-                            art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                            size = 72.dp,
-                            imageUrl = item?.imageUrl.orEmpty(),
-                            drawableResName = item?.drawableResName,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (exclusive || hasBackdrop) Color.Black.copy(alpha = 0.24f) else c.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        UserAvatar(
-                            avatarUrl = gift.sender_avatar,
-                            name = gift.sender_name.ifBlank { "Аноним" },
-                            size = 22.dp,
-                            shape = AvatarShapeKind.CIRCLE
-                        )
-                    }
-                    if (exclusive) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 2.dp)
-                        ) {
-                            ExclusiveGiftCapsule(compact = true)
-                        }
-                    }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(backdrop)
+                .padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(78.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasBackdrop) Color.White.copy(alpha = 0.12f)
+                            else Color.Transparent
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GiftArtwork(
+                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                        size = 72.dp,
+                        imageUrl = item?.imageUrl.orEmpty(),
+                        drawableResName = item?.drawableResName,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (hasBackdrop) Color.Black.copy(alpha = 0.24f) else c.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    UserAvatar(
+                        avatarUrl = gift.sender_avatar,
+                        name = gift.sender_name.ifBlank { "Аноним" },
+                        size = 22.dp,
+                        shape = AvatarShapeKind.CIRCLE
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = item?.name ?: "Подарок",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = onBackdrop,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (gift.message.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = item?.name ?: "Подарок",
+                    text = gift.message,
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = onBackdrop,
+                    color = onBackdropSoft,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (gift.message.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = gift.message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = onBackdropSoft,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }
@@ -911,17 +864,10 @@ fun GiftCollectionSheet(
     val canSell = isMine && remainingMs > 0L && item != null
     val sellPrice = item?.let { state.giftSellPrice(it) } ?: 0
     val giftCost = item?.priceTokens ?: 0
-    val exclusive = item?.isExclusive == true
+    val backdrop = giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
     val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
-    val backdrop = giftCardBrush(item = item, fallback = c.surfaceContainerHigh)
-    val baseColor = giftBackdropColor(item?.backdropColorHex, c.surfaceContainerHigh)
-    val onBackdrop = if (exclusive || hasBackdrop) Color.White else c.onSurface
-    val onBackdropSoft = if (exclusive || hasBackdrop) Color.White.copy(alpha = 0.80f) else c.onSurfaceVariant
-    val sheetColor = lerp(
-        c.surfaceContainerLow,
-        baseColor,
-        if (exclusive) 0.22f else if (hasBackdrop) 0.12f else 0f
-    )
+    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
     val senderProfile = state.profilesById[gift.sender_id]
     val senderName = gift.sender_name.ifBlank {
         senderProfile?.username?.ifBlank { "Аноним" } ?: "Аноним"
@@ -935,7 +881,7 @@ fun GiftCollectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = c.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -947,33 +893,24 @@ fun GiftCollectionSheet(
             Box(
                 modifier = Modifier
                     .size(196.dp)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(backdrop),
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(backdrop)
+                    .border(
+                        width = 1.dp,
+                        color = if (hasBackdrop) Color.White.copy(alpha = 0.2f)
+                        else c.outlineVariant.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(28.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                // Рамка рисуется поверх, чтобы градиент эксклюзива не обрезался.
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .border(
-                            border = giftCardBorder(
-                                item = item,
-                                selected = exclusive,
-                                fallback = c.surfaceContainerHigh
-                            ),
-                            shape = RoundedCornerShape(30.dp)
+                        .size(142.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasBackdrop) Color.White.copy(alpha = 0.14f)
+                            else Color.Transparent
                         )
-                )
-                if (exclusive) {
-                    GiftExclusivePatterns(
-                        item = item,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
-                GiftArtworkAura(
-                    color = baseColor,
-                    exclusive = exclusive,
-                    size = if (exclusive) 164.dp else 132.dp
                 )
                 GiftArtwork(
                     art = item?.art ?: GiftArt.CRYSTAL_HEART,
@@ -981,27 +918,14 @@ fun GiftCollectionSheet(
                     imageUrl = item?.imageUrl.orEmpty(),
                     drawableResName = item?.drawableResName
                 )
-                if (exclusive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                    ) {
-                        ExclusiveGiftCapsule(compact = true)
-                    }
-                }
             }
             Spacer(Modifier.height(14.dp))
-            if (exclusive) {
-                ExclusiveGiftCapsule()
-                Spacer(Modifier.height(8.dp))
-            }
             Text(
                 text = "Подарок",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp,
-                color = if (exclusive) c.primary else onBackdropSoft
+                color = onBackdropSoft
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -1176,9 +1100,9 @@ fun GiftCollectionSheet(
                         onClick = {
                             if (state.sellGift(gift)) onDismiss()
                         },
-                        modifier = Modifier.wrapContentWidth(),
-                        shape = PillShape,
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(vertical = 13.dp)
                     ) {
                         Text(
                             text = "Обменять на $sellPrice Токенов",
@@ -1258,7 +1182,6 @@ fun ProfileHeaderWithMetaball(
     shatterActive: Boolean = false,
     avatarUploading: Boolean = false,
     avatarProgress: Int = 0,
-    avatarRotation: (() -> Float)? = null,
     background: @Composable BoxScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -1298,19 +1221,21 @@ fun ProfileHeaderWithMetaball(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ShatterPiece(seed = 21) {
-                // Аватарка всегда полностью видима в покое: alpha = 1f,
-                // scale = 1f. Никаких graphicsLayer с rotationZ — картинка
-                // остаётся неподвижной, вращается только маска внутри.
-                Box(contentAlignment = Alignment.BottomEnd) {
+                Box(
+                    contentAlignment = Alignment.BottomEnd,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (progress <= 0.005f) 1f else 0f
+                    }
+                ) {
                     UserAvatar(
                         avatarUrl = profile?.avatarUrl ?: "",
                         name = profile?.displayName ?: "?",
                         size = avatarSize,
                         shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                        spin = false,
+                        spin = profile?.rotateAvatarShape == true,
                         avatarFrame = profile?.avatarFrame ?: "",
                         avatarAccessory = profile?.avatarAccessory ?: "",
-                        rotationProvider = avatarRotation
+                        modifier = Modifier
                     )
                     if (online && progress <= 0.05f) {
                         Box(
@@ -1377,11 +1302,9 @@ fun ProfileDropletOverlay(
     avatarSize: Dp = 128.dp,
     listTopPadding: Dp = 6.dp,
     scrollSpan: Dp = 100.dp,
-    online: Boolean = false,
-    avatarRotation: (() -> Float)? = null,
-    atRest: Boolean = false
+    online: Boolean = false
 ) {
-    if (atRest || progress <= 0.005f) return
+    if (progress <= 0.005f) return
 
     val p = progress.coerceIn(0f, 1f)
     val split = 0.35f
@@ -1405,22 +1328,14 @@ fun ProfileDropletOverlay(
     } else {
         centerAtSplit + (targetCenterY - centerAtSplit) * phase2
     }
-    // В покое капля полностью прозрачна; при скролле мягко проявляется.
-    val dropFadeIn = ((p - 0.01f) / 0.08f).coerceIn(0f, 1f)
-    val dropFadeOut = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
-    val dropAlpha = (dropFadeIn * dropFadeOut).coerceIn(0f, 1f)
+    val dropAlpha = (1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
     // Верхняя полусфера плавно выплывает из-под шапки (y = 0).
     val quarterPi = (PI / 2.0).toFloat()
     val rTop = baseRadius * 0.22f * sin(phase1 * quarterPi)
     // Сверху аватарки мягко надувается купол rBottom и обволакивает её.
-    // Пока скролл только начался, нижняя чёрная капля спрятана внутри
-    // контура (0.65 радиуса), затем плавно растёт и образует жидкий мост.
     val dome = sin(phase2 * quarterPi)
-    val fullBottom = headRadius * (0.92f + 0.14f * dome)
-    val dropGrowRaw = ((p - 0.01f) / 0.34f).coerceIn(0f, 1f)
-    val dropGrow = dropGrowRaw * dropGrowRaw * (3f - 2f * dropGrowRaw)
-    val rBottom = baseRadius * 0.65f * (1f - dropGrow) + fullBottom * dropGrow
+    val rBottom = headRadius * (0.92f + 0.14f * dome)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1552,10 +1467,10 @@ fun ProfileDropletOverlay(
                     name = profile?.displayName ?: "?",
                     size = avatarSize,
                     shape = shape,
-                    spin = false,
+                    spin = profile?.rotateAvatarShape == true,
                     avatarFrame = profile?.avatarFrame ?: "",
                     avatarAccessory = profile?.avatarAccessory ?: "",
-                    rotationProvider = avatarRotation
+                    modifier = Modifier
                 )
                 // Зелёный кружок онлайна виден только у реально онлайн
                 // пользователя и гаснет сразу при начале скролла.
@@ -1677,11 +1592,7 @@ private fun ProfileTabs(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileSettingsSheet(
-    state: StoreState,
-    onPickAvatar: () -> Unit,
-    avatarRotation: () -> Float = { 0f }
-) {
+fun ProfileSettingsSheet(state: StoreState, onPickAvatar: () -> Unit) {
     val profile = state.profile ?: return
     val allowHide = remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
@@ -1738,7 +1649,7 @@ fun ProfileSettingsSheet(
             }
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SettingsSection.values().toList(), key = { it }) { section ->
+                items(SettingsSection.values().toList()) { section ->
                     val selected = state.profileSettingsSection == section
                     FilterChip(
                         selected = selected,
@@ -1767,8 +1678,8 @@ fun ProfileSettingsSheet(
                     bio = bio,
                     onBioChange = { bio = it }
                 )
-                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar, avatarRotation)
-                SettingsSection.FRAME -> FrameSection(state, avatarRotation)
+                SettingsSection.AVATAR -> AvatarSection(state, onPickAvatar)
+                SettingsSection.FRAME -> FrameSection(state)
                 SettingsSection.BADGES -> BadgesSection(state, seen)
                 SettingsSection.PANEL -> PanelSection(state)
             }
@@ -1777,11 +1688,7 @@ fun ProfileSettingsSheet(
 }
 
 @Composable
-private fun AvatarSection(
-    state: StoreState,
-    onPickAvatar: () -> Unit,
-    avatarRotation: () -> Float = { 0f }
-) {
+private fun AvatarSection(state: StoreState, onPickAvatar: () -> Unit) {
     val profile = state.profile ?: return
     Column {
         // Главная карточка выбора фото аватарки: всегда сверху раздела,
@@ -1807,10 +1714,9 @@ private fun AvatarSection(
                         name = profile.displayName,
                         size = 120.dp,
                         shape = profile.shape,
-                        spin = false,
+                        spin = profile.rotateAvatarShape,
                         avatarFrame = profile.avatarFrame,
-                        avatarAccessory = profile.avatarAccessory,
-                        rotationProvider = avatarRotation
+                        avatarAccessory = profile.avatarAccessory
                     )
                     Surface(
                         shape = CircleShape,
@@ -1951,10 +1857,7 @@ private fun AvatarSection(
 }
 
 @Composable
-private fun FrameSection(
-    state: StoreState,
-    avatarRotation: () -> Float = { 0f }
-) {
+private fun FrameSection(state: StoreState) {
     val profile = state.profile ?: return
     val isOwner = profile.isOwner
     val frames = buildList {
@@ -1990,28 +1893,24 @@ private fun FrameSection(
         Surface(
             shape = CardShape,
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 12.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 CookieAvatar(
                     imageUrl = profile.avatarUrl,
                     name = profile.displayName,
                     size = 112.dp,
                     shape = profile.shape,
-                    spin = false,
+                    spin = profile.rotateAvatarShape,
                     avatarFrame = profile.avatarFrame,
                     avatarAccessory = profile.avatarAccessory,
                     nyOutline = state.nyOutline,
-                    nyAccessory = state.nyAccessory,
-                    rotationProvider = avatarRotation
+                    nyAccessory = state.nyAccessory
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -2046,7 +1945,6 @@ private fun FrameSection(
         )
         Spacer(Modifier.height(8.dp))
         frames.forEach { (id, title) ->
-          key(id) {
             val selected = profile.avatarFrame == id
             Surface(
                 shape = SmallShape,
@@ -2090,7 +1988,6 @@ private fun FrameSection(
                     }
                 }
             }
-          }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -2101,7 +1998,6 @@ private fun FrameSection(
         )
         Spacer(Modifier.height(8.dp))
         accessories.forEach { (id, title) ->
-          key(id) {
             val selected = profile.avatarAccessory == id
             Surface(
                 shape = SmallShape,
@@ -2144,7 +2040,6 @@ private fun FrameSection(
                     }
                 }
             }
-          }
         }
         Spacer(Modifier.height(4.dp))
         Text(
