@@ -1298,37 +1298,34 @@ fun ProfileHeaderWithMetaball(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ShatterPiece(seed = 21) {
-                // В покое аватарка полностью видима в одном экземпляре.
-                // Как только начинается скролл, её рисует только слой капли
-                // (ProfileDropletOverlay), поэтому вторая форма/обводка не
-                // дублируется и картинка остаётся неподвижной (rotationZ = 0f).
-                if (progress <= 0.005f) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        UserAvatar(
-                            avatarUrl = profile?.avatarUrl ?: "",
-                            name = profile?.displayName ?: "?",
-                            size = avatarSize,
-                            shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                            spin = false,
-                            avatarFrame = profile?.avatarFrame ?: "",
-                            avatarAccessory = profile?.avatarAccessory ?: "",
-                            rotationProvider = avatarRotation
+                // Аватарка всегда полностью видима в покое: alpha = 1f,
+                // scale = 1f. Никаких graphicsLayer с rotationZ — картинка
+                // остаётся неподвижной, вращается только маска внутри.
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    UserAvatar(
+                        avatarUrl = profile?.avatarUrl ?: "",
+                        name = profile?.displayName ?: "?",
+                        size = avatarSize,
+                        shape = profile?.shape ?: AvatarShapeKind.COOKIE,
+                        spin = false,
+                        avatarFrame = profile?.avatarFrame ?: "",
+                        avatarAccessory = profile?.avatarAccessory ?: "",
+                        rotationProvider = avatarRotation
+                    )
+                    if (online && progress <= 0.05f) {
+                        Box(
+                            modifier = Modifier
+                                .zIndex(10f)
+                                .offset(x = 2.dp, y = 2.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF22C55E))
+                                .border(
+                                    3.dp,
+                                    MaterialTheme.colorScheme.surface,
+                                    CircleShape
+                                )
                         )
-                        if (online) {
-                            Box(
-                                modifier = Modifier
-                                    .zIndex(10f)
-                                    .offset(x = 2.dp, y = 2.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF22C55E))
-                                    .border(
-                                        3.dp,
-                                        MaterialTheme.colorScheme.surface,
-                                        CircleShape
-                                    )
-                            )
-                        }
                     }
                 }
             }
@@ -1543,10 +1540,7 @@ fun ProfileDropletOverlay(
                     translationY = centerY - startCenterY
                     scaleX = scale
                     scaleY = scale
-                    // Аватарка в слое капли видна сразу с началом скролла
-                    // и плавно уходит вверх; чёрная капля рисуется под ней
-                    // и никогда не перекрывает саму картинку.
-                    alpha = dropFadeOut
+                    alpha = dropAlpha
                 }
         ) {
             Box(
@@ -2410,11 +2404,7 @@ private fun PanelSection(state: StoreState) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = if (state.allCosmeticsUnlocked) {
-                "Все узоры открыты для аккаунта создателя"
-            } else {
-                "4 эксклюзивных узора открываются промокодами"
-            },
+            text = "4 эксклюзивных узора открываются промокодами",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -2425,9 +2415,7 @@ private fun PanelSection(state: StoreState) {
         ) {
             val unlocked = LocalPrefs.unlockedBanners(state.context)
             BannerStyle.values().forEach { style ->
-                val available = !style.exclusive ||
-                    state.allCosmeticsUnlocked ||
-                    unlocked.contains(style)
+                val available = !style.exclusive || unlocked.contains(style)
                 val selected = profile.banner == style
                 Box(contentAlignment = Alignment.Center) {
                     BannerSwatch(
@@ -2458,135 +2446,6 @@ private fun PanelSection(state: StoreState) {
                             )
                         }
                     }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "Новогодние панельки",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Праздничные живые фоны: камин и окно, ёлка, гирлянды и северное сияние. " +
-                "Любую панельку можно в любой момент сменить обратно на обычный цвет или узор.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val backgrounds = listOf(NyBackground.NONE) +
-                NyBackground.values().filter { it != NyBackground.NONE }
-            backgrounds.forEach { bg ->
-                val selected = state.nyBackground == bg
-                val available = bg == NyBackground.NONE ||
-                    state.allCosmeticsUnlocked ||
-                    state.nyOwned.contains("bg:${bg.id}")
-                Column(
-                    modifier = Modifier.width(126.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(84.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (bg == NyBackground.NONE) {
-                                    softGradient()
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.surfaceVariant,
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        )
-                                    )
-                                }
-                            )
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                },
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .springClick {
-                                if (available) {
-                                    state.selectNyBackground(bg)
-                                } else {
-                                    state.toast("Сначала откройте этот фон в Новогоднем ивенте")
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (bg != NyBackground.NONE) {
-                            NewYearBackgroundArt(
-                                background = bg,
-                                modifier = Modifier.matchParentSize()
-                            )
-                            if (!available) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(Color.Black.copy(alpha = 0.38f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = "Обычная",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (selected) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (bg == NyBackground.NONE) "Обычный цвет" else bg.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
