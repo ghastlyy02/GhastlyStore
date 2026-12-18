@@ -164,7 +164,7 @@ private fun rotatedShapePath(
     matrix.reset()
     matrix.postRotate(degrees, cx, cy)
     target.rewind()
-    matrix.mapPath(base.asAndroidPath(), target)
+    base.asAndroidPath().transform(matrix, target)
     return target.asComposePath()
 }
 
