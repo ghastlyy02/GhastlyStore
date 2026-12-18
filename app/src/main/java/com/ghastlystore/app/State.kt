@@ -232,6 +232,12 @@ class StoreState(
     var theme by mutableStateOf(LocalPrefs.theme(context))
     var uiMode by mutableStateOf(LocalPrefs.uiMode(context))
     var uiStyle by mutableStateOf(LocalPrefs.uiStyle(context))
+    /** Растёт при смене темы/палитры: шторка настроек сбрасывает вложенные модалки. */
+    var appearanceRevision by mutableIntStateOf(0)
+        private set
+    /** Растёт при внешнем запросе закрыть настройки (системная «Назад»). */
+    var appSettingsCloseRequest by mutableIntStateOf(0)
+        private set
 
     // Смешнявки: Коната на волнистой линии и «Материал Слоп».
     var konataEnabled by mutableStateOf(LocalPrefs.konataEnabled(context))
@@ -646,6 +652,7 @@ class StoreState(
         socialStats = SocialStats()
         mySocialStats = SocialStats()
         appSettingsOpen = false
+        updateDialogOpen = false
         profileSettingsOpen = false
         devApplicationOpen = false
         devApplyError = null
@@ -1507,21 +1514,50 @@ class StoreState(
 
     // ------------------------------------------------------------ тема/бейджи
 
+    /**
+     * Принудительно очищает все временные модальные флаги настроек.
+     * Вызывается после скрытия шторки, чтобы не осталось висящего диалога.
+     */
+    fun closeAppSettings() {
+        updateDialogOpen = false
+        appSettingsOpen = false
+    }
+
+    /**
+     * Просит открытую шторку настроек красиво скрыться, а не размонтироваться
+     * посреди анимации. Шторка сама вызовет [closeAppSettings] после hide().
+     */
+    fun requestCloseAppSettings() {
+        updateDialogOpen = false
+        appSettingsCloseRequest += 1
+    }
+
+    /** Убирает временные окна до перекомпоновки темы, чтобы они не зависли. */
+    private fun resetTransientModalsBeforeThemeChange() {
+        updateDialogOpen = false
+    }
+
     fun selectTheme(value: UiTheme) {
+        resetTransientModalsBeforeThemeChange()
         theme = value
         LocalPrefs.setTheme(context, value)
+        appearanceRevision += 1
         toast("Тема «${value.label}» включена")
     }
 
     fun selectUiMode(value: UiMode) {
+        resetTransientModalsBeforeThemeChange()
         uiMode = value
         LocalPrefs.setUiMode(context, value)
+        appearanceRevision += 1
         toast("Тема: ${value.label.lowercase()}")
     }
 
     fun selectUiStyle(value: UiStyle) {
+        resetTransientModalsBeforeThemeChange()
         uiStyle = value
         LocalPrefs.setUiStyle(context, value)
+        appearanceRevision += 1
         toast("Стиль интерфейса: ${value.label}")
     }
 

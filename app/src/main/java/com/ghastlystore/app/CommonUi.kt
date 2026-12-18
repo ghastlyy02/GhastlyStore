@@ -1,6 +1,7 @@
 package com.ghastlystore.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -8,6 +9,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
@@ -66,8 +68,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Мгновенный клик без ripple и без задержки: индикатор Material
@@ -107,11 +116,17 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
         interaction.interactions.collect { event ->
             when (event) {
                 is PressInteraction.Press -> scope.launch {
-                    scale.animateTo(0.965f, spring(dampingRatio = 0.78f, stiffness = 620f))
+                    scale.animateTo(
+                        0.965f,
+                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                    )
                 }
                 is PressInteraction.Release,
                 is PressInteraction.Cancel -> scope.launch {
-                    scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                    scale.animateTo(
+                        1f,
+                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                    )
                 }
             }
         }
@@ -133,11 +148,17 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
         interaction.interactions.collect { event ->
             when (event) {
                 is PressInteraction.Press -> scope.launch {
-                    scale.animateTo(0.965f, spring(dampingRatio = 0.78f, stiffness = 620f))
+                    scale.animateTo(
+                        0.955f,
+                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                    )
                 }
                 is PressInteraction.Release,
                 is PressInteraction.Cancel -> scope.launch {
-                    scale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                    scale.animateTo(
+                        1f,
+                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                    )
                 }
             }
         }
@@ -148,6 +169,212 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
             scaleY = scale.value
         }
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+}
+
+// ------------------------------------------------ Expressive Material You UI
+
+/**
+ * Плавная волнистая линия-разделитель в стиле Material You Expressive:
+ * синусоида на Canvas с мягким затуханием к краям и едва заметным эхом.
+ */
+@Composable
+fun ExpressiveWavyDivider(
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    height: Dp = 14.dp,
+    amplitude: Dp = 3.dp,
+    wavelength: Dp = 44.dp,
+    strokeWidth: Dp = 1.6.dp,
+    intensity: Float = 0.6f
+) {
+    val resolved = if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color
+    val waveColor by animateColorAsState(
+        targetValue = resolved,
+        label = "expressiveWavyDividerColor"
+    )
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val stroke = strokeWidth.toPx().coerceAtLeast(1f)
+        val amp = amplitude.toPx().coerceIn(0f, ((h - stroke) / 2f).coerceAtLeast(0f))
+        val len = wavelength.toPx().coerceAtLeast(8f)
+        val mid = h / 2f
+        val twoPi = (PI * 2.0).toFloat()
+
+        fun buildWave(phase: Float, yShift: Float, ampScale: Float): Path {
+            val path = Path()
+            val steps = 56
+            for (i in 0..steps) {
+                val t = i / steps.toFloat()
+                val x = t * w
+                val y = mid + yShift + sin((x / len) * twoPi + phase) * amp * ampScale
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            return path
+        }
+
+        val mainBrush = Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.14f to waveColor.copy(alpha = intensity * 0.52f),
+            0.5f to waveColor.copy(alpha = intensity),
+            0.86f to waveColor.copy(alpha = intensity * 0.52f),
+            1f to Color.Transparent
+        )
+        val echoBrush = Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.2f to waveColor.copy(alpha = intensity * 0.18f),
+            0.5f to waveColor.copy(alpha = intensity * 0.32f),
+            0.8f to waveColor.copy(alpha = intensity * 0.18f),
+            1f to Color.Transparent
+        )
+        drawPath(
+            path = buildWave(phase = 1.1f, yShift = amp * 0.42f, ampScale = 0.82f),
+            brush = echoBrush,
+            style = Stroke(width = stroke * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = buildWave(phase = 0f, yShift = 0f, ampScale = 1f),
+            brush = mainBrush,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+/** Мягкие радиальные подсветки для шапок и премиальных поверхностей. */
+@Composable
+fun ExpressiveHeaderGlow(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    secondaryTint: Color = MaterialTheme.colorScheme.tertiary,
+    intensity: Float = 1f
+) {
+    val first by animateColorAsState(
+        targetValue = tint,
+        label = "expressiveHeaderGlowPrimary"
+    )
+    val second by animateColorAsState(
+        targetValue = secondaryTint,
+        label = "expressiveHeaderGlowSecondary"
+    )
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val c1 = Offset(w * 0.12f, h * 0.04f)
+        val r1 = maxOf(w, h) * 0.55f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(first.copy(alpha = 0.24f * intensity), Color.Transparent),
+                center = c1,
+                radius = r1
+            ),
+            radius = r1,
+            center = c1
+        )
+        val c2 = Offset(w * 0.9f, h * 0.88f)
+        val r2 = maxOf(w, h) * 0.48f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(second.copy(alpha = 0.18f * intensity), Color.Transparent),
+                center = c2,
+                radius = r2
+            ),
+            radius = r2,
+            center = c2
+        )
+    }
+}
+
+/**
+ * Геометрический паттерн Material You: сквиркл-волна, четырёхлистник
+ * и 4-лучевые звёздочки-искры. Кладётся водяным знаком в угол карточки.
+ */
+@Composable
+fun ExpressiveBentoPattern(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    seed: Int = 0,
+    intensity: Float = 1f
+) {
+    val ink by animateColorAsState(
+        targetValue = tint,
+        label = "expressiveBentoPatternTint"
+    )
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val phase = (seed % 7) * 0.35f
+        val twoPi = (PI * 2.0).toFloat()
+
+        val wave = Path()
+        val startX = w * 0.06f
+        val endX = w * 0.94f
+        val waveY = h * 0.78f
+        val amp = minOf(6.dp.toPx(), h * 0.08f)
+        val wavelength = maxOf(18.dp.toPx(), w * 0.22f)
+        val steps = 48
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val x = startX + (endX - startX) * t
+            val y = waveY + sin((x / wavelength) * twoPi + phase) * amp
+            if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
+        }
+        drawPath(
+            path = wave,
+            color = ink.copy(alpha = 0.15f * intensity),
+            style = Stroke(
+                width = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        val cloverCenter = Offset(w * 0.78f, h * 0.24f)
+        val cloverR = minOf(5.5.dp.toPx(), w * 0.055f)
+        val cloverColor = ink.copy(alpha = 0.12f * intensity)
+        drawCircle(
+            color = cloverColor,
+            radius = cloverR,
+            center = Offset(cloverCenter.x - cloverR * 0.72f, cloverCenter.y)
+        )
+        drawCircle(
+            color = cloverColor,
+            radius = cloverR,
+            center = Offset(cloverCenter.x + cloverR * 0.72f, cloverCenter.y)
+        )
+        drawCircle(
+            color = cloverColor,
+            radius = cloverR,
+            center = Offset(cloverCenter.x, cloverCenter.y - cloverR * 0.72f)
+        )
+        drawCircle(
+            color = cloverColor,
+            radius = cloverR,
+            center = Offset(cloverCenter.x, cloverCenter.y + cloverR * 0.72f)
+        )
+
+        drawFourPointSparkle(
+            center = Offset(w * 0.22f, h * 0.24f),
+            radius = 7.dp.toPx(),
+            color = ink.copy(alpha = 0.18f * intensity)
+        )
+        drawFourPointSparkle(
+            center = Offset(w * 0.88f, h * 0.52f),
+            radius = 4.5.dp.toPx(),
+            color = ink.copy(alpha = 0.14f * intensity)
+        )
+        drawFourPointSparkle(
+            center = Offset(w * 0.42f, h * 0.56f),
+            radius = 3.dp.toPx(),
+            color = ink.copy(alpha = 0.13f * intensity)
+        )
+    }
 }
 
 // ------------------------------------------------- верхние уведомления-пилюли

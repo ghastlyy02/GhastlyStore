@@ -23,6 +23,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -268,7 +269,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             state.nyEventOpen -> state.nyEventOpen = false
             state.giftShopOpen -> state.closeGiftShop()
             state.funZoneOpen -> state.funZoneOpen = false
-            state.appSettingsOpen -> state.appSettingsOpen = false
+            state.appSettingsOpen -> state.requestCloseAppSettings()
             state.profileSettingsOpen -> state.profileSettingsOpen = false
             state.showOwnerBadge -> state.showOwnerBadge = false
             state.publicProfileTarget != null -> state.closePublicProfile()
@@ -666,120 +667,136 @@ private fun AppFab(state: StoreState) {
 
 @Composable
 private fun AppHeader(state: StoreState) {
-    Row(
+    val headerBackground by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.background,
+        animationSpec = tween(360),
+        label = "headerBackground"
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(10f)
-            .background(MaterialTheme.colorScheme.background)
+            .background(headerBackground)
             .statusBarsPadding()
-            .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        UserAvatar(
-            avatarUrl = state.profile?.avatarUrl ?: "",
-            name = state.profile?.displayName ?: "G",
-            size = 42.dp,
-            shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
-            spin = state.profile?.rotateAvatarShape == true,
-            avatarFrame = state.profile?.avatarFrame ?: "",
-            avatarAccessory = state.profile?.avatarAccessory ?: ""
+        ExpressiveHeaderGlow(
+            modifier = Modifier.matchParentSize(),
+            tint = MaterialTheme.colorScheme.primary,
+            secondaryTint = MaterialTheme.colorScheme.tertiary,
+            intensity = 0.9f
         )
-        Spacer(Modifier.width(12.dp))
-        Column(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 2.dp)
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "GhastlyStore",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    // Семь быстрых тапов — заявка в разработчики.
-                    modifier = Modifier.springClick { state.tapTitle() }
-                )
-                if (state.devMode || state.hasDeveloperBadge) {
-                    Spacer(Modifier.width(8.dp))
-                    DevBadge()
-                }
-            }
-            // Праздничная гирлянда с переливающимися огоньками в шапке.
-            if (isNewYearEventActive()) {
-                TopGarlandBar(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 1.dp),
-                    bulbCount = 10,
-                    height = 12.dp
-                )
-            }
-            val hint = state.devHint
-            Text(
-                text = when {
-                    hint != null -> hint
-                    state.devMode || state.hasDeveloperBadge ->
-                        "Режим разработчика · публикация включена"
-                    state.supabase.isConfigured -> "Магазин, новости и сообщество · онлайн"
-                    else -> "Локальный режим · без облака"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hint != null) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (hint != null) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            UserAvatar(
+                avatarUrl = state.profile?.avatarUrl ?: "",
+                name = state.profile?.displayName ?: "G",
+                size = 42.dp,
+                shape = state.profile?.shape ?: AvatarShapeKind.COOKIE,
+                spin = state.profile?.rotateAvatarShape == true,
+                avatarFrame = state.profile?.avatarFrame ?: "",
+                avatarAccessory = state.profile?.avatarAccessory ?: ""
             )
-        }
-        Spacer(Modifier.width(8.dp))
-        // Ящик сообщений с индикатором непрочитанных.
-        Box {
-            SquareIconButton(
-                icon = Icons.Rounded.Notifications,
-                contentDescription = "Сообщения",
-                onClick = { state.openNotifications() }
-            )
-            if (state.unreadNotifications > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(3.dp)
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error),
-                    contentAlignment = Alignment.Center
-                ) {
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 2.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
-                        color = MaterialTheme.colorScheme.onError,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "GhastlyStore",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // Семь быстрых тапов — заявка в разработчики.
+                        modifier = Modifier.springClick { state.tapTitle() }
+                    )
+                    if (state.devMode || state.hasDeveloperBadge) {
+                        Spacer(Modifier.width(8.dp))
+                        DevBadge()
+                    }
+                }
+                // Праздничная гирлянда с переливающимися огоньками в шапке.
+                if (isNewYearEventActive()) {
+                    TopGarlandBar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 1.dp),
+                        bulbCount = 10,
+                        height = 12.dp
                     )
                 }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        // Квадратная кнопка настроек приложения правее логотипа.
-        Box {
-            SquareIconButton(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "Настройки приложения",
-                onClick = {
-                    state.appSettingsOpen = true
-                    state.markBadgesSeen()
-                }
-            )
-            if (state.hasNewBadges) {
-                NewBadgeDot(
-                    small = true,
-                    modifier = Modifier.align(Alignment.TopEnd)
+                val hint = state.devHint
+                Text(
+                    text = when {
+                        hint != null -> hint
+                        state.devMode || state.hasDeveloperBadge ->
+                            "Режим разработчика · публикация включена"
+                        state.supabase.isConfigured -> "Магазин, новости и сообщество · онлайн"
+                        else -> "Локальный режим · без облака"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hint != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontWeight = if (hint != null) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            Spacer(Modifier.width(8.dp))
+            // Ящик сообщений с индикатором непрочитанных.
+            Box {
+                SquareIconButton(
+                    icon = Icons.Rounded.Notifications,
+                    contentDescription = "Сообщения",
+                    onClick = { state.openNotifications() }
+                )
+                if (state.unreadNotifications > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
+                            color = MaterialTheme.colorScheme.onError,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            // Квадратная кнопка настроек приложения правее логотипа.
+            Box {
+                SquareIconButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Настройки приложения",
+                    onClick = {
+                        state.appSettingsOpen = true
+                        state.markBadgesSeen()
+                    }
+                )
+                if (state.hasNewBadges) {
+                    NewBadgeDot(
+                        small = true,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
             }
         }
     }
@@ -811,6 +828,16 @@ private fun SquareIconButton(
 
 @Composable
 private fun AppBottomBar(state: StoreState) {
+    val container by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = tween(360),
+        label = "bottomBarContainer"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(360),
+        label = "bottomBarBorder"
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -820,9 +847,10 @@ private fun AppBottomBar(state: StoreState) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = container,
             shadowElevation = 8.dp,
-            tonalElevation = 0.dp
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.28f))
         ) {
             Row(
                 modifier = Modifier

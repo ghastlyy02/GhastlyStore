@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -74,13 +75,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -133,13 +132,9 @@ import kotlin.math.sin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsSheet(state: StoreState) {
-    // Свайп-закрытие разрешён только когда жест начали на верхней шапке,
-    // а список находится в самой верхней точке.
-    val allowHide = remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
-    )
+    // Шторка закрывается только через аккуратный hide(): это не даёт
+    // ModalBottomSheet размонтироваться в зависшем состоянии при смене темы.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = state.context
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
@@ -147,13 +142,66 @@ fun AppSettingsSheet(state: StoreState) {
     var confirmLogout by remember { mutableStateOf(false) }
     var appearanceOpen by remember { mutableStateOf(false) }
     var creatorOpen by remember { mutableStateOf(false) }
-    // Системный «назад» на вкладке «Оформление» возвращает к списку настроек.
-    val dismiss = {
-        if (appearanceOpen) appearanceOpen = false else state.appSettingsOpen = false
-    }
     var aboutOpen by remember { mutableStateOf(false) }
     var avatarOpen by remember { mutableStateOf(false) }
     var passwordOpen by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    var handledCloseRequest by remember { mutableStateOf(state.appSettingsCloseRequest) }
+
+    val clearTransientModals = {
+        aboutOpen = false
+        avatarOpen = false
+        passwordOpen = false
+        confirmLogout = false
+        state.updateDialogOpen = false
+    }
+
+    val clearNestedOverlays = {
+        appearanceOpen = false
+        creatorOpen = false
+        clearTransientModals()
+    }
+
+    val hideThenClose: (() -> Unit) -> Unit = { after ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                try {
+                    if (sheetState.isVisible) sheetState.hide()
+                } catch (_: Throwable) {
+                } finally {
+                    clearNestedOverlays()
+                    state.closeAppSettings()
+                    closing = false
+                    after()
+                }
+            }
+        }
+    }
+
+    // Системный «Назад» из MainActivity не размонтирует шторку: просим её
+    // сначала красиво скрыться и только потом очищаем все флаги.
+    LaunchedEffect(state.appSettingsCloseRequest) {
+        val request = state.appSettingsCloseRequest
+        if (request != handledCloseRequest) {
+            handledCloseRequest = request
+            clearNestedOverlays()
+            try {
+                if (sheetState.isVisible) sheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                clearNestedOverlays()
+                state.closeAppSettings()
+            }
+        }
+    }
+
+    // Смена темы/палитры не должна оставлять вложенные модалки висеть:
+    // сама шторка и открытая страница «Оформление» остаются на месте,
+    // сбрасываются только временные диалоги/листы.
+    LaunchedEffect(state.appearanceRevision) {
+        clearTransientModals()
+    }
 
     var autoplay by remember { mutableStateOf(LocalPrefs.videoAutoplay(context)) }
     var cacheBytes by remember { mutableStateOf(-1L) }
@@ -163,12 +211,32 @@ fun AppSettingsSheet(state: StoreState) {
         cacheBytes = withContext(Dispatchers.IO) { cacheSizeBytes(context) }
     }
 
+    val sheetContainer by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.surfaceContainerLow,
+        label = "settingsSheetContainer"
+    )
+
     ModalBottomSheet(
-        onDismissRequest = dismiss,
+        onDismissRequest = {
+            clearNestedOverlays()
+            state.closeAppSettings()
+        },
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = sheetContainer
     ) {
+        BackHandler(enabled = true) {
+            when {
+                confirmLogout -> confirmLogout = false
+                aboutOpen -> aboutOpen = false
+                avatarOpen -> avatarOpen = false
+                passwordOpen -> passwordOpen = false
+                state.updateDialogOpen -> state.updateDialogOpen = false
+                appearanceOpen -> appearanceOpen = false
+                creatorOpen -> creatorOpen = false
+                else -> hideThenClose {}
+            }
+        }
         if (appearanceOpen) {
             AppearanceSettingsPage(
                 state = state,
@@ -191,8 +259,7 @@ fun AppSettingsSheet(state: StoreState) {
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .sheetHeaderSwipeGate(allowHide) { scroll.value == 0 },
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(Modifier.weight(1f))
@@ -204,15 +271,20 @@ fun AppSettingsSheet(state: StoreState) {
                 Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
-            SettingsHero(state)
+            SettingsHero(state = state, onClose = { hideThenClose {} })
             Spacer(Modifier.height(16.dp))
             AppearanceEntry(state, onOpen = { appearanceOpen = true })
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                intensity = 0.5f
+            )
+            Spacer(Modifier.height(12.dp))
             if (state.profile?.username?.trim().equals("!Ghastly", ignoreCase = true) == true) {
                 CreatorEntry(onOpen = { creatorOpen = true })
-                Spacer(Modifier.height(16.dp))
-            } else {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(12.dp))
             }
             SectionLabel(
                 title = "Полезные настройки",
@@ -244,23 +316,52 @@ fun AppSettingsSheet(state: StoreState) {
                         if (autoplay) "Видео запускается автоматически" else "Автозапуск видео выключен"
                     )
                 },
+                onGiftShop = { hideThenClose { state.openGiftShop() } },
+                onFunZone = { hideThenClose { state.openFunZone() } },
                 onAbout = { aboutOpen = true }
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                color = MaterialTheme.colorScheme.tertiary,
+                intensity = 0.42f
+            )
+            Spacer(Modifier.height(12.dp))
             UpdateSettingsCard(state = state)
 
-            Spacer(Modifier.height(18.dp))
-            EventTeaser(
-                onClick = {
-                    state.appSettingsOpen = false
-                    state.openNyEvent()
-                }
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                intensity = 0.5f
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            EventTeaser(
+                onClick = { hideThenClose { state.openNyEvent() } }
+            )
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                color = MaterialTheme.colorScheme.secondary,
+                intensity = 0.42f
+            )
+            Spacer(Modifier.height(14.dp))
             PromoCard(state = state)
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(16.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                intensity = 0.38f
+            )
+            Spacer(Modifier.height(16.dp))
             OutlinedButton(
                 onClick = { confirmLogout = true },
                 modifier = Modifier.fillMaxWidth(),
@@ -375,8 +476,13 @@ fun AppSettingsSheet(state: StoreState) {
 // ---------------------------------------------------------------- шапка
 
 @Composable
-private fun SettingsHero(state: StoreState) {
+private fun SettingsHero(state: StoreState, onClose: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val primaryContainer by animateColorAsState(c.primaryContainer, label = "settingsHeroPrimary")
+    val secondaryContainer by animateColorAsState(c.secondaryContainer, label = "settingsHeroSecondary")
+    val tertiaryContainer by animateColorAsState(c.tertiaryContainer, label = "settingsHeroTertiary")
+    val onPrimaryContainer by animateColorAsState(c.onPrimaryContainer, label = "settingsHeroOnPrimary")
+    val surfaceColor by animateColorAsState(c.surface, label = "settingsHeroSurface")
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -384,15 +490,31 @@ private fun SettingsHero(state: StoreState) {
             .background(
                 Brush.linearGradient(
                     listOf(
-                        c.primaryContainer,
-                        c.secondaryContainer,
-                        c.tertiaryContainer
+                        primaryContainer,
+                        secondaryContainer,
+                        tertiaryContainer
                     )
                 )
             )
-            .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        ExpressiveHeaderGlow(
+            modifier = Modifier.matchParentSize(),
+            tint = Color.White,
+            secondaryTint = c.tertiary,
+            intensity = 0.9f
+        )
+        ExpressiveBentoPattern(
+            modifier = Modifier.matchParentSize(),
+            tint = onPrimaryContainer,
+            seed = 3,
+            intensity = 0.5f
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -400,9 +522,9 @@ private fun SettingsHero(state: StoreState) {
                 Surface(
                     modifier = Modifier
                         .size(40.dp)
-                        .springClick { state.appSettingsOpen = false },
+                        .pressableMaterial { onClose() },
                     shape = CircleShape,
-                    color = c.surface.copy(alpha = 0.6f),
+                    color = surfaceColor.copy(alpha = 0.6f),
                     contentColor = c.onSurface
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -428,7 +550,7 @@ private fun SettingsHero(state: StoreState) {
                     )
                     .border(
                         width = 2.dp,
-                        color = c.surface.copy(alpha = 0.85f),
+                        color = surfaceColor.copy(alpha = 0.85f),
                         shape = AvatarShape(AvatarShapeKind.COOKIE)
                     ),
                 contentAlignment = Alignment.Center
@@ -447,7 +569,7 @@ private fun SettingsHero(state: StoreState) {
                     text = "GhastlyStore",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
-                    color = c.onPrimaryContainer,
+                    color = onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -461,13 +583,13 @@ private fun SettingsHero(state: StoreState) {
                 text = "v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = c.onPrimaryContainer.copy(alpha = 0.82f)
+                color = onPrimaryContainer.copy(alpha = 0.82f)
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = "Магазин сообщества · Material You",
                 style = MaterialTheme.typography.labelSmall,
-                color = c.onPrimaryContainer.copy(alpha = 0.6f),
+                color = onPrimaryContainer.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center
             )
         }
@@ -512,13 +634,46 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
         UiMode.DARK -> "тёмная"
         UiMode.SYSTEM -> "как в системе"
     }
-    Surface(
+    val container by animateColorAsState(c.surfaceContainerHigh, label = "appearanceEntryContainer")
+    val primaryContainer by animateColorAsState(c.primaryContainer, label = "appearanceEntryPrimary")
+    val tertiaryContainer by animateColorAsState(c.tertiaryContainer, label = "appearanceEntryTertiary")
+    val titleColor by animateColorAsState(c.onSurface, label = "appearanceEntryTitle")
+    val subtitleColor by animateColorAsState(c.onSurfaceVariant, label = "appearanceEntrySubtitle")
+    val shape = RoundedCornerShape(26.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .springClick(onOpen),
-        shape = RoundedCornerShape(26.dp),
-        color = c.surfaceContainerHigh
+            .clip(shape)
+            .background(container)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        primaryContainer.copy(alpha = 0.52f),
+                        container.copy(alpha = 0.92f),
+                        tertiaryContainer.copy(alpha = 0.34f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.42f),
+                        c.primary.copy(alpha = 0.20f),
+                        c.outlineVariant.copy(alpha = 0.28f)
+                    )
+                ),
+                shape = shape
+            )
+            .clipToBounds()
+            .pressableMaterial(onOpen)
     ) {
+        ExpressiveBentoPattern(
+            modifier = Modifier.matchParentSize(),
+            tint = c.primary,
+            seed = 2,
+            intensity = 0.85f
+        )
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -528,7 +683,7 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
                     .size(48.dp)
                     .clip(AvatarShape(AvatarShapeKind.COOKIE))
                     .background(
-                        Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer))
+                        Brush.linearGradient(listOf(primaryContainer, tertiaryContainer))
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -544,12 +699,13 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
                 Text(
                     text = "Оформление",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    color = titleColor
                 )
                 Text(
                     text = "${state.theme.label} · $modeLabel · иконка и снег",
                     style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -557,7 +713,7 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = "Открыть оформление",
-                tint = c.onSurfaceVariant,
+                tint = subtitleColor,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -634,6 +790,10 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
         UiMode.SYSTEM -> systemDark
     }
     val scroll = rememberScrollState()
+    val sectionSurface by animateColorAsState(c.surfaceContainerHigh, label = "appearanceSectionSurface")
+    val sectionBorder by animateColorAsState(c.outlineVariant, label = "appearanceSectionBorder")
+    val titleColor by animateColorAsState(c.onSurface, label = "appearancePageTitle")
+    val subtitleColor by animateColorAsState(c.onSurfaceVariant, label = "appearancePageSubtitle")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -649,10 +809,10 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
             Surface(
                 modifier = Modifier
                     .size(40.dp)
-                    .springClick(onBack),
+                    .pressableMaterial(onBack),
                 shape = CircleShape,
-                color = c.surfaceContainerHigh,
-                contentColor = c.onSurface
+                color = sectionSurface,
+                contentColor = titleColor
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -667,12 +827,13 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
                 Text(
                     text = "Оформление",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    color = titleColor
                 )
                 Text(
                     text = "Тема, палитра, стиль и иконка приложения",
                     style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
+                    color = subtitleColor
                 )
             }
         }
@@ -681,7 +842,8 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
-            color = c.surfaceContainerHigh
+            color = sectionSurface,
+            border = BorderStroke(1.dp, sectionBorder.copy(alpha = 0.35f))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -691,7 +853,8 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
                     Text(
                         text = if (darkActive) "Тёмная тема" else "Светлая тема",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        color = titleColor
                     )
                     Text(
                         text = if (darkActive) {
@@ -700,7 +863,7 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
                             "Светлые поверхности по всему приложению"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = c.onSurfaceVariant
+                        color = subtitleColor
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -713,7 +876,14 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        ExpressiveWavyDivider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            intensity = 0.45f
+        )
+        Spacer(Modifier.height(14.dp))
         SectionLabel(
             title = "Цветовая палитра",
             subtitle = "6 тем Material You — применяются сразу"
@@ -738,6 +908,15 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(8.dp))
+        ExpressiveWavyDivider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            color = c.tertiary,
+            height = 12.dp,
+            intensity = 0.38f
+        )
+        Spacer(Modifier.height(12.dp))
         SectionLabel(
             title = "Стиль интерфейса",
             subtitle = "Material You уже активен"
@@ -771,7 +950,14 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
             color = c.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        ExpressiveWavyDivider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            intensity = 0.4f
+        )
+        Spacer(Modifier.height(14.dp))
         AppIconBento(state)
 
         Spacer(Modifier.height(16.dp))
@@ -787,13 +973,22 @@ private fun ThemePaletteCard(
     modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
+    val cardBackground by animateColorAsState(
+        targetValue = if (selected) c.primaryContainer.copy(alpha = 0.55f) else c.surfaceContainerLow,
+        label = "paletteCardBackground"
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (selected) c.primary else c.outlineVariant.copy(alpha = 0.45f),
+        label = "paletteCardBorder"
+    )
+    val titleColor by animateColorAsState(c.onSurface, label = "paletteCardTitle")
     Surface(
-        modifier = modifier.springClick(onClick),
+        modifier = modifier.pressableMaterial(onClick),
         shape = RoundedCornerShape(22.dp),
-        color = if (selected) c.primaryContainer.copy(alpha = 0.55f) else c.surfaceContainerLow,
+        color = cardBackground,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) c.primary else c.outlineVariant.copy(alpha = 0.45f)
+            color = cardBorder
         )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -823,6 +1018,7 @@ private fun ThemePaletteCard(
                 text = theme.label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1060,7 +1256,7 @@ private fun StyleChip(
         label = "styleChipContent"
     )
     Surface(
-        modifier = modifier.springClick(onClick),
+        modifier = modifier.pressableMaterial(onClick),
         shape = PillShape,
         color = background,
         contentColor = foreground
@@ -1130,6 +1326,8 @@ private fun SettingsGrid(
     onPassword: () -> Unit,
     onClearCache: () -> Unit,
     onToggleAutoplay: () -> Unit,
+    onGiftShop: () -> Unit,
+    onFunZone: () -> Unit,
     onAbout: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
@@ -1215,10 +1413,7 @@ private fun SettingsGrid(
                 .fillMaxWidth()
                 .height(120.dp),
             badge = "Подарки",
-            onClick = {
-                state.appSettingsOpen = false
-                state.openGiftShop()
-            }
+            onClick = onGiftShop
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1233,10 +1428,7 @@ private fun SettingsGrid(
                 modifier = Modifier
                     .weight(1f)
                     .height(136.dp),
-                onClick = {
-                    state.appSettingsOpen = false
-                    state.openFunZone()
-                }
+                onClick = onFunZone
             )
             SettingsTile(
                 title = "О GhastlyStore",
@@ -1265,28 +1457,63 @@ private fun SettingsTile(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val c = MaterialTheme.colorScheme
+    val animatedContainer by animateColorAsState(container, label = "tileContainer")
+    val animatedContent by animateColorAsState(contentColor, label = "tileContent")
+    val animatedSurfaceHigh by animateColorAsState(c.surfaceContainerHigh, label = "tileSurfaceHigh")
+    val shape = RoundedCornerShape(26.dp)
     // Каждая плитка — отдельный «осколок» глобального рассыпания.
     ShatterPiece(seed = title.hashCode(), modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(shape)
+                // Многослойная тональность: surfaceContainerHigh + цветной тон плитки.
+                .background(animatedSurfaceHigh)
                 .background(
                     Brush.linearGradient(
-                        listOf(container, container.copy(alpha = 0.86f))
+                        colors = listOf(
+                            animatedContainer.copy(alpha = 0.92f),
+                            animatedContainer.copy(alpha = 0.66f),
+                            animatedSurfaceHigh.copy(alpha = 0.96f)
+                        )
                     )
                 )
+                // Тонкая стеклянно-тональная рамка 1.dp.
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.40f),
+                            animatedContent.copy(alpha = 0.18f),
+                            c.outlineVariant.copy(alpha = 0.24f)
+                        )
+                    ),
+                    shape = shape
+                )
                 .clipToBounds()
-                .springClick(onClick)
+                .pressableMaterial(onClick)
         ) {
+            ExpressiveHeaderGlow(
+                modifier = Modifier.matchParentSize(),
+                tint = Color.White,
+                secondaryTint = animatedContainer,
+                intensity = 0.6f
+            )
+            ExpressiveBentoPattern(
+                modifier = Modifier.matchParentSize(),
+                tint = animatedContent,
+                seed = title.hashCode(),
+                intensity = 0.9f
+            )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = contentColor.copy(alpha = 0.14f),
+                tint = animatedContent.copy(alpha = 0.16f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 14.dp, y = 16.dp)
-                    .size(92.dp)
+                    .offset(x = 16.dp, y = 18.dp)
+                    .size(104.dp)
             )
             Column(
                 modifier = Modifier
@@ -1297,7 +1524,7 @@ private fun SettingsTile(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = contentColor,
+                    color = animatedContent,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1305,7 +1532,7 @@ private fun SettingsTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.78f),
+                    color = animatedContent.copy(alpha = 0.78f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1317,8 +1544,8 @@ private fun SettingsTile(
                     if (badge != null) {
                         Surface(
                             shape = PillShape,
-                            color = contentColor.copy(alpha = 0.14f),
-                            contentColor = contentColor
+                            color = animatedContent.copy(alpha = 0.16f),
+                            contentColor = animatedContent
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -1361,13 +1588,18 @@ private fun UpdateSettingsCard(state: StoreState) {
         latest != null -> "Установлена последняя версия"
         else -> "Версия ${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}"
     }
+    val primaryContainer by animateColorAsState(c.primaryContainer, label = "updateCardPrimary")
+    val secondaryContainer by animateColorAsState(c.secondaryContainer, label = "updateCardSecondary")
+    val tertiaryContainer by animateColorAsState(c.tertiaryContainer, label = "updateCardTertiary")
+    val onPrimaryContainer by animateColorAsState(c.onPrimaryContainer, label = "updateCardOnPrimary")
+    val primaryAccent by animateColorAsState(c.primary, label = "updateCardAccent")
     Surface(
         shape = RoundedCornerShape(30.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, c.primary.copy(alpha = 0.16f)),
+        border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.18f)),
         modifier = Modifier
             .fillMaxWidth()
-            .springClick {
+            .pressableMaterial {
                 state.updateDialogOpen = true
                 state.checkForAppUpdate(silent = true)
             }
@@ -1378,13 +1610,19 @@ private fun UpdateSettingsCard(state: StoreState) {
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            c.primaryContainer,
-                            c.secondaryContainer.copy(alpha = 0.92f),
-                            c.tertiaryContainer.copy(alpha = 0.88f)
+                            primaryContainer,
+                            secondaryContainer.copy(alpha = 0.92f),
+                            tertiaryContainer.copy(alpha = 0.88f)
                         )
                     )
                 )
         ) {
+            ExpressiveHeaderGlow(
+                modifier = Modifier.matchParentSize(),
+                tint = Color.White,
+                secondaryTint = primaryAccent,
+                intensity = 0.7f
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1395,13 +1633,13 @@ private fun UpdateSettingsCard(state: StoreState) {
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(c.primary.copy(alpha = 0.16f)),
+                            .background(primaryAccent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SystemUpdateAlt,
                             contentDescription = null,
-                            tint = c.onPrimaryContainer,
+                            tint = onPrimaryContainer,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1411,14 +1649,14 @@ private fun UpdateSettingsCard(state: StoreState) {
                             text = "Обновление приложения",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = c.onPrimaryContainer
+                            color = onPrimaryContainer
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = c.onPrimaryContainer.copy(alpha = 0.72f)
+                            color = onPrimaryContainer.copy(alpha = 0.72f)
                         )
                     }
                     if (state.updateAvailable) {
@@ -1432,11 +1670,21 @@ private fun UpdateSettingsCard(state: StoreState) {
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
-                            tint = c.onPrimaryContainer.copy(alpha = 0.66f)
+                            tint = onPrimaryContainer.copy(alpha = 0.66f)
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
+                ExpressiveWavyDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = onPrimaryContainer,
+                    height = 12.dp,
+                    amplitude = 2.dp,
+                    wavelength = 34.dp,
+                    strokeWidth = 1.4.dp,
+                    intensity = 0.35f
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -1444,7 +1692,7 @@ private fun UpdateSettingsCard(state: StoreState) {
                             .clip(CircleShape)
                             .background(
                                 if (state.updateAvailable) Color(0xFF22C55E)
-                                else c.primary.copy(alpha = 0.72f)
+                                else primaryAccent.copy(alpha = 0.72f)
                             )
                     )
                     Spacer(Modifier.width(8.dp))
@@ -1452,7 +1700,7 @@ private fun UpdateSettingsCard(state: StoreState) {
                         text = status,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = c.onPrimaryContainer.copy(alpha = 0.9f),
+                        color = onPrimaryContainer.copy(alpha = 0.9f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1809,9 +2057,16 @@ private fun AppUpdateDialog(state: StoreState) {
             }
 
             if (state.isCreator) {
-                Spacer(Modifier.height(18.dp))
-                HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.28f))
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
+                ExpressiveWavyDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    color = c.tertiary,
+                    height = 12.dp,
+                    intensity = 0.4f
+                )
+                Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = { showOtaForm = !showOtaForm },
                     enabled = !state.updateUploading,
@@ -1985,7 +2240,7 @@ private fun EventTeaser(onClick: () -> Unit) {
                 )
             )
             .clipToBounds()
-            .springClick(onClick)
+            .pressableMaterial(onClick)
     ) {
         // Мягкое лунное сияние и мерцающие снежинки на фоне.
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -2448,7 +2703,17 @@ private fun PromoCard(state: StoreState) {
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier.fillMaxWidth(),
+                color = c.secondary,
+                height = 12.dp,
+                amplitude = 2.dp,
+                wavelength = 34.dp,
+                strokeWidth = 1.4.dp,
+                intensity = 0.35f
+            )
+            Spacer(Modifier.height(8.dp))
             FormField(
                 value = code,
                 onValueChange = { if (it.length <= 32) code = it.uppercase(Locale.US) },

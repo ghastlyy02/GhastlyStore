@@ -3,6 +3,7 @@ package com.ghastlystore.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -275,6 +276,12 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
                             state = state,
                             onPickAvatar = { if (!state.avatarUploading) pickAvatar.launch("image/*") }
                         )
+                        ExpressiveWavyDivider(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp),
+                            intensity = 0.42f
+                        )
                         ProfileInfoCards(
                             profile = profile,
                             onEditUsername = {
@@ -537,7 +544,7 @@ private fun ProfileActionBubble(
                 shadowElevation = 1.dp,
                 modifier = Modifier
                     .size(58.dp)
-                    .springClick(onClick)
+                    .pressableMaterial(onClick)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -584,6 +591,17 @@ private fun ProfileInfoCards(profile: Profile?, onEditUsername: () -> Unit) {
             valueColor = if (handle.isNotBlank()) c.onSurface else c.primary,
             onClick = onEditUsername
         )
+        ExpressiveWavyDivider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            color = c.primary,
+            height = 10.dp,
+            amplitude = 2.dp,
+            wavelength = 36.dp,
+            strokeWidth = 1.3.dp,
+            intensity = 0.28f
+        )
         ProfileInfoCard(
             icon = Icons.Rounded.Article,
             caption = "О себе",
@@ -594,6 +612,17 @@ private fun ProfileInfoCards(profile: Profile?, onEditUsername: () -> Unit) {
             },
             container = c.secondaryContainer,
             content = c.onSecondaryContainer
+        )
+        ExpressiveWavyDivider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            color = c.tertiary,
+            height = 10.dp,
+            amplitude = 2.dp,
+            wavelength = 36.dp,
+            strokeWidth = 1.3.dp,
+            intensity = 0.28f
         )
         ProfileInfoCard(
             icon = Icons.Rounded.Forum,
@@ -617,46 +646,67 @@ private fun ProfileInfoCard(
     onClick: (() -> Unit)? = null
 ) {
     val c = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(container, label = "profileInfoContainer")
+    val contentColor by animateColorAsState(content, label = "profileInfoContent")
+    val valueTint by animateColorAsState(valueColor, label = "profileInfoValue")
+    val surfaceLow by animateColorAsState(c.surfaceContainerLow, label = "profileInfoSurface")
+    val shape = RoundedCornerShape(22.dp)
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = c.surfaceContainerLow,
+        shape = shape,
+        color = surfaceLow,
+        border = BorderStroke(1.dp, containerColor.copy(alpha = 0.32f)),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.springClick(onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressableMaterial(onClick) else Modifier)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Box {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(container),
-                contentAlignment = Alignment.Center
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                containerColor.copy(alpha = 0.62f),
+                                containerColor.copy(alpha = 0.28f),
+                                surfaceLow.copy(alpha = 0.96f)
+                            )
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = valueColor,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(containerColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = valueTint,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
