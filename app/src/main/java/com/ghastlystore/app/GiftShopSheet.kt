@@ -2,9 +2,15 @@ package com.ghastlystore.app
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,9 +68,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Формат таймера ларька: 03:24:10. */
 fun formatGiftShopCountdown(totalSeconds: Long): String {
@@ -105,11 +115,19 @@ fun GiftShopSheet(state: StoreState) {
         .distinctBy { it.id }
         .take(12)
 
+    val sheetBase = c.surfaceContainerLow
+    val sheetColor = selectedGift?.let { picked ->
+        lerp(
+            sheetBase,
+            giftBackdropColor(picked.backdropColorHex, sheetBase),
+            if (picked.isExclusive) 0.22f else 0.10f
+        )
+    } ?: sheetBase
     ModalBottomSheet(
         onDismissRequest = { state.closeGiftShop() },
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = c.surfaceContainerLow
+        containerColor = sheetColor
     ) {
         Column(
             modifier = Modifier
@@ -400,26 +418,50 @@ fun GiftShopSheet(state: StoreState) {
                 )
             } else {
                 Spacer(Modifier.height(6.dp))
+                val pickedExclusive = picked.isExclusive
+                val pickedBase = giftBackdropColor(picked.backdropColorHex, c.surfaceContainerHigh)
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = c.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.35f)),
+                    color = lerp(
+                        c.surfaceContainerHigh,
+                        pickedBase,
+                        if (pickedExclusive) 0.24f else 0.10f
+                    ),
+                    border = giftCardBorder(item = picked, selected = true, fallback = c.surfaceContainerHigh),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        if (pickedExclusive) {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                                ExclusiveGiftCapsule(compact = true)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .size(68.dp)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(
-                                        giftBackdropBrush(
+                                        giftCardBrush(
                                             item = picked,
                                             fallback = c.surfaceContainerHigh
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
+                                if (pickedExclusive) {
+                                    GiftExclusivePatterns(
+                                        item = picked,
+                                        modifier = Modifier.matchParentSize(),
+                                        shimmer = false
+                                    )
+                                }
+                                GiftArtworkAura(
+                                    color = pickedBase,
+                                    exclusive = pickedExclusive,
+                                    size = if (pickedExclusive) 66.dp else 56.dp
+                                )
                                 GiftArtwork(
                                     art = picked.art,
                                     size = 52.dp,
@@ -429,6 +471,10 @@ fun GiftShopSheet(state: StoreState) {
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
+                                if (pickedExclusive) {
+                                    ExclusiveGiftCapsule(compact = true)
+                                    Spacer(Modifier.height(4.dp))
+                                }
                                 Text(
                                     text = picked.name,
                                     style = MaterialTheme.typography.titleMedium,
@@ -534,6 +580,258 @@ private fun GiftModeChip(
     }
 }
 
+/** Фирменный многоцветный фон эксклюзивного подарка. */
+fun giftCardBrush(item: GiftCatalogItem?, fallback: Color): Brush {
+    val base = giftBackdropColor(item?.backdropColorHex, fallback)
+    return if (item?.isExclusive == true) {
+        Brush.linearGradient(
+            colors = listOf(
+                lerp(base, Color(0xFF5B2EFF), 0.34f),
+                lerp(base, Color(0xFFD946EF), 0.32f),
+                lerp(base, Color(0xFFFB923C), 0.24f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                lerp(base, Color.White, 0.24f),
+                lerp(base, Color.Black, 0.18f)
+            )
+        )
+    }
+}
+
+/** Рамка: тонкая спокойная у Standard, сияющий градиент 1.5.dp у эксклюзива. */
+fun giftCardBorder(item: GiftCatalogItem?, selected: Boolean, fallback: Color): BorderStroke {
+    val base = giftBackdropColor(item?.backdropColorHex, fallback)
+    return if (item?.isExclusive == true) {
+        BorderStroke(
+            width = if (selected) 2.dp else 1.5.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.88f),
+                    lerp(base, Color(0xFFE879F9), 0.45f),
+                    Color.White.copy(alpha = 0.56f),
+                    lerp(base, Color(0xFF22D3EE), 0.42f)
+                )
+            )
+        )
+    } else {
+        BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) base.copy(alpha = 0.78f) else base.copy(alpha = 0.24f)
+        )
+    }
+}
+
+/** Выразительная капсула «ЭКСКЛЮЗИВ» с векторной 4-лучевой искрой. */
+@Composable
+fun ExclusiveGiftCapsule(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    Surface(
+        modifier = modifier,
+        shape = PillShape,
+        color = Color.White.copy(alpha = 0.18f),
+        contentColor = Color.White,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f))
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 9.dp,
+                vertical = if (compact) 3.dp else 4.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Canvas(modifier = Modifier.size(if (compact) 10.dp else 11.dp)) {
+                drawFourPointSparkle(
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.minDimension / 2f,
+                    color = Color.White
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "ЭКСКЛЮЗИВ",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.9.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Мягкая объёмная аура под цвет подарка — без жёсткого обрезанного круга. */
+@Composable
+fun GiftArtworkAura(
+    color: Color,
+    exclusive: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 120.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = if (exclusive) 0.58f else 0.32f),
+                        color.copy(alpha = if (exclusive) 0.22f else 0.10f),
+                        Color.Transparent
+                    )
+                )
+            )
+    )
+}
+
+/** Узор Material You Expressive для эксклюзивных подарков: сквирклы,
+ * четырёхлистники, 4-лучевые искры, волны и плавный световой блик. */
+@Composable
+fun GiftExclusivePatterns(
+    item: GiftCatalogItem?,
+    modifier: Modifier = Modifier,
+    shimmer: Boolean = true
+) {
+    val base = giftBackdropColor(item?.backdropColorHex, Color(0xFF4338CA))
+    val transition = rememberInfiniteTransition(label = "giftExclusivePatterns")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = LinearEasing)
+        ),
+        label = "giftExclusivePhase"
+    )
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val minSide = minOf(w, h)
+        val pi = PI.toFloat()
+
+        // Концентрические волны от центра.
+        val center = Offset(w * 0.5f, h * 0.42f)
+        for (i in 1..4) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.09f),
+                radius = minSide * (0.13f + 0.065f * i + 0.025f * phase),
+                center = center,
+                style = Stroke(width = 1.4f)
+            )
+        }
+
+        // Четырёхлистники.
+        val clovers = listOf(
+            Offset(w * 0.14f, h * 0.18f),
+            Offset(w * 0.85f, h * 0.24f),
+            Offset(w * 0.12f, h * 0.78f),
+            Offset(w * 0.86f, h * 0.72f)
+        )
+        clovers.forEachIndexed { idx, point ->
+            val r = minSide * if (idx % 2 == 0) 0.046f else 0.034f
+            val col = Color.White.copy(alpha = 0.11f)
+            for (k in 0 until 4) {
+                val angle = (k * PI / 2.0 + idx * 0.42).toFloat()
+                drawCircle(
+                    color = col,
+                    radius = r * 0.62f,
+                    center = Offset(
+                        point.x + cos(angle) * r,
+                        point.y + sin(angle) * r
+                    )
+                )
+            }
+        }
+
+        // 4-лучевые звёздочки-искры.
+        val sparkles = listOf(
+            Offset(w * 0.27f, h * 0.11f) to minSide * 0.07f,
+            Offset(w * 0.72f, h * 0.12f) to minSide * 0.05f,
+            Offset(w * 0.91f, h * 0.47f) to minSide * 0.055f,
+            Offset(w * 0.07f, h * 0.48f) to minSide * 0.045f,
+            Offset(w * 0.31f, h * 0.86f) to minSide * 0.05f,
+            Offset(w * 0.69f, h * 0.90f) to minSide * 0.06f
+        )
+        sparkles.forEachIndexed { i, (point, radius) ->
+            val pulse = 0.82f + 0.18f * sin(phase * 2f * pi + i * 0.9f)
+            drawFourPointSparkle(
+                center = point,
+                radius = radius * pulse,
+                color = Color.White.copy(alpha = 0.20f)
+            )
+        }
+
+        // Выразительные сквирклы.
+        val squiggles = listOf(
+            Triple(Offset(w * 0.02f, h * 0.32f), w * 0.23f, 10f),
+            Triple(Offset(w * 0.74f, h * 0.62f), w * 0.23f, 12f),
+            Triple(Offset(w * 0.18f, h * 0.66f), w * 0.16f, 8f)
+        )
+        squiggles.forEachIndexed { i, (start, length, amp) ->
+            val path = Path()
+            val steps = 30
+            for (step in 0..steps) {
+                val t = step / steps.toFloat()
+                val x = start.x + t * length
+                val y = start.y + sin(t * pi * 3f + i * 1.3f + phase * 2f * pi) * amp
+                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = Color.White.copy(alpha = 0.13f),
+                style = Stroke(
+                    width = 2.2f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        // Плавный световой блик shimmer.
+        if (shimmer) {
+            val x = -w * 0.35f + phase * w * 1.7f
+            val veil = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.20f),
+                    base.copy(alpha = 0.10f),
+                    Color.Transparent
+                ),
+                start = Offset(x, 0f),
+                end = Offset(x + w * 0.42f, h)
+            )
+            drawRect(brush = veil)
+        }
+    }
+}
+
+/** Векторная 4-лучевая искра. */
+fun DrawScope.drawFourPointSparkle(center: Offset, radius: Float, color: Color) {
+    val inner = radius * 0.26f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        quadraticBezierTo(
+            center.x + inner * 0.28f, center.y - inner,
+            center.x + radius, center.y
+        )
+        quadraticBezierTo(
+            center.x + inner, center.y + inner * 0.28f,
+            center.x, center.y + radius
+        )
+        quadraticBezierTo(
+            center.x - inner * 0.28f, center.y + inner,
+            center.x - radius, center.y
+        )
+        quadraticBezierTo(
+            center.x - inner, center.y - inner * 0.28f,
+            center.x, center.y - radius
+        )
+        close()
+    }
+    drawPath(path = path, color = color)
+}
+
 @Composable
 private fun GiftShopCard(
     item: GiftCatalogItem,
@@ -542,88 +840,100 @@ private fun GiftShopCard(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val exclusive = item.isExclusive
     val hasBackdrop = !item.backdropColorHex.isNullOrBlank()
-    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
-    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.82f) else c.onSurfaceVariant
-    val showExclusive = item.priceTokens >= 300 || !item.drawableResName.isNullOrBlank()
+    val base = giftBackdropColor(item.backdropColorHex, c.surfaceContainerHigh)
+    val onBackdrop = if (exclusive || hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (exclusive || hasBackdrop) Color.White.copy(alpha = 0.82f) else c.onSurfaceVariant
     Surface(
         modifier = modifier.springClick(onClick),
         shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = when {
-                selected && hasBackdrop -> Color.White.copy(alpha = 0.92f)
-                selected -> c.primary
-                hasBackdrop -> Color.White.copy(alpha = 0.18f)
-                else -> c.outlineVariant.copy(alpha = 0.35f)
-            }
-        )
+        border = giftCardBorder(item = item, selected = selected, fallback = c.surfaceContainerHigh)
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh))
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .background(giftCardBrush(item = item, fallback = c.surfaceContainerHigh))
         ) {
-            if (showExclusive) {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.TopEnd
-                ) {
-                    Surface(
-                        shape = PillShape,
-                        color = Color.White.copy(alpha = 0.18f),
-                        contentColor = Color.White
-                    ) {
-                        Text(
-                            text = "Эксклюзив",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-            }
-            GiftArtwork(
-                art = item.art,
-                size = 86.dp,
-                imageUrl = item.imageUrl,
-                drawableResName = item.drawableResName
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = onBackdrop,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = item.description,
-                style = MaterialTheme.typography.labelSmall,
-                color = onBackdropSoft,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                shape = PillShape,
-                color = if (hasBackdrop) Color.White.copy(alpha = 0.16f) else c.primary.copy(alpha = 0.14f),
-                contentColor = if (hasBackdrop) Color.White else c.primary
-            ) {
-                Text(
-                    text = "${item.priceTokens} Токенов",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            if (exclusive) {
+                GiftExclusivePatterns(
+                    item = item,
+                    modifier = Modifier.matchParentSize()
                 )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = if (exclusive) 34.dp else 12.dp,
+                        bottom = 12.dp
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier.size(if (exclusive) 100.dp else 92.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GiftArtworkAura(
+                        color = base,
+                        exclusive = exclusive,
+                        size = if (exclusive) 100.dp else 88.dp
+                    )
+                    GiftArtwork(
+                        art = item.art,
+                        size = 86.dp,
+                        imageUrl = item.imageUrl,
+                        drawableResName = item.drawableResName
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = onBackdrop,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = onBackdropSoft,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = PillShape,
+                    color = if (exclusive) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.16f),
+                    contentColor = onBackdrop,
+                    border = BorderStroke(
+                        1.dp,
+                        Color.White.copy(alpha = if (exclusive) 0.30f else 0.20f)
+                    )
+                ) {
+                    Text(
+                        text = "${item.priceTokens} Токенов",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            if (exclusive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    ExclusiveGiftCapsule(compact = true)
+                }
             }
         }
     }

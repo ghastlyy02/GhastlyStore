@@ -1985,7 +1985,8 @@ class StoreState(
             recipientName = receiver.username,
             body = body,
             createdAt = "",
-            date = "только что"
+            date = "только что",
+            isRead = false
         )
         if (dialogTarget?.id == receiver.id) {
             messages = messages + local
@@ -4495,7 +4496,25 @@ class StoreState(
     suspend fun loadMessages() {
         val peer = dialogTarget ?: return
         if (!supabase.isConfigured) return
-        messages = supabase.fetchMessages(userId, peer.id)
+        val fetched = supabase.fetchMessages(userId, peer.id)
+        // Открытый диалог: входящие от собеседника сразу считаются
+        // прочитанными — локально (две галочки) и в Supabase (is_read).
+        val unreadIncoming = fetched.filter {
+            it.senderId == peer.id && !it.isRead
+        }
+        messages = if (unreadIncoming.isEmpty()) {
+            fetched
+        } else {
+            fetched.map {
+                if (it.senderId == peer.id) it.copy(isRead = true) else it
+            }
+        }
+        if (unreadIncoming.isNotEmpty()) {
+            val ids = unreadIncoming.map { it.id }
+            scope.launch {
+                runCatching { supabase.markMessagesRead(ids) }
+            }
+        }
         // Открытый диалог считается прочитанным: запоминаем метку.
         val newest = messages.lastOrNull { it.senderId == peer.id }?.createdAt.orEmpty()
         if (newest.isNotBlank()) {
@@ -4524,7 +4543,8 @@ class StoreState(
             recipientName = peer.username,
             body = body,
             createdAt = "",
-            date = "только что"
+            date = "только что",
+            isRead = false
         )
         messages = messages + local
         if (!supabase.isConfigured) {
@@ -4657,7 +4677,8 @@ class StoreState(
                 lastText = message.body,
                 lastDate = message.date,
                 lastCreatedAt = message.createdAt,
-                outbound = message.senderId == me
+                outbound = message.senderId == me,
+                lastIsRead = message.isRead
             )
         }
     }
@@ -5147,7 +5168,13 @@ class StoreState(
     }
 
     /** !Ghastly: загружает APK в Storage и пишет новую версию в app_updates. */
-    fun publishOtaUpdate(uri: Uri, fileName: String, versionCode: Int, versionName: String) {
+    fun publishOtaUpdate(
+        uri: Uri,
+        fileName: String,
+        versionCode: Int,
+        versionName: String,
+        whatsNew: String = ""
+    ) {
         if (updateUploading) return
         if (!isCreator) {
             toast("Выкладывать обновления может только !Ghastly")
@@ -5178,7 +5205,8 @@ class StoreState(
                 val saved = supabase.publishAppUpdate(
                     versionCode = versionCode,
                     versionName = versionName.trim(),
-                    apkUrl = apkUrl
+                    apkUrl = apkUrl,
+                    whatsNew = whatsNew.trim()
                 )
                 updateUploadProgress = 100
                 latestUpdate = saved

@@ -483,7 +483,10 @@ data class GiftCatalogItem(
     val backdropColorHex: String? = null,
     /** Эксклюзивный подарок: фирменный градиент и цена продажи 70%. */
     val exclusive: Boolean = false
-)
+) {
+    /** Двухуровневое оформление: эксклюзив по флагу или цене от 300 токенов. */
+    val isExclusive: Boolean get() = exclusive || priceTokens >= 300
+}
 
 /**
  * Каталог подарков и витрина ларька.
@@ -505,7 +508,7 @@ object GiftCatalog {
             art = GiftArt.CRYSTAL_HEART,
             rarity = "rare",
             backdropColorHex = "#6B21A8",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "gold_crown",
@@ -515,7 +518,7 @@ object GiftCatalog {
             art = GiftArt.GOLD_CROWN,
             rarity = "epic",
             backdropColorHex = "#9A3412",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "space_ghost",
@@ -525,7 +528,7 @@ object GiftCatalog {
             art = GiftArt.SPACE_GHOST,
             rarity = "rare",
             backdropColorHex = "#1E4E8C",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "neon_crystal",
@@ -535,7 +538,7 @@ object GiftCatalog {
             art = GiftArt.NEON_CRYSTAL,
             rarity = "common",
             backdropColorHex = "#166534",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "holiday_cake",
@@ -545,7 +548,7 @@ object GiftCatalog {
             art = GiftArt.HOLIDAY_CAKE,
             rarity = "common",
             backdropColorHex = "#9A3412",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "diamond_cup",
@@ -555,7 +558,7 @@ object GiftCatalog {
             art = GiftArt.DIAMOND_CUP,
             rarity = "legendary",
             backdropColorHex = "#1E4E8C",
-            exclusive = true
+            exclusive = false
         ),
         GiftCatalogItem(
             id = "konata_exclusive",
@@ -620,7 +623,9 @@ data class DirectMessage(
     val body: String,
     val createdAt: String,
     val date: String,
-    val mediaUrl: String = ""
+    val mediaUrl: String = "",
+    /** Колонка is_read в direct_messages: прочитано ли сообщение получателем. */
+    val isRead: Boolean = false
 ) {
     val hasMedia: Boolean get() = mediaUrl.isNotBlank()
 }
@@ -632,7 +637,9 @@ data class DialogSummary(
     val lastText: String,
     val lastDate: String,
     val lastCreatedAt: String,
-    val outbound: Boolean
+    val outbound: Boolean,
+    /** Прочитано ли наше последнее сообщение (is_read из Supabase). */
+    val lastIsRead: Boolean = false
 )
 
 /** Верхнее уведомление о награде. */

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -748,13 +750,11 @@ fun ReceivedGiftCard(
     val c = MaterialTheme.colorScheme
     val item = gift.catalogItem
     val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
-    val backdrop = if (hasBackdrop) {
-        giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
-    } else {
-        Brush.linearGradient(listOf(c.surfaceContainerHigh, c.surfaceContainerHigh))
-    }
-    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
-    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
+    val exclusive = item?.isExclusive == true
+    val backdrop = giftCardBrush(item = item, fallback = c.surfaceContainerHigh)
+    val onBackdrop = if (exclusive || hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (exclusive || hasBackdrop) Color.White.copy(alpha = 0.80f) else c.onSurfaceVariant
+    val base = giftBackdropColor(item?.backdropColorHex, c.surfaceContainerHigh)
     val clickModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
@@ -762,77 +762,89 @@ fun ReceivedGiftCard(
     }
     Surface(
         modifier = modifier.then(clickModifier),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (hasBackdrop) Color.White.copy(alpha = 0.18f)
-            else c.outlineVariant.copy(alpha = 0.25f)
-        )
+        border = giftCardBorder(item = item, selected = false, fallback = c.surfaceContainerHigh)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(backdrop)
-                .padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(78.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasBackdrop) Color.White.copy(alpha = 0.12f)
-                            else Color.Transparent
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    GiftArtwork(
-                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                        size = 72.dp,
-                        imageUrl = item?.imageUrl.orEmpty(),
-                        drawableResName = item?.drawableResName,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (hasBackdrop) Color.Black.copy(alpha = 0.24f) else c.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    UserAvatar(
-                        avatarUrl = gift.sender_avatar,
-                        name = gift.sender_name.ifBlank { "Аноним" },
-                        size = 22.dp,
-                        shape = AvatarShapeKind.CIRCLE
-                    )
-                }
+        Box(modifier = Modifier.fillMaxWidth().background(backdrop)) {
+            if (exclusive) {
+                GiftExclusivePatterns(
+                    item = item,
+                    modifier = Modifier.matchParentSize()
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = item?.name ?: "Подарок",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = onBackdrop,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (gift.message.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(if (exclusive) 86.dp else 82.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        GiftArtworkAura(
+                            color = base,
+                            exclusive = exclusive,
+                            size = if (exclusive) 86.dp else 78.dp
+                        )
+                        GiftArtwork(
+                            art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                            size = 72.dp,
+                            imageUrl = item?.imageUrl.orEmpty(),
+                            drawableResName = item?.drawableResName,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (exclusive || hasBackdrop) Color.Black.copy(alpha = 0.24f) else c.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        UserAvatar(
+                            avatarUrl = gift.sender_avatar,
+                            name = gift.sender_name.ifBlank { "Аноним" },
+                            size = 22.dp,
+                            shape = AvatarShapeKind.CIRCLE
+                        )
+                    }
+                    if (exclusive) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 2.dp)
+                        ) {
+                            ExclusiveGiftCapsule(compact = true)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = gift.message,
+                    text = item?.name ?: "Подарок",
                     style = MaterialTheme.typography.labelSmall,
-                    color = onBackdropSoft,
+                    fontWeight = FontWeight.Bold,
+                    color = onBackdrop,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (gift.message.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = gift.message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = onBackdropSoft,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -895,10 +907,17 @@ fun GiftCollectionSheet(
     val canSell = isMine && remainingMs > 0L && item != null
     val sellPrice = item?.let { state.giftSellPrice(it) } ?: 0
     val giftCost = item?.priceTokens ?: 0
-    val backdrop = giftBackdropBrush(item = item, fallback = c.surfaceContainerHigh)
+    val exclusive = item?.isExclusive == true
     val hasBackdrop = !item?.backdropColorHex.isNullOrBlank()
-    val onBackdrop = if (hasBackdrop) Color.White else c.onSurface
-    val onBackdropSoft = if (hasBackdrop) Color.White.copy(alpha = 0.78f) else c.onSurfaceVariant
+    val backdrop = giftCardBrush(item = item, fallback = c.surfaceContainerHigh)
+    val baseColor = giftBackdropColor(item?.backdropColorHex, c.surfaceContainerHigh)
+    val onBackdrop = if (exclusive || hasBackdrop) Color.White else c.onSurface
+    val onBackdropSoft = if (exclusive || hasBackdrop) Color.White.copy(alpha = 0.80f) else c.onSurfaceVariant
+    val sheetColor = lerp(
+        c.surfaceContainerLow,
+        baseColor,
+        if (exclusive) 0.22f else if (hasBackdrop) 0.12f else 0f
+    )
     val senderProfile = state.profilesById[gift.sender_id]
     val senderName = gift.sender_name.ifBlank {
         senderProfile?.username?.ifBlank { "Аноним" } ?: "Аноним"
@@ -912,7 +931,7 @@ fun GiftCollectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = c.surfaceContainerLow
+        containerColor = sheetColor
     ) {
         Column(
             modifier = Modifier
@@ -924,24 +943,33 @@ fun GiftCollectionSheet(
             Box(
                 modifier = Modifier
                     .size(196.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(backdrop)
-                    .border(
-                        width = 1.dp,
-                        color = if (hasBackdrop) Color.White.copy(alpha = 0.2f)
-                        else c.outlineVariant.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(28.dp)
-                    ),
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(backdrop),
                 contentAlignment = Alignment.Center
             ) {
+                // Рамка рисуется поверх, чтобы градиент эксклюзива не обрезался.
                 Box(
                     modifier = Modifier
-                        .size(142.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasBackdrop) Color.White.copy(alpha = 0.14f)
-                            else Color.Transparent
+                        .matchParentSize()
+                        .border(
+                            border = giftCardBorder(
+                                item = item,
+                                selected = exclusive,
+                                fallback = c.surfaceContainerHigh
+                            ),
+                            shape = RoundedCornerShape(30.dp)
                         )
+                )
+                if (exclusive) {
+                    GiftExclusivePatterns(
+                        item = item,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                GiftArtworkAura(
+                    color = baseColor,
+                    exclusive = exclusive,
+                    size = if (exclusive) 164.dp else 132.dp
                 )
                 GiftArtwork(
                     art = item?.art ?: GiftArt.CRYSTAL_HEART,
@@ -949,14 +977,27 @@ fun GiftCollectionSheet(
                     imageUrl = item?.imageUrl.orEmpty(),
                     drawableResName = item?.drawableResName
                 )
+                if (exclusive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    ) {
+                        ExclusiveGiftCapsule(compact = true)
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
+            if (exclusive) {
+                ExclusiveGiftCapsule()
+                Spacer(Modifier.height(8.dp))
+            }
             Text(
                 text = "Подарок",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp,
-                color = onBackdropSoft
+                color = if (exclusive) c.primary else onBackdropSoft
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -1131,9 +1172,9 @@ fun GiftCollectionSheet(
                         onClick = {
                             if (state.sellGift(gift)) onDismiss()
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(vertical = 13.dp)
+                        modifier = Modifier.wrapContentWidth(),
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = "Обменять на $sellPrice Токенов",

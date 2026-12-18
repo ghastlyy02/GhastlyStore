@@ -56,7 +56,9 @@ data class AppUpdateInfo(
     val versionCode: Int = 0,
     val versionName: String = "",
     val apkUrl: String = "",
-    val createdAt: String = ""
+    val createdAt: String = "",
+    /** Описание изменений «Что нового» (колонка whats_new, может отсутствовать). */
+    val whatsNew: String = ""
 )
 
 /**
@@ -105,7 +107,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             versionCode = row.optInt("version_code", 0),
             versionName = row.optString("version_name").trim(),
             apkUrl = row.optString("apk_url").trim(),
-            createdAt = row.optString("created_at")
+            createdAt = row.optString("created_at"),
+            whatsNew = row.optString("whats_new").ifBlank { row.optString("whatsNew") }.trim()
         ).takeIf { it.versionCode > 0 || it.versionName.isNotBlank() || it.apkUrl.isNotBlank() }
     }
 
@@ -113,23 +116,33 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
     suspend fun publishAppUpdate(
         versionCode: Int,
         versionName: String,
-        apkUrl: String
+        apkUrl: String,
+        whatsNew: String = ""
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
         val cleanName = versionName.trim()
         val cleanUrl = apkUrl.trim()
+        val cleanNotes = whatsNew.trim()
         val payload = JSONObject().apply {
             put("version_code", versionCode)
             put("version_name", cleanName)
             put("apk_url", cleanUrl)
+            if (cleanNotes.isNotBlank()) put("whats_new", cleanNotes)
         }
-        val (code, body) = request("/rest/v1/app_updates", "POST", payload.toString())
+        var response = request("/rest/v1/app_updates", "POST", payload.toString())
+        // В старой схеме app_updates нет колонки whats_new — публикуем без неё.
+        if (response.first !in 200..299 && payload.has("whats_new")) {
+            payload.remove("whats_new")
+            response = request("/rest/v1/app_updates", "POST", payload.toString())
+        }
+        val (code, body) = response
         if (code !in 200..299) {
             throw IOException("app_updates ($code): ${body.take(160)}")
         }
         val fallback = AppUpdateInfo(
             versionCode = versionCode,
             versionName = cleanName,
-            apkUrl = cleanUrl
+            apkUrl = cleanUrl,
+            whatsNew = cleanNotes
         )
         if (body.isBlank()) return@withContext fallback
         val array = JSONArray(body)
@@ -140,7 +153,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             versionCode = row.optInt("version_code", versionCode),
             versionName = row.optString("version_name").ifBlank { cleanName },
             apkUrl = row.optString("apk_url").ifBlank { cleanUrl },
-            createdAt = row.optString("created_at")
+            createdAt = row.optString("created_at"),
+            whatsNew = row.optString("whats_new").ifBlank { cleanNotes }
         )
     }
 
@@ -1364,7 +1378,7 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
         mediaUrl: String = ""
     ): DirectMessage =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply {
+            val basePayload = JSONObject().apply {
                 put("sender_id", me.id)
                 put("sender_name", me.username)
                 put("recipient_id", peer.id)
@@ -1372,7 +1386,14 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                 put("body", text)
                 if (mediaUrl.isNotBlank()) put("media_url", mediaUrl)
             }
-            val (code, body) = request("/rest/v1/direct_messages", "POST", payload.toString())
+            val payload = JSONObject(basePayload.toString()).put("is_read", false)
+            var response = request("/rest/v1/direct_messages", "POST", payload.toString())
+            // Старая схема без колонки is_read: повторяем запрос без неё,
+            // сообщение всё равно считается непрочитанным по умолчанию.
+            if (response.first !in 200..299 && looksLikeMissingReadColumn(response.second)) {
+                response = request("/rest/v1/direct_messages", "POST", basePayload.toString())
+            }
+            val (code, body) = response
             if (code !in 200..299) throw IOException(messagesErrorMessage(code, body))
             val array = if (body.isBlank()) JSONArray() else JSONArray(body)
             if (array.length() == 0) {
@@ -1385,12 +1406,36 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
                     body = text,
                     createdAt = "",
                     date = todayLabel(),
-                    mediaUrl = mediaUrl
+                    mediaUrl = mediaUrl,
+                    isRead = false
                 )
             } else {
                 array.getJSONObject(0).toDirectMessage()
             }
         }
+
+    /** Отметить входящие сообщения прочитанными (is_read = true в Supabase).
+     * Если колонки is_read ещё нет — тихо возвращаем false без падения. */
+    suspend fun markMessagesRead(ids: List<String>): Boolean = withContext(Dispatchers.IO) {
+        val clean = ids.filter { it.isNotBlank() && !it.startsWith("local-") }
+        if (clean.isEmpty()) return@withContext true
+        val list = clean.joinToString(",")
+        val payload = JSONObject().put("is_read", true).toString()
+        val (code, body) = request(
+            "/rest/v1/direct_messages?id=in.${enc("($list)")}",
+            "PATCH",
+            payload
+        )
+        if (code in 200..299) return@withContext true
+        if (looksLikeMissingReadColumn(body)) return@withContext false
+        // Прочие ошибки сети/прав не должны ломать открытие чата.
+        false
+    }
+
+    private fun looksLikeMissingReadColumn(body: String): Boolean {
+        val lower = body.lowercase()
+        return "is_read" in lower || "pgrst204" in lower
+    }
 
     private fun parseMessages(body: String): List<DirectMessage> {
         val array = if (body.isBlank()) JSONArray() else JSONArray(body)
@@ -1406,6 +1451,8 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             "Таблица direct_messages не создана. Выполните SQL из README."
         body.contains("media_url") ->
             "Добавьте колонку direct_messages.media_url — SQL есть в README."
+        looksLikeMissingReadColumn(body) ->
+            "Добавьте колонку direct_messages.is_read — SQL есть в README."
         else -> "Сообщения ($code): ${body.take(180)}"
     }
 
@@ -2845,7 +2892,10 @@ class SupabaseClient(baseUrl: String, anonKey: String) {
             body = optString("body"),
             createdAt = createdAt,
             date = prettyDateTime(createdAt),
-            mediaUrl = optString("media_url")
+            mediaUrl = optString("media_url"),
+            // Колонка is_read может отсутствовать в старой схеме — тогда
+            // optBoolean вернёт false и запросы продолжат работать.
+            isRead = optBoolean("is_read", false)
         )
     }
 

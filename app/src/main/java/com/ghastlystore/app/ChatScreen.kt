@@ -947,6 +947,62 @@ private fun ChatMessageRow(
     }
 }
 
+/**
+ * Векторные галочки прочтения в стиле Telegram: строго Canvas, без эмодзи
+ * и текстовых «✓». Одна галочка — не прочитано, две со сдвигом вправо —
+ * прочитано. Размер 16.dp, толщина 1.6.dp, круглые концы и стыки.
+ */
+@Composable
+fun TelegramReadReceiptIcon(
+    isRead: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(16.dp)) {
+        val u = size.minDimension / 16f
+        val stroke = 1.6.dp.toPx()
+        val cap = StrokeCap.Round
+        val join = StrokeJoin.Round
+
+        fun drawCheck(offsetX: Float, scale: Float, alpha: Float) {
+            val path = Path().apply {
+                // Левая короткая ножка, нижний излом и длинный подъём вправо.
+                moveTo((2.2f + offsetX) * u, 8.4f * u)
+                lineTo((5.1f + offsetX) * u, 11.3f * u)
+                lineTo((9.6f * scale + offsetX) * u, 5.0f * u)
+            }
+            drawPath(
+                path = path,
+                color = tint.copy(alpha = alpha),
+                style = Stroke(
+                    width = stroke,
+                    cap = cap,
+                    join = join
+                )
+            )
+        }
+
+        if (!isRead) {
+            // Одна ровная галочка с пропорциями как в Telegram.
+            val check = Path().apply {
+                moveTo(3.6f * u, 8.5f * u)
+                lineTo(6.7f * u, 11.5f * u)
+                lineTo(12.4f * u, 4.8f * u)
+            }
+            drawPath(
+                path = check,
+                color = tint,
+                style = Stroke(width = stroke, cap = cap, join = join)
+            )
+        } else {
+            // Две наложенные галочки: вторая смещена вправо на ~4.5.dp
+            // со сдвинутым левым хвостом, как в Telegram.
+            drawCheck(offsetX = 0f, scale = 1f, alpha = 0.88f)
+            drawCheck(offsetX = 4.5f, scale = 1f, alpha = 1f)
+        }
+    }
+}
+
 /** Пузырёк сообщения: форма, градиент, цитата, фото, текст и время. */
 @Composable
 private fun ChatBubbleContent(
@@ -1072,11 +1128,13 @@ private fun ChatBubbleContent(
                     )
                     if (mine) {
                         Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.DoneAll,
-                            contentDescription = "Доставлено",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
+                        TelegramReadReceiptIcon(
+                            isRead = message.isRead,
+                            tint = if (message.isRead) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                            }
                         )
                     }
                 }
@@ -1085,7 +1143,7 @@ private fun ChatBubbleContent(
     }
 }
 
-/** Квадратная карточка подарка в ЛС — как в Telegram. */
+/** Квадратная карточка подарка в ЛС — двухуровневая, как в магазине. */
 @Composable
 private fun ChatGiftCard(
     state: StoreState,
@@ -1098,115 +1156,146 @@ private fun ChatGiftCard(
 ) {
     val c = MaterialTheme.colorScheme
     val item = GiftCatalog.byId(payload.giftId)
-    val brush = giftBackdropBrush(
+    val exclusive = item?.isExclusive == true
+    val base = giftBackdropColor(
+        item?.backdropColorHex,
+        if (mine) c.primary else c.tertiary
+    )
+    val brush = giftCardBrush(
         item = item,
         fallback = if (mine) c.primary else c.tertiary
     )
     val title = item?.name ?: payload.giftName
-    Column(
-        modifier = modifier
-            .width(cardWidth)
-            .clip(RoundedCornerShape(22.dp))
-            .background(brush)
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(22.dp)
-            )
-            .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        modifier = modifier.width(cardWidth),
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = giftCardBorder(
+            item = item,
+            selected = mine,
+            fallback = if (mine) c.primary else c.tertiary
+        )
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "ПОДАРОК",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.4.sp,
-                color = Color.White.copy(alpha = 0.72f)
-            )
-            Text(
-                text = timeLabel(message),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.66f),
-                modifier = Modifier.align(Alignment.CenterEnd)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(142.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(116.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-            )
-            GiftArtwork(
-                art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                size = 118.dp,
-                imageUrl = item?.imageUrl.orEmpty(),
-                drawableResName = item?.drawableResName
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color.Black.copy(alpha = 0.24f),
-            contentColor = Color.White,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (payload.comment.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "«${payload.comment}»",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.88f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "от ${payload.senderName}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Box(modifier = Modifier.fillMaxWidth().background(brush)) {
+            if (exclusive) {
+                GiftExclusivePatterns(
+                    item = item,
+                    modifier = Modifier.matchParentSize()
                 )
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Surface(
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.92f),
-            contentColor = Color(0xFF151515),
-            modifier = Modifier
-                .fillMaxWidth()
-                .springClick(onView)
-        ) {
-            Text(
-                text = "Посмотреть",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(vertical = 10.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (exclusive) {
+                        ExclusiveGiftCapsule(compact = true)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = if (exclusive) "ПОДАРОК" else "ПОДАРОК",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = timeLabel(message),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.70f)
+                    )
+                    if (mine) {
+                        Spacer(Modifier.width(3.dp))
+                        TelegramReadReceiptIcon(
+                            isRead = message.isRead,
+                            tint = Color.White
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (exclusive) 146.dp else 136.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GiftArtworkAura(
+                        color = base,
+                        exclusive = exclusive,
+                        size = if (exclusive) 146.dp else 128.dp
+                    )
+                    GiftArtwork(
+                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                        size = 118.dp,
+                        imageUrl = item?.imageUrl.orEmpty(),
+                        drawableResName = item?.drawableResName
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (exclusive) Color.Black.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.20f),
+                    contentColor = Color.White,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (exclusive) 0.24f else 0.14f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (payload.comment.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "«${payload.comment}»",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.88f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "от ${payload.senderName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.74f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = PillShape,
+                    color = Color.White.copy(alpha = 0.94f),
+                    contentColor = Color(0xFF151515),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .springClick(onView)
+                ) {
+                    Text(
+                        text = "Посмотреть",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -1218,54 +1307,66 @@ private fun ChatGiftPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val item = GiftCatalog.byId(payload.giftId)
+    val exclusive = item?.isExclusive == true
+    val fallback = MaterialTheme.colorScheme.primary
+    val base = giftBackdropColor(item?.backdropColorHex, fallback)
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             color = Color.Transparent,
+            border = giftCardBorder(item = item, selected = true, fallback = fallback),
             modifier = Modifier.width(300.dp)
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        giftBackdropBrush(
-                            item = item,
-                            fallback = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .background(giftCardBrush(item = item, fallback = fallback))
             ) {
-                Text(
-                    text = "ПОДАРОК",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.6.sp,
-                    color = Color.White.copy(alpha = 0.75f)
-                )
-                Spacer(Modifier.height(14.dp))
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(172.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                    )
-                    GiftArtwork(
-                        art = item?.art ?: GiftArt.CRYSTAL_HEART,
-                        size = 176.dp,
-                        imageUrl = item?.imageUrl.orEmpty(),
-                        drawableResName = item?.drawableResName
+                if (exclusive) {
+                    GiftExclusivePatterns(
+                        item = item,
+                        modifier = Modifier.matchParentSize()
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = item?.name ?: payload.giftName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "ПОДАРОК",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.6.sp,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (exclusive) {
+                        ExclusiveGiftCapsule()
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Box(contentAlignment = Alignment.Center) {
+                        GiftArtworkAura(
+                            color = base,
+                            exclusive = exclusive,
+                            size = if (exclusive) 184.dp else 150.dp
+                        )
+                        GiftArtwork(
+                            art = item?.art ?: GiftArt.CRYSTAL_HEART,
+                            size = 152.dp,
+                            imageUrl = item?.imageUrl.orEmpty(),
+                            drawableResName = item?.drawableResName
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = item?.name ?: payload.giftName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
                 Spacer(Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -1309,6 +1410,7 @@ private fun ChatGiftPreviewDialog(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 11.dp)
                     )
+                }
                 }
             }
         }
@@ -2586,6 +2688,17 @@ private fun DialogRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (dialog.outbound) {
+                        Spacer(Modifier.width(4.dp))
+                        TelegramReadReceiptIcon(
+                            isRead = dialog.lastIsRead,
+                            tint = if (dialog.lastIsRead) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
