@@ -475,7 +475,8 @@ fun CookieAvatar(
     nyOutline: NyOutline? = null,
     nyAccessory: NyAccessory? = null,
     avatarFrame: String = "",
-    avatarAccessory: String = ""
+    avatarAccessory: String = "",
+    rotationProvider: (() -> Float)? = null
 ) {
     val context = LocalContext.current
     // Каждый пользователь показывает строго свою обводку и аксессуар
@@ -517,7 +518,14 @@ fun CookieAvatar(
             }
         }
     }
-    val rotationDeg = if (spin) maskAngle else 0f
+    // Угол поворота только для маски/обводки. Картинка всегда остаётся
+    // неподвижной (rotationZ = 0f). Внешний провайдер (например, с верхнего
+    // уровня экрана) имеет приоритет над встроенным spin.
+    val rotationDeg = when {
+        rotationProvider != null -> rotationProvider().mod(360f)
+        spin -> maskAngle
+        else -> 0f
+    }
 
     // Новогодние обводка и аксессуар: явные параметры нужны только для
     // примерочной, в остальных местах берём поля avatar_frame/avatar_accessory
@@ -591,31 +599,35 @@ fun CookieAvatar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val minSide = this.size.minDimension
-            // Оболочка (фигура + обводка создателя) вращается целиком,
-            // а фото и буква внутри остаются ровными: поворот компенсируется.
-            val shellPath = avatarShapePath(this.size, shape, 0f)
-            rotate(degrees = rotationDeg, pivot = center) {
-                clipPath(shellPath) {
-                    if (hasPhoto) {
-                        // Страховка: даже если битмап окажется странным,
-                        // рисуем градиент вместо падения на весь экран.
-                        try {
-                            rotate(degrees = -rotationDeg, pivot = center) {
-                                val bitmap = shownBitmap
-                                if (bitmap != null) {
-                                    drawCoverBitmap(bitmap)
-                                }
-                            }
-                        } catch (ignored: Throwable) {
-                            drawPath(shellPath, fillBrush)
+            // Вращается только фигурная маска и обводка: контур строится
+            // сразу с поворотом, а фото рисуется строго прямо, без
+            // графических трансформаций (никакого rotationZ у картинки).
+            val rotationRad = (rotationDeg * PI / 180.0).toFloat()
+            val shellPath = avatarShapePath(this.size, shape, rotationRad)
+            clipPath(shellPath) {
+                if (hasPhoto) {
+                    // Страховка: даже если битмап окажется странным,
+                    // рисуем градиент вместо падения на весь экран.
+                    try {
+                        val bitmap = shownBitmap
+                        if (bitmap != null) {
+                            drawCoverBitmap(bitmap)
                         }
-                    } else {
+                    } catch (ignored: Throwable) {
                         drawPath(shellPath, fillBrush)
                     }
+                } else {
+                    drawPath(shellPath, fillBrush)
                 }
+            }
                 if (showGhost) {
                     val ringInset = minSide * 0.05f
-                    val ringPath = avatarShapePath(this.size, shape, 0f, inset = ringInset)
+                    val ringPath = avatarShapePath(
+                        this.size,
+                        shape,
+                        rotationRad,
+                        inset = ringInset
+                    )
                     val shimmer = ghostShell.first / 360f
                     // Мягкое изумрудно-лазурное сияние вокруг контура.
                     val glowBrush = Brush.sweepGradient(
@@ -666,7 +678,7 @@ fun CookieAvatar(
                     val innerRing = avatarShapePath(
                         this.size,
                         shape,
-                        0f,
+                        rotationRad,
                         inset = ringInset + minSide * 0.032f
                     )
                     drawPath(
@@ -676,9 +688,10 @@ fun CookieAvatar(
                     )
                 }
                 if (nyLook.outline != NyOutline.NONE) {
-                    drawNyAvatarOutline(nyLook.outline, shape, nyPhase)
+                    rotate(degrees = rotationDeg, pivot = center) {
+                        drawNyAvatarOutline(nyLook.outline, shape, nyPhase)
+                    }
                 }
-            }
             if (nyLook.accessory != NyAccessory.NONE) {
                 drawNyAvatarAccessory(nyLook.accessory, nyPhase)
             }
@@ -792,7 +805,8 @@ fun UserAvatar(
     nyOutline: NyOutline? = null,
     nyAccessory: NyAccessory? = null,
     avatarFrame: String = "",
-    avatarAccessory: String = ""
+    avatarAccessory: String = "",
+    rotationProvider: (() -> Float)? = null
 ) {
     CookieAvatar(
         imageUrl = avatarUrl,
@@ -805,7 +819,8 @@ fun UserAvatar(
         nyOutline = nyOutline,
         nyAccessory = nyAccessory,
         avatarFrame = avatarFrame,
-        avatarAccessory = avatarAccessory
+        avatarAccessory = avatarAccessory,
+        rotationProvider = rotationProvider
     )
 }
 

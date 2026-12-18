@@ -1253,23 +1253,19 @@ fun ProfileHeaderWithMetaball(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ShatterPiece(seed = 21) {
-                Box(
-                    contentAlignment = Alignment.BottomEnd,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = if (progress <= 0.005f) 1f else 0f
-                    }
-                ) {
+                // Аватарка всегда полностью видима в покое: alpha = 1f,
+                // scale = 1f. Никаких graphicsLayer с rotationZ — картинка
+                // остаётся неподвижной, вращается только маска внутри.
+                Box(contentAlignment = Alignment.BottomEnd) {
                     UserAvatar(
                         avatarUrl = profile?.avatarUrl ?: "",
                         name = profile?.displayName ?: "?",
                         size = avatarSize,
                         shape = profile?.shape ?: AvatarShapeKind.COOKIE,
-                        spin = avatarRotation == null && profile?.rotateAvatarShape == true,
+                        spin = false,
                         avatarFrame = profile?.avatarFrame ?: "",
                         avatarAccessory = profile?.avatarAccessory ?: "",
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = avatarRotation?.invoke() ?: 0f
-                        }
+                        rotationProvider = avatarRotation
                     )
                     if (online && progress <= 0.05f) {
                         Box(
@@ -1511,12 +1507,10 @@ fun ProfileDropletOverlay(
                     name = profile?.displayName ?: "?",
                     size = avatarSize,
                     shape = shape,
-                    spin = avatarRotation == null && profile?.rotateAvatarShape == true,
+                    spin = false,
                     avatarFrame = profile?.avatarFrame ?: "",
                     avatarAccessory = profile?.avatarAccessory ?: "",
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = avatarRotation?.invoke() ?: 0f
-                    }
+                    rotationProvider = avatarRotation
                 )
                 // Зелёный кружок онлайна виден только у реально онлайн
                 // пользователя и гаснет сразу при начале скролла.
@@ -1771,9 +1765,7 @@ private fun AvatarSection(
                         spin = false,
                         avatarFrame = profile.avatarFrame,
                         avatarAccessory = profile.avatarAccessory,
-                        modifier = Modifier.graphicsLayer {
-                            rotationZ = avatarRotation()
-                        }
+                        rotationProvider = avatarRotation
                     )
                     Surface(
                         shape = CircleShape,
@@ -1974,9 +1966,7 @@ private fun FrameSection(
                     avatarAccessory = profile.avatarAccessory,
                     nyOutline = state.nyOutline,
                     nyAccessory = state.nyAccessory,
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = avatarRotation()
-                    }
+                    rotationProvider = avatarRotation
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
