@@ -247,10 +247,12 @@ class StoreState(
     var snowfallEnabled by mutableStateOf(LocalPrefs.snowfallEnabled(context))
 
     // Новогодний ивент: Новогодние жетоны (winter_tokens) тратятся в ларьке.
-    var nyTokens by mutableStateOf(LocalPrefs.nyTokens(context))
+    private val bootAccountId: String =
+        LocalPrefs.sessionId(context)?.takeIf { it.isNotBlank() } ?: deviceId
+    var nyTokens by mutableStateOf(LocalPrefs.nyTokens(context, bootAccountId))
     val winterTokens: Int get() = nyTokens
     // Токены (tokens) — редкая постоянная валюта: промокоды и редкие награды Адвента.
-    var tokens by mutableStateOf(LocalPrefs.tokens(context))
+    var tokens by mutableStateOf(LocalPrefs.tokens(context, bootAccountId))
     // Подарки: полученные текущим пользователем и кэш по id профиля.
     var receivedGifts by mutableStateOf(LocalPrefs.receivedGifts(context))
     val giftsByUser = mutableStateMapOf<String, List<UserGift>>()
@@ -427,6 +429,9 @@ class StoreState(
     val userId: String
         get() = profile?.id?.takeIf { it.isNotBlank() } ?: sessionId ?: deviceId
 
+    /** После входа доверяем серверному балансу и перезаписываем локальный кэш. */
+    private var overwriteWalletFromServer: Boolean = false
+
     val isOwner: Boolean get() = profile?.isOwner == true
     /** Панель создателя видна строго аккаунту !Ghastly. */
     val isCreator: Boolean
@@ -602,6 +607,10 @@ class StoreState(
         LocalPrefs.setSessionId(context, account.id)
         profile = account
         profilesById[account.id] = account
+        // Баланс строго своего аккаунта: подхватываем ключи user.id, затем сервер перезапишет их.
+        tokens = LocalPrefs.tokens(context, account.id)
+        nyTokens = LocalPrefs.nyTokens(context, account.id)
+        overwriteWalletFromServer = true
         LocalPrefs.saveProfile(context, account)
         devMode = LocalPrefs.devUnlocked(context)
         refreshBadgeNotice()
@@ -625,6 +634,10 @@ class StoreState(
         LocalPrefs.clearSession(context)
         sessionId = null
         profile = null
+        // При выходе обнуляем баланс в памяти: следующий аккаунт не увидит чужой кэш.
+        tokens = 0
+        nyTokens = 0
+        overwriteWalletFromServer = false
         myPosts = emptyList()
         myReposts = emptyList()
         myApps = emptyList()
@@ -1010,7 +1023,9 @@ class StoreState(
                 // Если в облаке аватарки ещё нет, а локальная есть — дошлём.
                 retryPendingAvatarUpload()
             }
-            syncWalletFromCloud()
+            val forceServerWallet = overwriteWalletFromServer
+            overwriteWalletFromServer = false
+            syncWalletFromCloud(forceServer = forceServerWallet)
             val myName = profile?.username.orEmpty()
             repostKeys = supabase.fetchRepostKeys(userId, myName) + LocalPrefs.localReposts(context)
             myReposts = supabase.fetchReposts(userId, myName)
@@ -1627,7 +1642,7 @@ class StoreState(
     private fun addNyTokens(amount: Int) {
         val next = (nyTokens + amount).coerceAtLeast(0)
         nyTokens = next
-        LocalPrefs.setNyTokens(context, next)
+        LocalPrefs.setNyTokens(context, next, userId)
         pushWallet()
     }
 
@@ -1635,7 +1650,7 @@ class StoreState(
     private fun addTokens(amount: Int) {
         val next = (tokens + amount).coerceAtLeast(0)
         tokens = next
-        LocalPrefs.setTokens(context, next)
+        LocalPrefs.setTokens(context, next, userId)
         pushWallet()
     }
 
@@ -1654,20 +1669,20 @@ class StoreState(
     }
 
     /** Подтягивает баланс из облака (начисления от создателя). */
-    private suspend fun syncWalletFromCloud() {
+    private suspend fun syncWalletFromCloud(forceServer: Boolean = false) {
         if (!supabase.isConfigured) return
         val wallet = runCatching {
             withContext(Dispatchers.IO) { supabase.fetchWallet(userId) }
         }.getOrNull() ?: return
-        val nextTokens = if (wallet.tokens == 0 && tokens > 0) tokens else wallet.tokens
-        val nextWinter = if (wallet.winterTokens == 0 && nyTokens > 0) nyTokens else wallet.winterTokens
+        val nextTokens = if (!forceServer && wallet.tokens == 0 && tokens > 0) tokens else wallet.tokens
+        val nextWinter = if (!forceServer && wallet.winterTokens == 0 && nyTokens > 0) nyTokens else wallet.winterTokens
         if (nextTokens != tokens) {
             tokens = nextTokens
-            LocalPrefs.setTokens(context, nextTokens)
+            LocalPrefs.setTokens(context, nextTokens, userId)
         }
         if (nextWinter != nyTokens) {
             nyTokens = nextWinter
-            LocalPrefs.setNyTokens(context, nextWinter)
+            LocalPrefs.setNyTokens(context, nextWinter, userId)
         }
         if (wallet.tokens != nextTokens || wallet.winterTokens != nextWinter) {
             runCatching {
@@ -2731,9 +2746,9 @@ class StoreState(
                 }
                 if (target.id == userId) {
                     tokens = updated.tokens
-                    LocalPrefs.setTokens(context, updated.tokens)
+                    LocalPrefs.setTokens(context, updated.tokens, userId)
                     nyTokens = updated.winterTokens
-                    LocalPrefs.setNyTokens(context, updated.winterTokens)
+                    LocalPrefs.setNyTokens(context, updated.winterTokens, userId)
                 }
                 profilesById[target.id] = target
                 val winter = currency.startsWith("winter", ignoreCase = true)

@@ -63,7 +63,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -276,106 +275,48 @@ fun PublishAppSheet(state: StoreState) {
             }
             Spacer(Modifier.height(12.dp))
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Сделано не мной (чужое приложение)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (isThirdParty) {
-                                "В описании появится синяя плашка «Создано не автором публикации»"
-                            } else {
-                                "Публикация от вашего имени"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = isThirdParty,
-                        onCheckedChange = { if (!state.publishing) isThirdParty = it },
-                        enabled = !state.publishing
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Скоро появится (Анонс)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (comingSoon) {
-                                "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
-                            } else {
-                                "Обычная публикация с готовым файлом"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = comingSoon,
-                        onCheckedChange = { if (!state.publishing) comingSoon = it },
-                        enabled = !state.publishing
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+            ExpressiveToggleRow(
+                checked = isThirdParty,
+                onCheckedChange = { if (!state.publishing) isThirdParty = it },
+                icon = Icons.Rounded.Code,
+                title = "Сделано не мной (чужое приложение)",
+                subtitle = if (isThirdParty) {
+                    "В описании появится синяя плашка «Создано не автором публикации»"
+                } else {
+                    "Публикация от вашего имени"
+                },
+                enabled = !state.publishing,
+                shape = segmentedCardShape(0, 3)
+            )
+            Spacer(Modifier.height(2.dp))
+            ExpressiveToggleRow(
+                checked = comingSoon,
+                onCheckedChange = { if (!state.publishing) comingSoon = it },
+                icon = Icons.Rounded.Notifications,
+                title = "Скоро появится (Анонс)",
+                subtitle = if (comingSoon) {
+                    "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
+                } else {
+                    "Обычная публикация с готовым файлом"
+                },
+                enabled = !state.publishing,
+                shape = if (isOwner) segmentedCardShape(1, 3) else segmentedCardShape(1, 2)
+            )
             if (isOwner) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Выложить в раздел Ghastly",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (official) {
-                                    "Официальный проект !Ghastly · работает и для анонса"
-                                } else {
-                                    "В общий каталог «Все»"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = official,
-                            onCheckedChange = { if (!state.publishing) official = it },
-                            enabled = !state.publishing
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(2.dp))
+                ExpressiveToggleRow(
+                    checked = official,
+                    onCheckedChange = { if (!state.publishing) official = it },
+                    icon = Icons.Rounded.Verified,
+                    title = "Выложить в раздел Ghastly",
+                    subtitle = if (official) {
+                        "Официальный проект !Ghastly · работает и для анонса"
+                    } else {
+                        "В общий каталог «Все»"
+                    },
+                    enabled = !state.publishing,
+                    shape = segmentedCardShape(2, 3)
+                )
             }
             Spacer(Modifier.height(12.dp))
             FormField(value = version, onValueChange = { version = it }, label = "Версия (1.0.0)")
@@ -1001,105 +942,48 @@ fun EditAppSheet(state: StoreState) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Сделано не мной (чужое приложение)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (isThirdParty) {
-                                "Показывается синяя плашка «Создано не автором публикации»"
-                            } else {
-                                "Обычное описание приложения"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = isThirdParty,
-                        onCheckedChange = { if (!state.editingSaving) isThirdParty = it },
-                        enabled = !state.editingSaving
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Скоро появится (Анонс)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (comingSoon) {
-                                "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
-                            } else {
-                                "Обычная публикация с файлом"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = comingSoon,
-                        onCheckedChange = { if (!state.editingSaving) comingSoon = it },
-                        enabled = !state.editingSaving
-                    )
-                }
-            }
+            ExpressiveToggleRow(
+                checked = isThirdParty,
+                onCheckedChange = { if (!state.editingSaving) isThirdParty = it },
+                icon = Icons.Rounded.Code,
+                title = "Сделано не мной (чужое приложение)",
+                subtitle = if (isThirdParty) {
+                    "Показывается синяя плашка «Создано не автором публикации»"
+                } else {
+                    "Обычное описание приложения"
+                },
+                enabled = !state.editingSaving,
+                shape = segmentedCardShape(0, if (state.isCreator) 3 else 2)
+            )
+            Spacer(Modifier.height(2.dp))
+            ExpressiveToggleRow(
+                checked = comingSoon,
+                onCheckedChange = { if (!state.editingSaving) comingSoon = it },
+                icon = Icons.Rounded.Notifications,
+                title = "Скоро появится (Анонс)",
+                subtitle = if (comingSoon) {
+                    "Анонс без APK: в каталоге будет статус «В разработке (скачивание пока недоступно)»"
+                } else {
+                    "Обычная публикация с файлом"
+                },
+                enabled = !state.editingSaving,
+                shape = segmentedCardShape(1, if (state.isCreator) 3 else 2)
+            )
             if (state.isCreator) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Выложить в раздел Ghastly",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (official) {
-                                    "Официальный проект !Ghastly · доступно и для анонса"
-                                } else {
-                                    "В общий каталог «Все»"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = official,
-                            onCheckedChange = { if (!state.editingSaving) official = it },
-                            enabled = !state.editingSaving
-                        )
-                    }
-                }
+                Spacer(Modifier.height(2.dp))
+                ExpressiveToggleRow(
+                    checked = official,
+                    onCheckedChange = { if (!state.editingSaving) official = it },
+                    icon = Icons.Rounded.Verified,
+                    title = "Выложить в раздел Ghastly",
+                    subtitle = if (official) {
+                        "Официальный проект !Ghastly · доступно и для анонса"
+                    } else {
+                        "В общий каталог «Все»"
+                    },
+                    enabled = !state.editingSaving,
+                    shape = segmentedCardShape(2, 3)
+                )
             }
             Spacer(Modifier.height(14.dp))
 

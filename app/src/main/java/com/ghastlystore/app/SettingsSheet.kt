@@ -82,8 +82,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -2147,43 +2145,20 @@ private fun EventTeaser(onClick: () -> Unit) {
 
 @Composable
 private fun SnowToggleRow(state: StoreState) {
-    val c = MaterialTheme.colorScheme
     val active = isNewYearEventActive()
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = c.surfaceContainerLow.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.32f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Новогодний снег",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (active) {
-                        "Мягкие снежинки поверх всех экранов"
-                    } else {
-                        "Ивент завершён · вернётся в декабре"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = active && state.snowfallEnabled,
-                onCheckedChange = { state.toggleSnowfall(it) },
-                enabled = active
-            )
-        }
-    }
+    ExpressiveToggleRow(
+        checked = active && state.snowfallEnabled,
+        onCheckedChange = { state.toggleSnowfall(it) },
+        icon = Icons.Rounded.AcUnit,
+        title = "Новогодний снег",
+        subtitle = if (active) {
+            "Мягкие снежинки поверх всех экранов"
+        } else {
+            "Ивент завершён · вернётся в декабре"
+        },
+        enabled = active,
+        shape = segmentedCardShape(0, 1)
+    )
 }
 
 // --------------------------------------------------- шторка стиля аватарки

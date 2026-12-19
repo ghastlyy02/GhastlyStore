@@ -45,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -373,14 +372,17 @@ fun FunZoneScreen(state: StoreState) {
                                 title = "Коната Изуми внизу экрана",
                                 subtitle = "Ходит по волне. Можно схватить и бросить",
                                 checked = state.konataEnabled,
-                                onCheckedChange = { state.toggleKonata(it) }
+                                onCheckedChange = { state.toggleKonata(it) },
+                                shape = segmentedCardShape(0, 2)
                             )
+                            Spacer(Modifier.height(2.dp))
                             FunToggle(
                                 icon = Icons.Rounded.Palette,
                                 title = "Материал Слоп",
                                 subtitle = "Комично-уродливая палитра и кривые углы",
                                 checked = state.materialSlop,
-                                onCheckedChange = { state.toggleMaterialSlop(it) }
+                                onCheckedChange = { state.toggleMaterialSlop(it) },
+                                shape = segmentedCardShape(1, 2)
                             )
                         }
                     }
@@ -628,49 +630,22 @@ fun FunZoneScreen(state: StoreState) {
     }
 }
 
-/** Строка-тумблер в стиле MargyT: иконка, подписи и Switch. */
+/** Строка-тумблер в стиле MargyT: пружинная печенька и Pixel-тумблер. */
 @Composable
 private fun FunToggle(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp)
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
+    ExpressiveToggleRow(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        icon = icon,
+        title = title,
+        subtitle = subtitle,
+        shape = shape
+    )
 }

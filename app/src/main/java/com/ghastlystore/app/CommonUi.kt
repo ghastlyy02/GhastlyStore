@@ -409,7 +409,7 @@ fun ExpressiveToggleRow(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            ExpressivePixelSwitch(
+            PixelExpressiveSwitch(
                 checked = checked,
                 enabled = enabled
             )
@@ -418,14 +418,14 @@ fun ExpressiveToggleRow(
 }
 
 @Composable
-private fun ExpressivePixelSwitch(
+fun PixelExpressiveSwitch(
     checked: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
-    val switchSpring = spring<Float>(dampingRatio = 0.58f, stiffness = 290f)
-    val thumbSpring = spring<Dp>(dampingRatio = 0.58f, stiffness = 290f)
+    val switchSpring = spring<Float>(dampingRatio = 0.54f, stiffness = 270f)
+    val thumbSpring = spring<Dp>(dampingRatio = 0.54f, stiffness = 270f)
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
         animationSpec = switchSpring,

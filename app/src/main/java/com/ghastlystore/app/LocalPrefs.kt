@@ -377,12 +377,17 @@ object LocalPrefs {
 
     // ---------- Токены и подарки ----------
 
-    /** Токены (tokens) — редкая постоянная валюта за промокоды и Адвент. */
-    fun tokens(context: Context): Int =
-        prefs(context).getInt(KEY_TOKENS, 0).coerceAtLeast(0)
+    private fun balanceKey(base: String, userId: String): String =
+        if (userId.isBlank()) base else "${base}_$userId"
 
-    fun setTokens(context: Context, value: Int) {
-        prefs(context).edit().putInt(KEY_TOKENS, value.coerceAtLeast(0)).apply()
+    /** Токены (tokens) — редкая постоянная валюта; ключ строго привязан к id пользователя. */
+    fun tokens(context: Context, userId: String = ""): Int =
+        prefs(context).getInt(balanceKey(KEY_TOKENS, userId), 0).coerceAtLeast(0)
+
+    fun setTokens(context: Context, value: Int, userId: String = "") {
+        prefs(context).edit()
+            .putInt(balanceKey(KEY_TOKENS, userId), value.coerceAtLeast(0))
+            .apply()
     }
 
     /** Полученные подарки (UserGift) в JSON — работают и без сети. */
@@ -431,11 +436,13 @@ object LocalPrefs {
     }
 
     // ---------- Новогодний ивент: жетоны, коллекция и Адвент ----------
-    fun nyTokens(context: Context): Int =
-        prefs(context).getInt(KEY_NY_TOKENS, 30)
+    fun nyTokens(context: Context, userId: String = ""): Int =
+        prefs(context).getInt(balanceKey(KEY_NY_TOKENS, userId), 30).coerceAtLeast(0)
 
-    fun setNyTokens(context: Context, value: Int) {
-        prefs(context).edit().putInt(KEY_NY_TOKENS, value.coerceAtLeast(0)).apply()
+    fun setNyTokens(context: Context, value: Int, userId: String = "") {
+        prefs(context).edit()
+            .putInt(balanceKey(KEY_NY_TOKENS, userId), value.coerceAtLeast(0))
+            .apply()
     }
 
     fun nyOwned(context: Context): Set<String> {
