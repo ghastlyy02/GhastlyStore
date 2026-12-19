@@ -536,17 +536,24 @@ private fun ProfileActionBubble(
     badge: Boolean = false,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
             Surface(
-                onClick = onClick,
-                shape = CircleShape,
+                modifier = Modifier
+                    .size(58.dp)
+                    .pixelSpringMorph(interaction, isCircle = true)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick
+                    ),
+                shape = RectangleShape,
                 color = container,
-                contentColor = content,
-                modifier = Modifier.size(58.dp)
+                contentColor = content
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(

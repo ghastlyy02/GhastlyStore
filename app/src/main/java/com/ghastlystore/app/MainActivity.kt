@@ -890,10 +890,10 @@ private fun BottomTab(
     val haptic = LocalHapticFeedback.current
     val iconScale = remember { Animatable(1f) }
     val pillWidth by animateDpAsState(
-        targetValue = if (selected) 66.dp else 32.dp,
+        targetValue = if (selected) 64.dp else 28.dp,
         animationSpec = spring<Dp>(
-            dampingRatio = 0.50f,
-            stiffness = 320f
+            dampingRatio = 0.52f,
+            stiffness = 340f
         ),
         label = "bottomNavPillWidth"
     )
@@ -907,10 +907,11 @@ private fun BottomTab(
             iconScale.snapTo(1f)
             return@LaunchedEffect
         }
-        val iconSpring = spring<Float>(dampingRatio = 0.50f, stiffness = 320f)
-        iconScale.snapTo(0.85f)
-        iconScale.animateTo(1.10f, animationSpec = iconSpring)
-        iconScale.animateTo(1f, animationSpec = iconSpring)
+        iconScale.animateTo(1.15f, animationSpec = tween(90))
+        iconScale.animateTo(
+            1f,
+            animationSpec = spring(dampingRatio = 0.48f, stiffness = 480f)
+        )
     }
 
     val foreground = if (selected) {

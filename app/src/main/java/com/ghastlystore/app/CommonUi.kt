@@ -165,10 +165,10 @@ fun Modifier.pixelSpringMorph(
     val scale = remember { Animatable(1f) }
     val morph = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var animationJob by remember { mutableStateOf<Job?>(null) }
-    var pressStartTime by remember { mutableStateOf(0L) }
 
     LaunchedEffect(interactionSource) {
+        var pressStartTime = 0L
+        var animationJob: Job? = null
         interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is PressInteraction.Press -> {
@@ -178,14 +178,14 @@ fun Modifier.pixelSpringMorph(
                         coroutineScope {
                             launch {
                                 scale.animateTo(
-                                    targetValue = 0.93f,
-                                    animationSpec = tween(durationMillis = 85)
+                                    targetValue = 0.94f,
+                                    animationSpec = tween(durationMillis = 90)
                                 )
                             }
                             launch {
                                 morph.animateTo(
                                     targetValue = 1f,
-                                    animationSpec = tween(durationMillis = 85)
+                                    animationSpec = tween(durationMillis = 90)
                                 )
                             }
                         }
@@ -196,28 +196,27 @@ fun Modifier.pixelSpringMorph(
                     val elapsed = SystemClock.uptimeMillis() - pressStartTime
                     animationJob?.cancel()
                     animationJob = scope.launch {
-                        if (elapsed < 140L) {
-                            // Быстрый тап: сначала гарантированно показываем
-                            // мягкий квадрат, только потом отпускаем форму.
+                        if (interaction is PressInteraction.Release && elapsed < 90L) {
+                            // Быстрый тап: доводим квадрат за 65 мс и сразу
+                            // без паузы отпружиниваем обратно в круг.
                             coroutineScope {
                                 launch {
                                     scale.animateTo(
-                                        targetValue = 0.93f,
-                                        animationSpec = tween(durationMillis = 85)
+                                        targetValue = 0.94f,
+                                        animationSpec = tween(durationMillis = 65)
                                     )
                                 }
                                 launch {
                                     morph.animateTo(
                                         targetValue = 1f,
-                                        animationSpec = tween(durationMillis = 85)
+                                        animationSpec = tween(durationMillis = 65)
                                     )
                                 }
                             }
-                            delay(50)
                         }
                         val elastic = spring<Float>(
-                            dampingRatio = 0.56f,
-                            stiffness = 280f
+                            dampingRatio = 0.54f,
+                            stiffness = 380f
                         )
                         coroutineScope {
                             launch { scale.animateTo(1f, animationSpec = elastic) }
@@ -236,7 +235,7 @@ fun Modifier.pixelSpringMorph(
         val minSide = minOf(size.width, size.height)
         if (minSide > 0f) {
             val restCorner = minSide / 2f
-            val pressedCorner = (if (isCircle) 14.dp else 12.dp)
+            val pressedCorner = (if (isCircle) 13.dp else 12.dp)
                 .toPx()
                 .coerceAtMost(restCorner)
             val corner = (restCorner + (pressedCorner - restCorner) * pressAmount)
