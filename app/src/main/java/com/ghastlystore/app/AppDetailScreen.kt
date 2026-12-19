@@ -15,6 +15,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -631,6 +633,13 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
+                                    val updateInteraction = remember { MutableInteractionSource() }
+                                    val updatePressed by updateInteraction.collectIsPressedAsState()
+                                    val updateCorner by animateFloatAsState(
+                                        targetValue = if (updatePressed) 26f else 50f,
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                        label = "updateButtonMorph"
+                                    )
                                     Button(
                                         onClick = {
                                             if (needsUpdate) {
@@ -641,8 +650,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                         },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(54.dp),
-                                        shape = CircleShape
+                                            .height(54.dp)
+                                            .pixelSpringMorph(updateInteraction),
+                                        shape = RoundedCornerShape(percent = updateCorner.roundToInt()),
+                                        interactionSource = updateInteraction
                                     ) {
                                         Text(
                                             text = if (needsUpdate) "Обновить" else "Открыть",
@@ -731,12 +742,21 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 }
                             }
                             AppActionState.INSTALL -> {
+                                val installInteraction = remember { MutableInteractionSource() }
+                                val installPressed by installInteraction.collectIsPressedAsState()
+                                val installCorner by animateFloatAsState(
+                                    targetValue = if (installPressed) 26f else 50f,
+                                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                    label = "installButtonMorph"
+                                )
                                 Button(
                                     onClick = { state.requestDownload(app) },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(54.dp),
-                                    shape = CircleShape,
+                                        .height(54.dp)
+                                        .pixelSpringMorph(installInteraction),
+                                    shape = RoundedCornerShape(percent = installCorner.roundToInt()),
+                                    interactionSource = installInteraction,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary
                                     )

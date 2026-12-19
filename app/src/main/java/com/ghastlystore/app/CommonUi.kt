@@ -1,14 +1,20 @@
 package com.ghastlystore.app
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +93,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -139,6 +148,41 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
 
+/**
+ * Фирменный морфинг Google Pixel: капсула/круг на нажатии пружинно
+ * превращается в мягкий скруглённый квадрат и уменьшается до 0.95.
+ *
+ * Скругление и масштаб читаются внутри `graphicsLayer`, поэтому
+ * анимация не вызывает рекомпозицию соседних карточек.
+ */
+fun Modifier.pixelSpringMorph(
+    interactionSource: MutableInteractionSource,
+    isCircle: Boolean = false
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "pixelMorphScale"
+    )
+    val cornerPercent by animateFloatAsState(
+        targetValue = if (pressed) {
+            if (isCircle) 32f else 26f
+        } else {
+            50f
+        },
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "pixelMorphCorner"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            shape = RoundedCornerShape(percent = cornerPercent.roundToInt())
+            clip = true
+        }
+}
+
 /** Нажатие с мягкой пружиной для премиальных карточек. */
 fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
@@ -149,15 +193,15 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
             when (event) {
                 is PressInteraction.Press -> scope.launch {
                     scale.animateTo(
-                        0.955f,
-                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                        0.975f,
+                        spring(dampingRatio = 0.7f, stiffness = 450f)
                     )
                 }
                 is PressInteraction.Release,
                 is PressInteraction.Cancel -> scope.launch {
                     scale.animateTo(
                         1f,
-                        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                        spring(dampingRatio = 0.7f, stiffness = 450f)
                     )
                 }
             }
@@ -171,27 +215,57 @@ fun Modifier.pressableMaterial(onClick: () -> Unit): Modifier = composed {
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
 }
 
+/** Фирменная короткая пилюля-ручка нижних шторок Google Pixel. */
+@Composable
+fun PixelSheetDragHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(32.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+        )
+    }
+}
+
 // ------------------------------------------------ Expressive Material You UI
 
 /**
  * Плавная волнистая линия-разделитель в стиле Material You Expressive:
- * синусоида на Canvas с мягким затуханием к краям и едва заметным эхом.
+ * тонкая синусоида из кубических кривых Безье (по половине периода волны),
+ * с мягким затуханием амплитуды к краям и лёгким живым течением.
  */
 @Composable
 fun ExpressiveWavyDivider(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
-    height: Dp = 14.dp,
-    amplitude: Dp = 3.dp,
-    wavelength: Dp = 44.dp,
-    strokeWidth: Dp = 1.6.dp,
-    intensity: Float = 0.6f
+    height: Dp = 12.dp,
+    amplitude: Dp = 2.5.dp,
+    wavelength: Dp = 22.dp,
+    strokeWidth: Dp = 1.5.dp,
+    intensity: Float = 1f
 ) {
-    val resolved = if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color
-    val waveColor by animateColorAsState(
-        targetValue = resolved,
-        label = "expressiveWavyDividerColor"
-    )
+    val waveColor = if (color == Color.Unspecified) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    } else {
+        color
+    }
+    val phase = rememberInfiniteTransition(label = "expressiveWaveFlow")
+        .animateFloat(
+            initialValue = 0f,
+            targetValue = (PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "expressiveWavePhase"
+        )
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -205,41 +279,39 @@ fun ExpressiveWavyDivider(
         val len = wavelength.toPx().coerceAtLeast(8f)
         val mid = h / 2f
         val twoPi = (PI * 2.0).toFloat()
+        val phaseShift = phase.value
+        val halfPeriod = len / 2f
+        val edgeFade = (w * 0.16f).coerceAtLeast(1f)
 
-        fun buildWave(phase: Float, yShift: Float, ampScale: Float): Path {
-            val path = Path()
-            val steps = 56
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val x = t * w
-                val y = mid + yShift + sin((x / len) * twoPi + phase) * amp * ampScale
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            return path
+        fun taperAt(x: Float): Float {
+            val t = (minOf(x, w - x) / edgeFade).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        fun yAt(x: Float): Float =
+            mid + sin((x / len) * twoPi + phaseShift) * amp * taperAt(x)
+        fun dyAt(x: Float): Float =
+            cos((x / len) * twoPi + phaseShift) * amp * taperAt(x) * (twoPi / len)
+
+        val path = Path()
+        path.moveTo(0f, yAt(0f))
+        var x = 0f
+        while (x < w) {
+            val nextX = minOf(x + halfPeriod, w)
+            val dx = nextX - x
+            val y0 = yAt(x)
+            val y1 = yAt(nextX)
+            val handle = dx / 3f
+            path.cubicTo(
+                x + handle, y0 + dyAt(x) * handle,
+                nextX - handle, y1 - dyAt(nextX) * handle,
+                nextX, y1
+            )
+            x = nextX
         }
 
-        val mainBrush = Brush.horizontalGradient(
-            0f to Color.Transparent,
-            0.14f to waveColor.copy(alpha = intensity * 0.52f),
-            0.5f to waveColor.copy(alpha = intensity),
-            0.86f to waveColor.copy(alpha = intensity * 0.52f),
-            1f to Color.Transparent
-        )
-        val echoBrush = Brush.horizontalGradient(
-            0f to Color.Transparent,
-            0.2f to waveColor.copy(alpha = intensity * 0.18f),
-            0.5f to waveColor.copy(alpha = intensity * 0.32f),
-            0.8f to waveColor.copy(alpha = intensity * 0.18f),
-            1f to Color.Transparent
-        )
         drawPath(
-            path = buildWave(phase = 1.1f, yShift = amp * 0.42f, ampScale = 0.82f),
-            brush = echoBrush,
-            style = Stroke(width = stroke * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            path = buildWave(phase = 0f, yShift = 0f, ampScale = 1f),
-            brush = mainBrush,
+            path = path,
+            color = waveColor.copy(alpha = waveColor.alpha * intensity),
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
@@ -253,14 +325,8 @@ fun ExpressiveHeaderGlow(
     secondaryTint: Color = MaterialTheme.colorScheme.tertiary,
     intensity: Float = 1f
 ) {
-    val first by animateColorAsState(
-        targetValue = tint,
-        label = "expressiveHeaderGlowPrimary"
-    )
-    val second by animateColorAsState(
-        targetValue = secondaryTint,
-        label = "expressiveHeaderGlowSecondary"
-    )
+    val first = tint
+    val second = secondaryTint
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -301,10 +367,7 @@ fun ExpressiveBentoPattern(
     seed: Int = 0,
     intensity: Float = 1f
 ) {
-    val ink by animateColorAsState(
-        targetValue = tint,
-        label = "expressiveBentoPatternTint"
-    )
+    val ink = tint
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1245,15 +1308,26 @@ fun ExpressiveIconBubble(
     modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateFloatAsState(
+        targetValue = if (pressed) 32f else 50f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "iconBubbleMorph"
+    )
     Surface(
         modifier = modifier
             .size(40.dp)
             .slopFrame(1)
-            .springClick(onClick),
-        shape = CircleShape,
-        color = c.surfaceContainerHighest.copy(alpha = 0.92f),
-        contentColor = c.onSurface,
-        border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.28f))
+            .pixelSpringMorph(interaction, isCircle = true)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(percent = corner.roundToInt()),
+        color = c.surfaceContainerHigh,
+        contentColor = c.onSurface
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

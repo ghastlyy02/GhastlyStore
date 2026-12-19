@@ -195,8 +195,9 @@ fun PublishAppSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { closeSheet() },
         sheetState = sheetState,
-        dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -940,8 +941,9 @@ fun EditAppSheet(state: StoreState) {
             }
         },
         sheetState = sheetState,
-        dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1407,7 +1409,9 @@ fun NotificationsSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.notificationsOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1513,9 +1517,9 @@ private fun NotificationRow(state: StoreState, note: AppNotification) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = if (note.isRead) {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.secondaryContainer
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -1666,7 +1670,9 @@ fun PublishNewsSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { if (!state.publishing) state.showPublishNews = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1867,7 +1873,9 @@ fun PostComposerSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = closeSheet,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -2079,7 +2087,9 @@ fun RepostSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.repostTarget = null },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -2333,7 +2343,9 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
     ModalBottomSheet(
         onDismissRequest = { state.authorTarget = null },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -2497,6 +2509,25 @@ private fun SocialCounter(label: String, count: Int, modifier: Modifier = Modifi
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Фирменная короткая пилюля-ручка нижних шторок в стиле Google Pixel. */
+@Composable
+private fun PixelSheetHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(32.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
         )
     }
 }

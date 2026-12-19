@@ -231,7 +231,9 @@ private fun NewsFilterSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.newsFilterOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier

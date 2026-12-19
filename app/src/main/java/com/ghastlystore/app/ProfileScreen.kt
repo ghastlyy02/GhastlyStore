@@ -3,7 +3,6 @@ package com.ghastlystore.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -106,6 +107,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -536,15 +538,26 @@ private fun ProfileActionBubble(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val corner by animateFloatAsState(
+            targetValue = if (pressed) 26f else 50f,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+            label = "profileActionMorph"
+        )
         Box(contentAlignment = Alignment.TopEnd) {
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(percent = corner.roundToInt()),
                 color = container,
                 contentColor = content,
-                shadowElevation = 1.dp,
                 modifier = Modifier
                     .size(58.dp)
-                    .pressableMaterial(onClick)
+                    .pixelSpringMorph(interaction, isCircle = true)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -646,37 +659,22 @@ private fun ProfileInfoCard(
     onClick: (() -> Unit)? = null
 ) {
     val c = MaterialTheme.colorScheme
-    val containerColor by animateColorAsState(container, label = "profileInfoContainer")
-    val contentColor by animateColorAsState(content, label = "profileInfoContent")
-    val valueTint by animateColorAsState(valueColor, label = "profileInfoValue")
-    val surfaceLow by animateColorAsState(c.surfaceContainerLow, label = "profileInfoSurface")
-    val shape = RoundedCornerShape(22.dp)
+    val containerColor = container
+    val contentColor = content
+    val valueTint = valueColor
+    val surfaceLow = c.surfaceContainerLow
+    val shape = RoundedCornerShape(24.dp)
     Surface(
         shape = shape,
         color = surfaceLow,
-        border = BorderStroke(1.dp, containerColor.copy(alpha = 0.32f)),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.pressableMaterial(onClick) else Modifier)
     ) {
-        Box {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                containerColor.copy(alpha = 0.62f),
-                                containerColor.copy(alpha = 0.28f),
-                                surfaceLow.copy(alpha = 0.96f)
-                            )
-                        )
-                    )
-            )
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
                 Box(
                     modifier = Modifier
                         .size(38.dp)
@@ -708,7 +706,6 @@ private fun ProfileInfoCard(
                     )
                 }
             }
-        }
     }
 }
 
@@ -968,7 +965,9 @@ fun GiftCollectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = c.surfaceContainerLow
+        containerColor = c.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1780,9 +1779,15 @@ fun ProfileSettingsSheet(
     }
     var bio by remember(profile.id, profile.bio) { mutableStateOf(profile.bio) }
     var seen by remember { mutableStateOf(LocalPrefs.seenBadges(state.context)) }
+    // Активная вкладка живёт прямо в шторке: переключение мгновенное
+    // и не зависит от пересоздания внешнего экрана.
+    var selectedSection by remember { mutableStateOf(state.profileSettingsSection) }
 
     LaunchedEffect(state.profileSettingsSection) {
-        if (state.profileSettingsSection == SettingsSection.BADGES) {
+        selectedSection = state.profileSettingsSection
+    }
+    LaunchedEffect(selectedSection) {
+        if (selectedSection == SettingsSection.BADGES) {
             state.markBadgesSeen()
         }
     }
@@ -1791,7 +1796,8 @@ fun ProfileSettingsSheet(
         onDismissRequest = dismiss,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1800,8 +1806,22 @@ fun ProfileSettingsSheet(
                 .blockSheetDrag()
                 .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 32.dp)
+                .padding(top = 8.dp, bottom = 32.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1827,27 +1847,52 @@ fun ProfileSettingsSheet(
             ) {
                 SettingsSection.values().forEach { section ->
                     key(section) {
-                        val selected = state.profileSettingsSection == section
-                        FilterChip(
-                            selected = selected,
-                            onClick = { state.profileSettingsSection = section },
-                            label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(section.label)
-                                    if (section == SettingsSection.BADGES && state.hasNewBadges) {
-                                        Spacer(Modifier.width(4.dp))
-                                        NewBadgeDot(small = true)
+                        val selected = selectedSection == section
+                        val c = MaterialTheme.colorScheme
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val corner by animateFloatAsState(
+                            targetValue = if (pressed) 26f else 50f,
+                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                            label = "profileTabMorph"
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .pixelSpringMorph(interaction)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    onClick = {
+                                        selectedSection = section
+                                        state.profileSettingsSection = section
                                     }
+                                ),
+                            shape = RoundedCornerShape(percent = corner.roundToInt()),
+                            color = if (selected) c.primaryContainer else c.surfaceContainerHigh,
+                            contentColor = if (selected) c.onPrimaryContainer else c.onSurfaceVariant
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = section.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                if (section == SettingsSection.BADGES && state.hasNewBadges) {
+                                    Spacer(Modifier.width(4.dp))
+                                    NewBadgeDot(small = true)
                                 }
                             }
-                        )
+                        }
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
 
-            key(state.profileSettingsSection) {
-                when (state.profileSettingsSection) {
+            key(selectedSection) {
+                when (selectedSection) {
                     SettingsSection.PROFILE -> ProfileFormSection(
                         state = state,
                         username = username,
@@ -2066,14 +2111,20 @@ private fun FrameSection(
         // Показываем все полученные обводки — ID совпадают с наградами
         // Адвента и Новогоднего ларька ("outline:<id>").
         NyOutline.values()
-            .filter { it != NyOutline.NONE && state.nyOwned.contains("outline:${it.id}") }
+            .filter {
+                it != NyOutline.NONE &&
+                    (state.allCosmeticsUnlocked || state.nyOwned.contains("outline:${it.id}"))
+            }
             .forEach { add(it.id to it.title) }
     }
     val accessories = buildList {
         add("" to "Без аксессуара")
         // Все полученные аксессуары ("acc:<id>").
         NyAccessory.values()
-            .filter { it != NyAccessory.NONE && state.nyOwned.contains("acc:${it.id}") }
+            .filter {
+                it != NyAccessory.NONE &&
+                    (state.allCosmeticsUnlocked || state.nyOwned.contains("acc:${it.id}"))
+            }
             .forEach { add(it.id to it.title) }
     }
     Column {

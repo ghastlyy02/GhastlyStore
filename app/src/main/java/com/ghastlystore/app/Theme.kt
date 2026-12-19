@@ -1,7 +1,5 @@
 package com.ghastlystore.app
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +12,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Brush
@@ -509,87 +506,6 @@ fun Modifier.slopFrame(seed: Int = 0): Modifier = composed {
     }
 }
 
-/** Длительность плавного перехода цветов при смене темы/палитры. */
-private const val ThemeColorTransitionMs = 360
-
-/** Плавно перекрашивает все ключевые роли Material 3 при смене темы. */
-@Composable
-private fun animatedExpressiveScheme(target: ColorScheme): ColorScheme {
-    val spec = tween<Color>(durationMillis = ThemeColorTransitionMs)
-    val primary by animateColorAsState(target.primary, spec, label = "themePrimary")
-    val onPrimary by animateColorAsState(target.onPrimary, spec, label = "themeOnPrimary")
-    val primaryContainer by animateColorAsState(target.primaryContainer, spec, label = "themePrimaryContainer")
-    val onPrimaryContainer by animateColorAsState(target.onPrimaryContainer, spec, label = "themeOnPrimaryContainer")
-    val secondary by animateColorAsState(target.secondary, spec, label = "themeSecondary")
-    val onSecondary by animateColorAsState(target.onSecondary, spec, label = "themeOnSecondary")
-    val secondaryContainer by animateColorAsState(target.secondaryContainer, spec, label = "themeSecondaryContainer")
-    val onSecondaryContainer by animateColorAsState(target.onSecondaryContainer, spec, label = "themeOnSecondaryContainer")
-    val tertiary by animateColorAsState(target.tertiary, spec, label = "themeTertiary")
-    val onTertiary by animateColorAsState(target.onTertiary, spec, label = "themeOnTertiary")
-    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, spec, label = "themeTertiaryContainer")
-    val onTertiaryContainer by animateColorAsState(target.onTertiaryContainer, spec, label = "themeOnTertiaryContainer")
-    val background by animateColorAsState(target.background, spec, label = "themeBackground")
-    val onBackground by animateColorAsState(target.onBackground, spec, label = "themeOnBackground")
-    val surface by animateColorAsState(target.surface, spec, label = "themeSurface")
-    val onSurface by animateColorAsState(target.onSurface, spec, label = "themeOnSurface")
-    val surfaceVariant by animateColorAsState(target.surfaceVariant, spec, label = "themeSurfaceVariant")
-    val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, spec, label = "themeOnSurfaceVariant")
-    val outline by animateColorAsState(target.outline, spec, label = "themeOutline")
-    val outlineVariant by animateColorAsState(target.outlineVariant, spec, label = "themeOutlineVariant")
-    val error by animateColorAsState(target.error, spec, label = "themeError")
-    val onError by animateColorAsState(target.onError, spec, label = "themeOnError")
-    val errorContainer by animateColorAsState(target.errorContainer, spec, label = "themeErrorContainer")
-    val onErrorContainer by animateColorAsState(target.onErrorContainer, spec, label = "themeOnErrorContainer")
-    val surfaceContainerLowest by animateColorAsState(target.surfaceContainerLowest, spec, label = "themeSurfaceLowest")
-    val surfaceContainerLow by animateColorAsState(target.surfaceContainerLow, spec, label = "themeSurfaceLow")
-    val surfaceContainer by animateColorAsState(target.surfaceContainer, spec, label = "themeSurfaceContainer")
-    val surfaceContainerHigh by animateColorAsState(target.surfaceContainerHigh, spec, label = "themeSurfaceHigh")
-    val surfaceContainerHighest by animateColorAsState(target.surfaceContainerHighest, spec, label = "themeSurfaceHighest")
-    val surfaceDim by animateColorAsState(target.surfaceDim, spec, label = "themeSurfaceDim")
-    val surfaceBright by animateColorAsState(target.surfaceBright, spec, label = "themeSurfaceBright")
-    val inverseSurface by animateColorAsState(target.inverseSurface, spec, label = "themeInverseSurface")
-    val inverseOnSurface by animateColorAsState(target.inverseOnSurface, spec, label = "themeInverseOnSurface")
-    val inversePrimary by animateColorAsState(target.inversePrimary, spec, label = "themeInversePrimary")
-    val scrim by animateColorAsState(target.scrim, spec, label = "themeScrim")
-    return target.copy(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary,
-        onSecondary = onSecondary,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = onSecondaryContainer,
-        tertiary = tertiary,
-        onTertiary = onTertiary,
-        tertiaryContainer = tertiaryContainer,
-        onTertiaryContainer = onTertiaryContainer,
-        background = background,
-        onBackground = onBackground,
-        surface = surface,
-        onSurface = onSurface,
-        surfaceVariant = surfaceVariant,
-        onSurfaceVariant = onSurfaceVariant,
-        outline = outline,
-        outlineVariant = outlineVariant,
-        error = error,
-        onError = onError,
-        errorContainer = errorContainer,
-        onErrorContainer = onErrorContainer,
-        surfaceContainerLowest = surfaceContainerLowest,
-        surfaceContainerLow = surfaceContainerLow,
-        surfaceContainer = surfaceContainer,
-        surfaceContainerHigh = surfaceContainerHigh,
-        surfaceContainerHighest = surfaceContainerHighest,
-        surfaceDim = surfaceDim,
-        surfaceBright = surfaceBright,
-        inverseSurface = inverseSurface,
-        inverseOnSurface = inverseOnSurface,
-        inversePrimary = inversePrimary,
-        scrim = scrim
-    )
-}
-
 @Composable
 fun GhastlyTheme(
     theme: UiTheme = UiTheme.OCEAN,
@@ -597,11 +513,12 @@ fun GhastlyTheme(
     slop: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val targetScheme = if (slop) SlopScheme else schemeFor(theme, darkTheme)
-    val animatedScheme = if (slop) targetScheme else animatedExpressiveScheme(targetScheme)
+    // Тема переключается мгновенно: без покадровых animateColorAsState на
+    // каждом цвете схемы (они перекомпоновывали всё дерево на каждом кадре).
+    val scheme = if (slop) SlopScheme else schemeFor(theme, darkTheme)
     CompositionLocalProvider(LocalSlopStyle provides slop) {
         MaterialTheme(
-            colorScheme = animatedScheme,
+            colorScheme = scheme,
             shapes = if (slop) SlopShapes else Shapes(),
             typography = if (slop) SlopTypography else Typography(),
             content = content

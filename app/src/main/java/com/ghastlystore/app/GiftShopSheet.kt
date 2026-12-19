@@ -126,8 +126,9 @@ fun GiftShopSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.closeGiftShop() },
         sheetState = sheetState,
-        dragHandle = null,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier

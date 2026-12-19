@@ -10,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -667,11 +666,7 @@ private fun AppFab(state: StoreState) {
 
 @Composable
 private fun AppHeader(state: StoreState) {
-    val headerBackground by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.background,
-        animationSpec = tween(360),
-        label = "headerBackground"
-    )
+    val headerBackground = MaterialTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -679,12 +674,6 @@ private fun AppHeader(state: StoreState) {
             .background(headerBackground)
             .statusBarsPadding()
     ) {
-        ExpressiveHeaderGlow(
-            modifier = Modifier.matchParentSize(),
-            tint = MaterialTheme.colorScheme.primary,
-            secondaryTint = MaterialTheme.colorScheme.tertiary,
-            intensity = 0.9f
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -828,16 +817,7 @@ private fun SquareIconButton(
 
 @Composable
 private fun AppBottomBar(state: StoreState) {
-    val container by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.surfaceContainer,
-        animationSpec = tween(360),
-        label = "bottomBarContainer"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(360),
-        label = "bottomBarBorder"
-    )
+    val container = MaterialTheme.colorScheme.surfaceContainer
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -848,9 +828,8 @@ private fun AppBottomBar(state: StoreState) {
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             color = container,
-            shadowElevation = 8.dp,
-            tonalElevation = 0.dp,
-            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.28f))
+            shadowElevation = 2.dp,
+            tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier
@@ -904,30 +883,16 @@ private fun BottomTab(
         ),
         label = "bottomTabScale"
     )
-    val background by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            Color.Transparent
-        },
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "bottomTabBg"
-    )
-    val foreground by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "bottomTabFg"
-    )
+    val background = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val foreground = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Column(
         modifier = modifier
