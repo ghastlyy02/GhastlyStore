@@ -2186,142 +2186,137 @@ private fun SnowToggleRow(state: StoreState) {
     }
 }
 
-// ------------------------------------------------------------ диалоги
+// --------------------------------------------------- шторка стиля аватарки
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
     val profile = state.profile
     val c = MaterialTheme.colorScheme
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val closeSheet = {
+        scope.launch {
+            try {
+                if (sheetState.isVisible) sheetState.hide()
+            } catch (_: Throwable) {
+            } finally {
+                onClose()
+            }
+        }
+        Unit
+    }
+    ModalBottomSheet(
         onDismissRequest = onClose,
-        icon = { Icon(Icons.Rounded.Face, contentDescription = null) },
-        title = { Text("Стиль аватарки", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column {
-                Text(
-                    text = "Форма маски",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AvatarShapeKind.values().forEach { kind ->
-                        val selected = profile?.shape == kind
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(SmallShape)
-                                .springClick {
-                                    profile?.let { state.persistProfile(it.copy(shape = kind)) }
-                                }
-                                .padding(vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ShapePreview(kind = kind, selected = selected, size = 30.dp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = kind.label,
-                                fontSize = 9.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) c.primary else c.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
+        sheetState = sheetState,
+        dragHandle = null,
+        containerColor = c.surfaceContainerLowest,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .blockSheetDrag()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 30.dp)
+        ) {
+            PixelSheetDragHandle()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Стиль аватарки",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
+                        color = c.onSurface
+                    )
+                    Text(
+                        text = "Живое превью и форма маски",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant
+                    )
                 }
-
-                Spacer(Modifier.height(14.dp))
-                ExpressiveToggleRow(
-                    checked = profile?.rotateAvatarShape == true,
-                    onCheckedChange = { state.toggleAvatarRotation(it) },
-                    icon = Icons.Rounded.Refresh,
-                    title = "Вращение формы",
-                    subtitle = "Маска крутится, фото остаётся ровным",
-                    shape = segmentedCardShape(0, 1)
+                TextButton(onClick = closeSheet) {
+                    Text("Готово", fontWeight = FontWeight.Bold, color = c.primary)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(c.surfaceContainerLow)
+                    .padding(vertical = 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CookieAvatar(
+                    imageUrl = profile?.avatarUrl.orEmpty(),
+                    name = profile?.displayName ?: "Профиль",
+                    size = 110.dp,
+                    shape = profile?.shape ?: AvatarShapeKind.COOKIE,
+                    spin = profile?.rotateAvatarShape == true,
+                    avatarFrame = profile?.avatarFrame.orEmpty(),
+                    avatarAccessory = profile?.avatarAccessory.orEmpty(),
+                    nyOutline = state.nyOutline,
+                    nyAccessory = state.nyAccessory
                 )
-
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "Фон панельки профиля",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    BannerStyle.values().forEach { banner ->
-                        val selected = profile?.banner == banner
-                        val locked = banner.exclusive &&
-                            !state.allCosmeticsUnlocked &&
-                            !LocalPrefs.unlockedBanners(state.context).contains(banner)
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(SmallShape)
-                                .springClick { state.setBanner(banner) }
-                                .padding(vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        Brush.linearGradient(bannerSwatchColors(banner))
-                                    )
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) c.onSurface else c.outlineVariant,
-                                        shape = RoundedCornerShape(9.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    selected -> Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = banner.label,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    locked -> Icon(
-                                        Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = banner.label,
-                                fontSize = 8.sp,
-                                color = if (selected) c.primary else c.onSurfaceVariant,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "Форма маски",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = c.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AvatarShapeKind.values().forEach { kind ->
+                    val selected = profile?.shape == kind
+                    Column(
+                        modifier = Modifier
+                            .width(68.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (selected) c.primaryContainer else c.surfaceContainerLow
                             )
-                        }
+                            .springClick {
+                                profile?.let { state.persistProfile(it.copy(shape = kind)) }
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ShapePreview(kind = kind, selected = selected, size = 34.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = kind.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onClose) { Text("Готово") }
+            Spacer(Modifier.height(16.dp))
+            ExpressiveToggleRow(
+                checked = profile?.rotateAvatarShape == true,
+                onCheckedChange = { state.toggleAvatarRotation(it) },
+                icon = Icons.Rounded.Refresh,
+                title = "Вращение формы",
+                subtitle = "Маска плавно вращается, фото остаётся ровным",
+                shape = segmentedCardShape(0, 1)
+            )
         }
-    )
-}
-
-private fun bannerSwatchColors(style: BannerStyle): List<Color> = when (style) {
-    BannerStyle.PLAIN -> listOf(Color(0xFFB8C0CC), Color(0xFFE2E8F0))
-    BannerStyle.AURORA -> listOf(Color(0xFF2E7D8F), Color(0xFF7DE3C3))
-    BannerStyle.GRID -> listOf(Color(0xFF4A5A8A), Color(0xFFA9B6E8))
-    BannerStyle.WAVES -> listOf(Color(0xFF2563EB), Color(0xFF60C7F5))
-    BannerStyle.CONFETTI -> listOf(Color(0xFFB34A8F), Color(0xFFFFC66B))
+    }
 }
 
 @Composable

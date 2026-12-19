@@ -2572,12 +2572,12 @@ private fun PanelSection(state: StoreState) {
 
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Новогодние панельки",
+            text = "Тематические и живые панельки",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Живые фоны из Новогоднего ивента · в тест-режиме и для создателя открыты все",
+            text = "Сезонные и постоянные живые сцены · в тест-режиме и для создателя открыты все",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -2608,23 +2608,7 @@ private fun PanelSection(state: StoreState) {
                             .fillMaxWidth()
                             .height(64.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                when (bg) {
-                                    NyBackground.NONE -> softGradient()
-                                    NyBackground.WINTER_TALE_LIVE -> Brush.linearGradient(
-                                        listOf(Color(0xFF0EA5E9), Color(0xFFE0F2FE))
-                                    )
-                                    NyBackground.AURORA_TREES -> Brush.linearGradient(
-                                        listOf(Color(0xFF0F766E), Color(0xFF34D399), Color(0xFF312E81))
-                                    )
-                                    NyBackground.COZY_FIREPLACE -> Brush.linearGradient(
-                                        listOf(Color(0xFF7C2D12), Color(0xFFF97316), Color(0xFFFDE68A))
-                                    )
-                                    NyBackground.GARLAND_TOP -> Brush.linearGradient(
-                                        listOf(Color(0xFF4C1D95), Color(0xFFDB2777), Color(0xFFF59E0B))
-                                    )
-                                }
-                            )
+                            .background(softGradient())
                             .border(
                                 width = if (selected) 2.dp else 1.dp,
                                 color = if (selected) MaterialTheme.colorScheme.primary
@@ -2633,20 +2617,42 @@ private fun PanelSection(state: StoreState) {
                             ),
                         contentAlignment = Alignment.Center
                     ) {
+                        if (bg != NyBackground.NONE) {
+                            NewYearBackgroundArt(
+                                background = bg,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
                         if (selected) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = "Выбрано",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.32f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Выбрано",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         } else if (!available) {
-                            Icon(
-                                Icons.Rounded.Lock,
-                                contentDescription = "Закрыто",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.38f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Lock,
+                                    contentDescription = "Закрыто",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
