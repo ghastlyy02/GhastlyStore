@@ -601,26 +601,30 @@ fun CookieAvatar(
         }
     }
 
-    // Анимации обводки создателя запускаем всегда (без условного remember),
-    // а рисуем их только когда showGhost == true.
-    val ghostTransition = rememberInfiniteTransition(label = "ghostFrame")
-    val ghostShimmer by ghostTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing)
-        ),
-        label = "ghostShimmer"
-    )
-    val ghostFloat by ghostTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7800, easing = LinearEasing)
-        ),
-        label = "ghostFloat"
-    )
-    val ghostShell = if (showGhost) Pair(ghostShimmer, ghostFloat) else Pair(0f, 0f)
+    // Обводку создателя анимируем только когда она реально рисуется,
+    // чтобы каждая аватарка в лентах не крутила бесконечный transition впустую.
+    val ghostShell = if (showGhost) {
+        val ghostTransition = rememberInfiniteTransition(label = "ghostFrame")
+        val ghostShimmer by ghostTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing)
+            ),
+            label = "ghostShimmer"
+        )
+        val ghostFloat by ghostTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7800, easing = LinearEasing)
+            ),
+            label = "ghostFloat"
+        )
+        Pair(ghostShimmer, ghostFloat)
+    } else {
+        Pair(0f, 0f)
+    }
 
     // Локальный файл (filesDir/avatar_... через file://, content:// или путь)
     // декодируем через BitmapFactory сразу, без сети и Coil. Сетевой

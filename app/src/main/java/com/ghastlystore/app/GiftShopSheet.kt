@@ -2,11 +2,6 @@ package com.ghastlystore.app
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -135,8 +131,9 @@ fun GiftShopSheet(state: StoreState) {
                 .fillMaxWidth()
                 .blockSheetDrag()
                 .verticalScroll(scroll)
+                .statusBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = 32.dp)
+                .padding(top = 8.dp, bottom = 32.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -696,15 +693,7 @@ fun GiftExclusivePatterns(
     shimmer: Boolean = true
 ) {
     val base = giftBackdropColor(item?.backdropColorHex, Color(0xFF4338CA))
-    val transition = rememberInfiniteTransition(label = "giftExclusivePatterns")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing)
-        ),
-        label = "giftExclusivePhase"
-    )
+    val phase = 0f
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height

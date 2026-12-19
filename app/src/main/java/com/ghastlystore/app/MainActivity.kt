@@ -690,7 +690,7 @@ private fun AppHeader(state: StoreState) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 8.dp),
+                .padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UserAvatar(

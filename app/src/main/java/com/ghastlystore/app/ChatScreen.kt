@@ -616,7 +616,7 @@ private fun ChatTopBar(state: StoreState, peer: Profile) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PinnedBackBubble(onClick = { state.closeChat() })

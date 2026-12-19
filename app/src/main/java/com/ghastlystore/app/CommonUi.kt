@@ -8,14 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -553,16 +548,6 @@ fun ExpressiveWavyDivider(
     } else {
         color
     }
-    val phase = rememberInfiniteTransition(label = "expressiveWaveFlow")
-        .animateFloat(
-            initialValue = 0f,
-            targetValue = (PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "expressiveWavePhase"
-        )
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -576,7 +561,7 @@ fun ExpressiveWavyDivider(
         val len = wavelength.toPx().coerceAtLeast(8f)
         val mid = h / 2f
         val twoPi = (PI * 2.0).toFloat()
-        val phaseShift = phase.value
+        val phaseShift = 0f
         val halfPeriod = len / 2f
         val edgeFade = (w * 0.16f).coerceAtLeast(1f)
 

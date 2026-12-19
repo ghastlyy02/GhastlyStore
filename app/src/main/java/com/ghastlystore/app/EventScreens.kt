@@ -1,13 +1,5 @@
 package com.ghastlystore.app
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +25,6 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Star
@@ -46,20 +37,14 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -89,8 +74,9 @@ fun NyEventSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 30.dp)
+                .padding(top = 8.dp, bottom = 30.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -235,23 +221,12 @@ private fun SnowFeature(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 /** Падающий снег: 44 детерминированные снежинки, без тяжёлых эффектов. */
 @Composable
 private fun Snowfall(modifier: Modifier = Modifier, color: Color) {
-    val transition = rememberInfiniteTransition(label = "nySnow")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "nySnowPhase"
-    )
     Canvas(modifier = modifier) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         for (index in 0 until 44) {
             val seed = index * 37
             val x = ((seed % 100) / 100f) * size.width
-            val speed = 0.45f + ((index * 13) % 55) / 100f
-            val progress = (phase * speed + index / 44f) % 1f
+            val progress = index / 44f
             val y = progress * size.height
             val radius = 1.4f + ((index * 7) % 5) * 0.55f
             val alpha = 0.25f + ((index * 11) % 60) / 100f
@@ -280,41 +255,12 @@ private fun winterCountdown(): String = try {
 
 // ------------------------------------------------------------ смешнявки
 
-private val compliments = listOf(
-    "У тебя отличный вкус — ты же открыл GhastlyStore.",
-    "Сегодня ты выглядишь как удачный релиз без багов.",
-    "Твой вайб стабильнее, чем CI на зелёном билде.",
-    "Печенька одобряет твой выбор аватарки.",
-    "Ты — тот самый редкий пользователь, который читает правила.",
-    "Пусть каждый твой апдейт проходит с первого раза.",
-    "Ты светишься ярче, чем новогодняя гирлянда на главной.",
-    "Хорошего человека видно по бейджам — и по добрым комментариям."
-)
-
-private val funFacts = listOf(
-    "Печенька — самая популярная форма аватарки в сообществе.",
-    "Первый бейдж проекта назывался просто «Создатель».",
-    "Секретные промокоды прячутся в описаниях обновлений.",
-    "Огоньки серий когда-нибудь превратятся в сезонные награды.",
-    "Лучшие баг-репорты попадают в список благодарностей."
-)
-
-/** Экран пасхалок и фан-функций: тумблеры, комплименты, печенька и рассыпание. */
+/** Экран пасхалок и фан-функций: тумблеры и рассыпание интерфейса. */
 @Composable
 fun FunZoneScreen(state: StoreState) {
-    val profile = state.profile
-    var chosenShape by remember { mutableStateOf(profile?.shape ?: AvatarShapeKind.COOKIE) }
-    var complimentIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % compliments.size) }
-    var factIndex by remember { mutableStateOf(LocalDate.now().dayOfYear % funFacts.size) }
-    var hugPulse by remember { mutableStateOf(0) }
     // Рассыпание теперь глобальное: контроллер общий для всех экранов.
     val shatter = LocalShatter.current
     val scattered = shatter.active
-    val hugScale by animateFloatAsState(
-        targetValue = if (hugPulse % 2 == 0) 1f else 0.86f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
-        label = "hugScale"
-    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -330,7 +276,7 @@ fun FunZoneScreen(state: StoreState) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 6.dp, end = 16.dp, top = 4.dp),
+                    .padding(start = 6.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { state.funZoneOpen = false }) {
@@ -390,190 +336,6 @@ fun FunZoneScreen(state: StoreState) {
 
                 Spacer(Modifier.height(12.dp))
 
-                // ---------------- печенька дня ----------------
-                ShatterPiece(controller = shatter, seed = 1) {
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            UserAvatar(
-                                avatarUrl = profile?.avatarUrl ?: "",
-                                name = profile?.displayName ?: "Печенька",
-                                shape = chosenShape,
-                                size = 84.dp,
-                                spin = true,
-                                avatarFrame = profile?.avatarFrame ?: "",
-                                avatarAccessory = profile?.avatarAccessory ?: ""
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "Печенька дня",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = compliments[complimentIndex.coerceIn(compliments.indices)],
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ---------------- комплимент и объятие ----------------
-                ShatterPiece(controller = shatter, seed = 2) {
-                    Column {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    complimentIndex = (complimentIndex + 1) % compliments.size
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = SmallShape,
-                                contentPadding = PaddingValues(vertical = 11.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Комплимент", fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { hugPulse += 1 },
-                                modifier = Modifier.weight(1f),
-                                shape = SmallShape,
-                                contentPadding = PaddingValues(vertical = 11.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(17.dp)
-                                        .graphicsLayer {
-                                            scaleX = hugScale
-                                            scaleY = hugScale
-                                        }
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Обнять", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        if (hugPulse > 0) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Печенька обнята и очень довольна 🤗",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                // ---------------- примерка фигур ----------------
-                ShatterPiece(controller = shatter, seed = 3) {
-                    Column {
-                        Text(
-                            text = "Примерь фигуру",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Пять форм аватарки — выбери настроение дня.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            AvatarShapeKind.values().forEach { kind ->
-                                ShapePreview(
-                                    kind = kind,
-                                    selected = kind == chosenShape,
-                                    size = 44.dp,
-                                    modifier = Modifier.springClick { chosenShape = kind }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                val current = state.profile
-                                if (current == null) {
-                                    state.toast("Сначала войдите в аккаунт")
-                                } else {
-                                    state.persistProfile(current.copy(shape = chosenShape))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = SmallShape
-                        ) {
-                            Text("Оставить эту форму в профиле", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                // ---------------- фан-факт ----------------
-                ShatterPiece(controller = shatter, seed = 4) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.Science,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Фан-факт",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = funFacts[factIndex.coerceIn(funFacts.indices)],
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TextButton(
-                                onClick = { factIndex = (factIndex + 1) % funFacts.size },
-                                shape = PillShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text("Ещё факт", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
                 // ---------------- рассыпать интерфейс ----------------
                 ShatterPiece(controller = shatter, seed = 5) {
                     Column {
@@ -611,19 +373,6 @@ fun FunZoneScreen(state: StoreState) {
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                ShatterPiece(controller = shatter, seed = 6) {
-                    Text(
-                        text = "Пасхалки живут здесь: Коната, «Материал Слоп» и " +
-                            "рассыпающийся интерфейс. Секретов больше, чем кажется.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }

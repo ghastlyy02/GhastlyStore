@@ -107,15 +107,7 @@ fun AuthScreen(state: StoreState) {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val background = MaterialTheme.colorScheme.background
-    val transition = rememberInfiniteTransition(label = "authBackdrop")
-    val wave by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing)
-        ),
-        label = "authWave"
-    )
+    val wave = 0f
     val start = lerp(
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),

@@ -2,12 +2,7 @@ package com.ghastlystore.app
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -559,16 +554,7 @@ fun NewYearBackgroundArt(
     modifier: Modifier = Modifier
 ) {
     if (background == NyBackground.NONE) return
-    val transition = rememberInfiniteTransition(label = "nyBackground")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "nyBackgroundPhase"
-    )
+    val phase = 0f
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Canvas(modifier = modifier) {
         val w = this.size.width
@@ -2305,16 +2291,7 @@ private fun NyAdventSection(state: StoreState) {
             celebrationVisible = false
         }
     }
-    val transition = rememberInfiniteTransition(label = "adventBackdrop")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(18000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "adventBackdropPhase"
-    )
+    val phase = 0f
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Column(

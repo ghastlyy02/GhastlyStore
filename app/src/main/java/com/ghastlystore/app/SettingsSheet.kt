@@ -8,13 +8,8 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -39,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -253,8 +249,9 @@ fun AppSettingsSheet(state: StoreState) {
                 // Жест прокрутки контента не должен тянуть саму шторку.
                 .blockSheetDrag()
                 .verticalScroll(scroll)
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 30.dp)
+                .padding(top = 8.dp, bottom = 30.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -762,8 +759,9 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
             .fillMaxWidth()
             .blockSheetDrag()
             .verticalScroll(scroll)
+            .statusBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 30.dp)
+            .padding(top = 8.dp, bottom = 30.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1548,8 +1546,9 @@ private fun AppUpdateDialog(state: StoreState) {
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp)
         ) {
             // Выразительный баннер Material You Expressive на Canvas.
             Box(
@@ -2017,16 +2016,7 @@ private fun AppUpdateDialog(state: StoreState) {
 
 @Composable
 private fun EventTeaser(onClick: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "eventTeaser")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "eventTeaserPhase"
-    )
+    val phase = 0f
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2193,8 +2183,9 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
                 .fillMaxWidth()
                 .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 30.dp)
+                .padding(top = 8.dp, bottom = 30.dp)
         ) {
             PixelSheetDragHandle()
             Row(
@@ -2606,8 +2597,9 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
             .fillMaxWidth()
             .blockSheetDrag()
             .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 36.dp)
+            .padding(top = 8.dp, bottom = 36.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

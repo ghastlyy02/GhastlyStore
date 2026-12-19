@@ -177,7 +177,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
+                        .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PinnedBackBubble(onClick = { state.closeDetail() })

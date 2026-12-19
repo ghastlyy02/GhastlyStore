@@ -1,16 +1,10 @@
 package com.ghastlystore.app
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -35,15 +29,7 @@ fun MaterialYouMotif(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {}
 ) {
-    val transition = rememberInfiniteTransition(label = "materialYouMotif")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing)
-        ),
-        label = "materialYouMotifPhase"
-    )
+    val phase = 0f
     val primary = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
     val tertiary = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f)
     Box(modifier = modifier) {

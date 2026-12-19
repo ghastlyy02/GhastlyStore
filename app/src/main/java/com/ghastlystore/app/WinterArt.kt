@@ -2,12 +2,7 @@ package com.ghastlystore.app
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -121,16 +116,7 @@ fun NewYearGhastlyMascot(
     size: Dp = 92.dp,
     bubbleOffsetY: Dp = (-76).dp
 ) {
-    val transition = rememberInfiniteTransition(label = "mascotFloat")
-    val floatPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "mascotFloatPhase"
-    )
+    val floatPhase = 0f
     val scope = rememberCoroutineScope()
     val bounce = remember { Animatable(1f) }
     val lift = remember { Animatable(0f) }
@@ -227,16 +213,7 @@ fun NewYearGhastlyStage(
     modifier: Modifier = Modifier,
     height: Dp = 236.dp
 ) {
-    val transition = rememberInfiniteTransition(label = "nyStage")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(16000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "nyStagePhase"
-    )
+    val phase = 0f
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -759,16 +736,7 @@ fun GlobalSnowfallOverlay(
     flakeCount: Int = 68
 ) {
     if (!enabled) return
-    val transition = rememberInfiniteTransition(label = "globalSnowfall")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "globalSnowfallPhase"
-    )
+    val phase = 0f
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -881,16 +849,7 @@ fun TopGarlandBar(
     bulbCount: Int = 11,
     height: Dp = 20.dp
 ) {
-    val transition = rememberInfiniteTransition(label = "topGarland")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "topGarlandPhase"
-    )
+    val phase = 0f
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -1047,16 +1006,7 @@ fun NewYearHatReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
 
 @Composable
 fun GlowingIcicleReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
-    val transition = rememberInfiniteTransition(label = "icicleGlow")
-    val glow by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1300, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "icicleGlowAlpha"
-    )
+    val glow = 0.78f
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension
         val k = s / 100f
@@ -1121,16 +1071,7 @@ fun GlowingIcicleReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
 
 @Composable
 fun MiniGarlandReward(modifier: Modifier = Modifier, size: Dp = 72.dp) {
-    val transition = rememberInfiniteTransition(label = "miniGarland")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "miniGarlandPhase"
-    )
+    val phase = 0f
     Canvas(modifier = modifier.size(size)) {
         val unit = this.size.minDimension / 100f
         fun wireY(t: Float): Float =
@@ -1314,16 +1255,7 @@ fun WinterCardDecor(
     modifier: Modifier = Modifier
 ) {
     if (theme == WinterTheme.NONE) return
-    val transition = rememberInfiniteTransition(label = "winterCardDecor")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "winterCardDecorPhase"
-    )
+    val phase = 0f
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
