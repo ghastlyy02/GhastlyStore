@@ -32,8 +32,8 @@ android {
         applicationId = "com.ghastlystore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.0.5"
+        versionCode = 23
+        versionName = "1.0.6"
 
         buildConfigField("String", "SUPABASE_URL", "\"${secret("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${secret("SUPABASE_ANON_KEY")}\"")

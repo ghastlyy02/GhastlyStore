@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,15 +67,25 @@ fun InlineVideoPlayer(
     }
 
     val context = LocalContext.current
-    // Настройка «Медиа и видео»: автозапуск сохраняется в LocalPrefs.
-    val autoplay = autoPlay || LocalPrefs.videoAutoplay(context)
+    // Настройки «Медиа и видео»: автозапуск, звук и экономия трафика.
+    val dataSaver = LocalPrefs.videoDataSaver(context)
+    val autoplay = !dataSaver && (autoPlay || LocalPrefs.videoAutoplay(context))
+    val soundEnabled = LocalPrefs.videoSound(context)
     var fullscreen by remember(url) { mutableStateOf(false) }
     val player = remember(context, url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             playWhenReady = autoplay
+            volume = if (soundEnabled) 1f else 0f
         }
+    }
+
+    LaunchedEffect(player, autoplay) {
+        player.playWhenReady = autoplay
+    }
+    LaunchedEffect(player, soundEnabled) {
+        player.volume = if (soundEnabled) 1f else 0f
     }
 
     DisposableEffect(player) {

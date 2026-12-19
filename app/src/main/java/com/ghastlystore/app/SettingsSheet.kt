@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -68,6 +69,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -139,6 +141,8 @@ fun AppSettingsSheet(state: StoreState) {
     var confirmLogout by remember { mutableStateOf(false) }
     var appearanceOpen by remember { mutableStateOf(false) }
     var creatorOpen by remember { mutableStateOf(false) }
+    var cacheOpen by remember { mutableStateOf(false) }
+    var mediaOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var avatarOpen by remember { mutableStateOf(false) }
     var passwordOpen by remember { mutableStateOf(false) }
@@ -156,6 +160,8 @@ fun AppSettingsSheet(state: StoreState) {
     val clearNestedOverlays = {
         appearanceOpen = false
         creatorOpen = false
+        cacheOpen = false
+        mediaOpen = false
         clearTransientModals()
     }
 
@@ -200,15 +206,7 @@ fun AppSettingsSheet(state: StoreState) {
         clearTransientModals()
     }
 
-    var autoplay by remember { mutableStateOf(LocalPrefs.videoAutoplay(context)) }
-    var cacheBytes by remember { mutableStateOf(-1L) }
-    var cacheBusy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        cacheBytes = withContext(Dispatchers.IO) { cacheSizeBytes(context) }
-    }
-
-    val sheetContainer = MaterialTheme.colorScheme.surfaceContainerLowest
+    val sheetContainer = MaterialTheme.colorScheme.surfaceContainerLow
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -216,7 +214,7 @@ fun AppSettingsSheet(state: StoreState) {
             state.closeAppSettings()
         },
         sheetState = sheetState,
-        dragHandle = null,
+        dragHandle = { PixelSheetDragHandle() },
         containerColor = sheetContainer,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
@@ -229,6 +227,8 @@ fun AppSettingsSheet(state: StoreState) {
                 state.updateDialogOpen -> state.updateDialogOpen = false
                 appearanceOpen -> appearanceOpen = false
                 creatorOpen -> creatorOpen = false
+                cacheOpen -> cacheOpen = false
+                mediaOpen -> mediaOpen = false
                 else -> hideThenClose {}
             }
         }
@@ -241,6 +241,16 @@ fun AppSettingsSheet(state: StoreState) {
             CreatorPanelPage(
                 state = state,
                 onBack = { creatorOpen = false }
+            )
+        } else if (cacheOpen) {
+            CacheSettingsPage(
+                state = state,
+                onBack = { cacheOpen = false }
+            )
+        } else if (mediaOpen) {
+            MediaSettingsPage(
+                state = state,
+                onBack = { mediaOpen = false }
             )
         } else {
         Column(
@@ -292,24 +302,8 @@ fun AppSettingsSheet(state: StoreState) {
                 updateAvailable = state.updateAvailable,
                 onAppearance = { appearanceOpen = true },
                 onAvatar = { avatarOpen = true },
-                onClearCache = {
-                    if (!cacheBusy) {
-                        cacheBusy = true
-                        scope.launch {
-                            val freed = withContext(Dispatchers.IO) { clearAppCache(context) }
-                            cacheBytes = withContext(Dispatchers.IO) { cacheSizeBytes(context) }
-                            cacheBusy = false
-                            state.toast("Очищено ${formatSize(freed)}")
-                        }
-                    }
-                },
-                onToggleAutoplay = {
-                    autoplay = !autoplay
-                    LocalPrefs.setVideoAutoplay(context, autoplay)
-                    state.toast(
-                        if (autoplay) "Видео запускается автоматически" else "Автозапуск видео выключен"
-                    )
-                },
+                onCache = { cacheOpen = true },
+                onMedia = { mediaOpen = true },
                 onGiftShop = { hideThenClose { state.openGiftShop() } },
                 onNyEvent = { hideThenClose { state.openNyEvent() } },
                 onFunZone = { hideThenClose { state.openFunZone() } },
@@ -337,7 +331,7 @@ fun AppSettingsSheet(state: StoreState) {
                 )
                 SettingsMenuRow(
                     icon = Icons.Rounded.Apps,
-                    title = "О приложении",
+                    title = "О GhastlyStore",
                     subtitle = "GhastlyStore v${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}",
                     shape = segmentedCardShape(2, 3),
                     onClick = { aboutOpen = true }
@@ -390,6 +384,7 @@ fun AppSettingsSheet(state: StoreState) {
     if (aboutOpen) {
         AlertDialog(
             onDismissRequest = { aboutOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
             title = { Text("GhastlyStore", fontWeight = FontWeight.ExtraBold) },
             text = {
@@ -471,7 +466,7 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        color = c.surfaceContainerLow
+        color = c.surfaceContainerHigh
     ) {
     Row(
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -527,24 +522,24 @@ private fun SettingsMenuRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = c.surfaceContainerLow
+        color = c.surfaceContainerHigh
     ) {
     Row(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(40.dp)
+                .clip(CircleShape)
                 .background(c.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = c.primary,
-                modifier = Modifier.size(19.dp)
+                tint = c.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -687,7 +682,7 @@ private fun CreatorEntry(onOpen: () -> Unit) {
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerLow,
+        color = c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
         Row(
@@ -911,7 +906,7 @@ private fun ThemePaletteCard(
     modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
-    val cardBackground = if (selected) c.primaryContainer else c.surfaceContainerLow
+    val cardBackground = if (selected) c.primaryContainer else c.surfaceContainerHigh
     val titleColor = c.onSurface
     Surface(
         onClick = onClick,
@@ -1239,6 +1234,335 @@ private fun StyleChip(
     }
 }
 
+// ---------------------------------------------------------- подстраницы
+
+@Composable
+private fun SettingsSubpageHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ExpressiveIconBubble(
+            icon = Icons.Rounded.ArrowBack,
+            contentDescription = "Назад",
+            onClick = onBack
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = c.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingText: String,
+    shape: Shape,
+    busy: Boolean = false,
+    onClick: () -> Unit
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = c.surfaceContainerHigh,
+        contentColor = c.onSurface
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(c.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = c.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = c.primary
+                )
+            } else {
+                Text(
+                    text = trailingText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = c.primary,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CacheSettingsPage(state: StoreState, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = state.context
+    val scope = rememberCoroutineScope()
+    var dataBytes by remember { mutableStateOf(-1L) }
+    var apkBytes by remember { mutableStateOf(-1L) }
+    var cacheBusy by remember { mutableStateOf(false) }
+    var apkBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val sizes = withContext(Dispatchers.IO) {
+            dataCacheSizeBytes(context) to apkCacheSizeBytes(context)
+        }
+        dataBytes = sizes.first
+        apkBytes = sizes.second
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .blockSheetDrag()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 30.dp)
+    ) {
+        SettingsSubpageHeader(
+            title = "Кэш и память",
+            subtitle = "Coil, временные файлы и скачанные APK",
+            onBack = onBack
+        )
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(
+            title = "Память приложения",
+            subtitle = "Реальный размер файлов в кэше"
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SettingsActionRow(
+                icon = Icons.Rounded.Delete,
+                title = "Очистить кэш",
+                subtitle = "Coil, изображения и временные данные",
+                trailingText = if (dataBytes < 0L) "…" else formatSize(dataBytes),
+                shape = segmentedCardShape(0, 2),
+                busy = cacheBusy,
+                onClick = {
+                    if (!cacheBusy) {
+                        cacheBusy = true
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) {
+                                clearDataCache(context)
+                            }
+                            dataBytes = withContext(Dispatchers.IO) {
+                                dataCacheSizeBytes(context)
+                            }
+                            cacheBusy = false
+                            if (freed > 0L) {
+                                TopStatusManager.success(
+                                    title = "Кэш очищен",
+                                    subtitle = "Освобождено ${formatSize(freed)}"
+                                )
+                            } else {
+                                TopStatusManager.show(
+                                    title = "Кэш уже пуст",
+                                    subtitle = "Временных файлов нет",
+                                    kind = TopStatusKind.INFO
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+            SettingsActionRow(
+                icon = Icons.Rounded.Download,
+                title = "Очистить APK",
+                subtitle = "Скачанные установщики обновлений",
+                trailingText = if (apkBytes < 0L) "…" else formatSize(apkBytes),
+                shape = segmentedCardShape(1, 2),
+                busy = apkBusy,
+                onClick = {
+                    if (!apkBusy) {
+                        apkBusy = true
+                        scope.launch {
+                            val freed = withContext(Dispatchers.IO) {
+                                clearApkCache(context)
+                            }
+                            apkBytes = withContext(Dispatchers.IO) {
+                                apkCacheSizeBytes(context)
+                            }
+                            apkBusy = false
+                            if (freed > 0L) {
+                                TopStatusManager.success(
+                                    title = "APK очищены",
+                                    subtitle = "Освобождено ${formatSize(freed)}"
+                                )
+                            } else {
+                                TopStatusManager.show(
+                                    title = "Скачанных APK нет",
+                                    subtitle = "Очищать нечего",
+                                    kind = TopStatusKind.INFO
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Очистка кэша не удаляет аккаунт, настройки, посты и скачанные APK.",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        val totalBytes = if (dataBytes >= 0L && apkBytes >= 0L) dataBytes + apkBytes else -1L
+        Text(
+            text = if (totalBytes >= 0L) {
+                "Всего занято кэшем: ${formatSize(totalBytes)}"
+            } else {
+                "Подсчитываем занятое место…"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = c.primary
+        )
+    }
+}
+
+@Composable
+private fun MediaSettingsPage(state: StoreState, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = state.context
+    var autoplay by remember { mutableStateOf(LocalPrefs.videoAutoplay(context)) }
+    var sound by remember { mutableStateOf(LocalPrefs.videoSound(context)) }
+    var dataSaver by remember { mutableStateOf(LocalPrefs.videoDataSaver(context)) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .blockSheetDrag()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 30.dp)
+    ) {
+        SettingsSubpageHeader(
+            title = "Медиа и видео",
+            subtitle = "Автозапуск, звук и экономия трафика",
+            onBack = onBack
+        )
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(
+            title = "Видео в ленте",
+            subtitle = "Применяется сразу ко всем встроенным плеерам"
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            ExpressiveToggleRow(
+                checked = autoplay,
+                onCheckedChange = { enabled ->
+                    autoplay = enabled
+                    LocalPrefs.setVideoAutoplay(context, enabled)
+                    TopStatusManager.success(
+                        title = "Автозапуск видео",
+                        subtitle = if (enabled) "Включён" else "Выключен"
+                    )
+                },
+                icon = Icons.Rounded.PlayCircle,
+                title = "Автозапуск видео в ленте",
+                subtitle = if (dataSaver) {
+                    "Сейчас отключён экономией трафика"
+                } else {
+                    "Ролики запускаются сразу при прокрутке"
+                },
+                shape = segmentedCardShape(0, 3)
+            )
+            ExpressiveToggleRow(
+                checked = sound,
+                onCheckedChange = { enabled ->
+                    sound = enabled
+                    LocalPrefs.setVideoSound(context, enabled)
+                    TopStatusManager.success(
+                        title = "Звук видео",
+                        subtitle = if (enabled) "Включён" else "Выключен"
+                    )
+                },
+                icon = Icons.Rounded.VolumeUp,
+                title = "Воспроизводить со звуком",
+                subtitle = if (sound) "Звук включён" else "Видео воспроизводится без звука",
+                shape = segmentedCardShape(1, 3)
+            )
+            ExpressiveToggleRow(
+                checked = dataSaver,
+                onCheckedChange = { enabled ->
+                    dataSaver = enabled
+                    LocalPrefs.setVideoDataSaver(context, enabled)
+                    TopStatusManager.success(
+                        title = "Экономия трафика",
+                        subtitle = if (enabled) "Включена" else "Выключена"
+                    )
+                },
+                icon = Icons.Rounded.DataSaverOn,
+                title = "Экономия трафика",
+                subtitle = "Отключает автозапуск видео в ленте",
+                shape = segmentedCardShape(2, 3)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Настройки сохраняются на устройстве и действуют в ленте и новостях.",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.onSurfaceVariant
+        )
+    }
+}
+
 // -------------------------------------------------------------- плитки
 
 @Composable
@@ -1246,8 +1570,8 @@ private fun SettingsGrid(
     updateAvailable: Boolean,
     onAppearance: () -> Unit,
     onAvatar: () -> Unit,
-    onClearCache: () -> Unit,
-    onToggleAutoplay: () -> Unit,
+    onCache: () -> Unit,
+    onMedia: () -> Unit,
     onGiftShop: () -> Unit,
     onNyEvent: () -> Unit,
     onFunZone: () -> Unit,
@@ -1306,7 +1630,7 @@ private fun SettingsGrid(
                 modifier = Modifier
                     .weight(1f)
                     .height(114.dp),
-                onClick = onClearCache
+                onClick = onCache
             )
             SettingsTile(
                 title = "Медиа и видео",
@@ -1314,7 +1638,7 @@ private fun SettingsGrid(
                 modifier = Modifier
                     .weight(1f)
                     .height(114.dp),
-                onClick = onToggleAutoplay
+                onClick = onMedia
             )
         }
         Row(
@@ -1356,7 +1680,7 @@ private fun SettingsTile(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerLow
+        color = c.surfaceContainerHigh
     ) {
         Box(
             modifier = Modifier
@@ -2183,7 +2507,7 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
         onDismissRequest = onClose,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = c.surfaceContainerLowest,
+        containerColor = c.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -2222,7 +2546,7 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(c.surfaceContainerLow)
+                    .background(c.surfaceContainerHigh)
                     .padding(vertical = 22.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -2260,7 +2584,7 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
                         },
                         modifier = Modifier.width(68.dp),
                         shape = RoundedCornerShape(18.dp),
-                        color = if (selected) c.primaryContainer else c.surfaceContainerLow
+                        color = if (selected) c.primaryContainer else c.surfaceContainerHigh
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -2306,6 +2630,7 @@ private fun PasswordDialog(state: StoreState, onClose: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
         title = { Text("Пароль и аккаунт", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -2368,12 +2693,17 @@ private fun PasswordDialog(state: StoreState, onClose: () -> Unit) {
 
 // ---------------------------------------------------------------- кэш
 
-private fun cacheSizeBytes(context: Context): Long {
-    var total = sizeOf(context.cacheDir)
-    val apkCache = File(context.cacheDir, "apk")
-    if (apkCache.exists()) total += sizeOf(apkCache)
-    return total
+private fun dataCacheSizeBytes(context: Context): Long {
+    val apkPath = File(context.cacheDir, "apk").absolutePath
+    val children = context.cacheDir.listFiles() ?: return 0L
+    return children.filter { it.absolutePath != apkPath }.sumOf { sizeOf(it) }
 }
+
+private fun apkCacheSizeBytes(context: Context): Long =
+    sizeOf(File(context.cacheDir, "apk"))
+
+private fun cacheSizeBytes(context: Context): Long =
+    dataCacheSizeBytes(context) + apkCacheSizeBytes(context)
 
 private fun sizeOf(file: File?): Long {
     if (file == null || !file.exists()) return 0L
@@ -2384,22 +2714,31 @@ private fun sizeOf(file: File?): Long {
     return total
 }
 
-private fun clearAppCache(context: Context): Long {
-    val targets = listOf(
-        context.cacheDir,
-        File(context.cacheDir, "apk"),
-        File(context.cacheDir, "image_cache")
-    )
+private fun clearDataCache(context: Context): Long {
+    val apkPath = File(context.cacheDir, "apk").absolutePath
+    val children = context.cacheDir.listFiles() ?: return 0L
     var freed = 0L
-    targets.forEach { dir ->
-        val children = dir.listFiles() ?: return@forEach
-        children.forEach { child ->
+    children.forEach { child ->
+        if (child.absolutePath != apkPath) {
             freed += sizeOf(child)
             runCatching { child.deleteRecursively() }
         }
     }
     return freed
 }
+
+private fun clearApkCache(context: Context): Long {
+    val children = File(context.cacheDir, "apk").listFiles() ?: return 0L
+    var freed = 0L
+    children.forEach { child ->
+        freed += sizeOf(child)
+        runCatching { child.deleteRecursively() }
+    }
+    return freed
+}
+
+private fun clearAppCache(context: Context): Long =
+    clearDataCache(context) + clearApkCache(context)
 
 private fun formatSize(bytes: Long): String {
     if (bytes <= 0L) return "0 МБ"
@@ -2426,7 +2765,7 @@ private fun PromoCard(state: StoreState) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerLow
+        color = c.surfaceContainerHigh
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

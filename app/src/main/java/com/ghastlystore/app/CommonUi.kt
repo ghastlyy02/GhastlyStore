@@ -305,7 +305,7 @@ fun ExpressiveToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(c.surfaceContainerLow)
+            .background(c.surfaceContainerHigh)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

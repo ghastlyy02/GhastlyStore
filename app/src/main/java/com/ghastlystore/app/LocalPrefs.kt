@@ -30,6 +30,8 @@ object LocalPrefs {
     private const val KEY_SEEN_BADGES = "seen_badges"
     private const val KEY_AVATAR_SYNCED = "avatar_synced"
     private const val KEY_VIDEO_AUTOPLAY = "video_autoplay"
+    private const val KEY_VIDEO_SOUND = "video_sound"
+    private const val KEY_VIDEO_DATA_SAVER = "video_data_saver"
     private const val KEY_APP_ICON = "app_icon_alias"
     private const val KEY_SNOWFALL = "new_year_snowfall"
     private const val KEY_NY_TOKENS = "ny_tokens"
@@ -121,6 +123,22 @@ object LocalPrefs {
 
     fun setVideoAutoplay(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_VIDEO_AUTOPLAY, enabled).apply()
+    }
+
+    /** Звук встроенных видео; по умолчанию включён. */
+    fun videoSound(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VIDEO_SOUND, true)
+
+    fun setVideoSound(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VIDEO_SOUND, enabled).apply()
+    }
+
+    /** Экономия трафика: отключает автозапуск и лишнюю загрузку видео. */
+    fun videoDataSaver(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VIDEO_DATA_SAVER, false)
+
+    fun setVideoDataSaver(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VIDEO_DATA_SAVER, enabled).apply()
     }
 
     // ---------- чаты ----------

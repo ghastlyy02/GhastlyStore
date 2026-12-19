@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -59,11 +60,11 @@ fun KonataOverlay() {
     val spritePx = with(density) { spriteDp.toPx() }
     val walkSpeed = with(density) { 72.dp.toPx() }
     val stepPx = with(density) { 26.dp.toPx() }
-    val ampPx = with(density) { 7.dp.toPx() }
-    val waveLenPx = with(density) { 210.dp.toPx() }
+    val ampPx = with(density) { 3.dp.toPx() }
+    val waveLenPx = with(density) { 24.dp.toPx() }
     val bottomInset = with(density) { 7.dp.toPx() }
-    val strokeMain = with(density) { 1.dp.toPx() }
-    val floorColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val strokeMain = with(density) { 2.5.dp.toPx() }
+    val floorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
 
     val body = remember { KonataBody() }
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -361,7 +362,7 @@ private fun flyStep(
     }
 }
 
-/** Волна из плавных сегментов: линия «дышит» и бежит вместе с фазой. */
+/** Выразительная волнистая линия Pixel M3 Expressive: гладкие кривые cubicTo. */
 private fun DrawScope.drawKonataWave(
     baseline: Float,
     phase: Float,
@@ -372,29 +373,32 @@ private fun DrawScope.drawKonataWave(
 ) {
     if (size.width <= 0f) return
     val path = Path()
-    val step = 7f
+    val k = 2f * PI.toFloat() / wavelength.coerceAtLeast(1f)
+    fun yAt(x: Float): Float = baseline - amp * sin(k * x + phase)
+    fun slopeAt(x: Float): Float = -amp * k * cos(k * x + phase)
+
+    val step = (wavelength / 4f).coerceAtLeast(2f)
     var x = -step
-    var first = true
+    var y = yAt(x)
+    path.moveTo(x, y)
     while (x <= size.width + step) {
-        val y = konataWaveY(x, phase, amp, wavelength, baseline)
-        if (first) {
-            path.moveTo(x, y)
-            first = false
-        } else {
-            path.lineTo(x, y)
-        }
-        x += step
+        val nextX = x + step
+        val nextY = yAt(nextX)
+        val handle = step / 3f
+        path.cubicTo(
+            x + handle,
+            y + slopeAt(x) * handle,
+            nextX - handle,
+            nextY - slopeAt(nextX) * handle,
+            nextX,
+            nextY
+        )
+        x = nextX
+        y = nextY
     }
     drawPath(
         path = path,
         color = color,
         style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    )
-    // Светлая точка-«камушек» на гребне для живости.
-    val dotX = ((size.width * 0.18f) + ((phase * 40f) % (size.width * 0.6f)))
-    drawCircle(
-        color = color.copy(alpha = 0.35f),
-        radius = strokeWidth * 1.4f,
-        center = Offset(dotX, konataWaveY(dotX, phase, amp, wavelength, baseline))
     )
 }
