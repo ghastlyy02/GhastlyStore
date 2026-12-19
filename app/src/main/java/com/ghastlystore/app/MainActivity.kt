@@ -11,8 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -889,12 +890,20 @@ private fun BottomTab(
     val haptic = LocalHapticFeedback.current
     val iconScale = remember { Animatable(1f) }
     val pillWidth by animateDpAsState(
-        targetValue = if (selected) 64.dp else 20.dp,
-        animationSpec = tween(
-            durationMillis = 310,
-            easing = FastOutSlowInEasing
+        targetValue = if (selected) 64.dp else 0.dp,
+        animationSpec = spring<Dp>(
+            dampingRatio = 0.65f,
+            stiffness = 240f
         ),
         label = "bottomNavPillWidth"
+    )
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring<Float>(
+            dampingRatio = 0.65f,
+            stiffness = 240f
+        ),
+        label = "bottomNavPillAlpha"
     )
 
     LaunchedEffect(pressed) {
@@ -940,6 +949,9 @@ private fun BottomTab(
                 modifier = Modifier
                     .width(pillWidth)
                     .height(32.dp)
+                    .graphicsLayer {
+                        alpha = if (selected) pillAlpha else 0f
+                    }
                     .clip(CircleShape)
                     .background(
                         if (selected) {

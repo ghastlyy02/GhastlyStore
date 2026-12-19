@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -2043,34 +2044,14 @@ private fun AvatarSection(
         }
 
         Spacer(Modifier.height(14.dp))
-        Surface(
-            shape = SmallShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Вращение формы аватарки",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Фигура плавно вращается, фото остаётся ровным",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = profile.rotateAvatarShape,
-                    onCheckedChange = { state.toggleAvatarRotation(it) }
-                )
-            }
-        }
+        ExpressiveToggleRow(
+            checked = profile.rotateAvatarShape,
+            onCheckedChange = { state.toggleAvatarRotation(it) },
+            icon = Icons.Rounded.Refresh,
+            title = "Вращение формы аватарки",
+            subtitle = "Фигура плавно вращается, фото остаётся ровным",
+            shape = segmentedCardShape(0, 1)
+        )
 
         if (profile.avatarFrame == "ghost") {
             Spacer(Modifier.height(12.dp))

@@ -11,7 +11,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -42,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -80,10 +83,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -243,6 +248,234 @@ fun Modifier.pixelSpringMorph(
                 .coerceIn(0f, restCorner)
             shape = RoundedCornerShape(corner.toDp())
             clip = true
+        }
+    }
+}
+
+/**
+ * Форма элемента сегментированного списка Pixel: верхняя карточка
+ * скруглена сверху на 24dp, нижняя снизу, внутренние углы — 6dp.
+ */
+fun segmentedCardShape(index: Int, count: Int): Shape = when {
+    count <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(
+        topStart = 24.dp,
+        topEnd = 24.dp,
+        bottomStart = 6.dp,
+        bottomEnd = 6.dp
+    )
+    index == count - 1 -> RoundedCornerShape(
+        topStart = 6.dp,
+        topEnd = 6.dp,
+        bottomStart = 24.dp,
+        bottomEnd = 24.dp
+    )
+    else -> RoundedCornerShape(6.dp)
+}
+
+/**
+ * Строка-тумблер в стиле Material 3 Expressive / ttcuz:
+ * слева иконка-подложка 40dp, которая при включении пружинисто
+ * поворачивается на 90° и морфирует из идеального круга в мягкую
+ * 10-волновую «печеньку», а сама иконка остаётся ровной.
+ * Справа — пружинный Pixel-тумблер с векторной галочкой.
+ */
+@Composable
+fun ExpressiveToggleRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(24.dp)
+) {
+    val c = MaterialTheme.colorScheme
+    val morphSpring = spring<Float>(dampingRatio = 0.55f, stiffness = 260f)
+    val morph by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = morphSpring,
+        label = "toggleCookieMorph"
+    )
+    val rotation by animateFloatAsState(
+        targetValue = if (checked) 90f else 0f,
+        animationSpec = morphSpring,
+        label = "toggleCookieRotation"
+    )
+    val colorMix = morph.coerceIn(0f, 1f)
+    val interaction = remember { MutableInteractionSource() }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.surfaceContainerLow)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled
+            ) { onCheckedChange(!checked) },
+        shape = shape,
+        color = Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { rotationZ = rotation }
+                ) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val baseRadius = minOf(size.width, size.height) * 0.45f
+                    val samples = 80
+                    val wavePath = Path()
+                    for (i in 0..samples) {
+                        val angle = (i.toFloat() / samples.toFloat()) * (2f * PI.toFloat())
+                        val wave = 1f + morph * 0.085f * sin(10f * angle)
+                        val radius = baseRadius * wave
+                        val x = center.x + cos(angle) * radius
+                        val y = center.y + sin(angle) * radius
+                        if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                    }
+                    wavePath.close()
+                    drawPath(
+                        path = wavePath,
+                        color = lerp(c.surfaceContainerHighest, c.secondaryContainer, colorMix)
+                    )
+                    if (colorMix > 0.02f) {
+                        val chip = c.onSecondaryContainer.copy(alpha = 0.24f * colorMix)
+                        val chipRadius = baseRadius * 0.075f
+                        drawCircle(
+                            color = chip,
+                            radius = chipRadius,
+                            center = Offset(
+                                center.x - baseRadius * 0.32f,
+                                center.y - baseRadius * 0.20f
+                            )
+                        )
+                        drawCircle(
+                            color = chip,
+                            radius = chipRadius,
+                            center = Offset(
+                                center.x + baseRadius * 0.25f,
+                                center.y - baseRadius * 0.30f
+                            )
+                        )
+                        drawCircle(
+                            color = chip,
+                            radius = chipRadius,
+                            center = Offset(
+                                center.x + baseRadius * 0.05f,
+                                center.y + baseRadius * 0.30f
+                            )
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = lerp(c.onSurfaceVariant, c.onSecondaryContainer, colorMix),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            ExpressivePixelSwitch(
+                checked = checked,
+                enabled = enabled
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressivePixelSwitch(
+    checked: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val c = MaterialTheme.colorScheme
+    val switchSpring = spring<Float>(dampingRatio = 0.58f, stiffness = 290f)
+    val thumbSpring = spring<Dp>(dampingRatio = 0.58f, stiffness = 290f)
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = switchSpring,
+        label = "expressiveSwitchProgress"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 24.dp else 4.dp,
+        animationSpec = thumbSpring,
+        label = "expressiveSwitchOffset"
+    )
+    val thumbSize by animateDpAsState(
+        targetValue = if (checked) 24.dp else 16.dp,
+        animationSpec = thumbSpring,
+        label = "expressiveSwitchThumb"
+    )
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .size(width = 52.dp, height = 32.dp)
+            .clip(CircleShape)
+            .background(
+                lerp(
+                    c.surfaceContainerHighest,
+                    c.primary,
+                    if (enabled) clamped else clamped * 0.4f
+                )
+            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = thumbOffset)
+                .size(thumbSize)
+                .clip(CircleShape)
+                .background(lerp(c.onSurfaceVariant, c.onPrimary, clamped)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = c.onPrimary,
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        alpha = clamped
+                        val iconScale = 0.55f + 0.45f * clamped
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
         }
     }
 }
