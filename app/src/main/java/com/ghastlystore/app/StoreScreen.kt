@@ -2,6 +2,9 @@ package com.ghastlystore.app
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -271,18 +274,24 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
         Row(modifier = Modifier.padding(4.dp)) {
             listOf(true to "Ghastly", false to "Все").forEach { (official, label) ->
                 val selected = official == ghastlyOnly
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val active = selected || pressed
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(CircleShape)
+                        .pixelSpringMorph(interaction)
                         .background(
-                            if (selected) {
+                            if (active) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 Color.Transparent
                             }
                         )
-                        .springClick { onChange(official) }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) { onChange(official) }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -290,7 +299,7 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
+                        color = if (active) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -311,12 +320,16 @@ private fun SectionFilterChip(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (StoreKind?) -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box {
         Row(
             modifier = Modifier
-                .clip(CircleShape)
+                .pixelSpringMorph(interaction)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .springClick { onExpandedChange(true) }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null
+                ) { onExpandedChange(true) }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

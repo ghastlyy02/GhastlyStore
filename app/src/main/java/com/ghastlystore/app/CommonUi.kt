@@ -10,7 +10,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -79,6 +78,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,11 +90,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -149,38 +150,68 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
 }
 
 /**
- * Фирменный морфинг Google Pixel: капсула/круг на нажатии пружинно
- * превращается в мягкий скруглённый квадрат и уменьшается до 0.95.
+ * Фирменный импульсный морфинг Google Pixel: капсула/круг при любом,
+ * даже самом коротком тапе упруго сжимается в мягкий скруглённый квадрат,
+ * на мгновение замирает и с живой пружиной отскакивает обратно.
  *
- * Скругление и масштаб читаются внутри `graphicsLayer`, поэтому
- * анимация не вызывает рекомпозицию соседних карточек.
+ * Скругление и масштаб считаются внутри `graphicsLayer`, поэтому
+ * анимация не вызывает рекомпозицию соседних карточек и держит 120 FPS.
  */
 fun Modifier.pixelSpringMorph(
     interactionSource: MutableInteractionSource,
     isCircle: Boolean = false
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "pixelMorphScale"
-    )
-    val cornerPercent by animateFloatAsState(
-        targetValue = if (pressed) {
-            if (isCircle) 32f else 26f
-        } else {
-            50f
-        },
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "pixelMorphCorner"
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            shape = RoundedCornerShape(percent = cornerPercent.roundToInt())
+    val scale = remember { Animatable(1f) }
+    val morph = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var impulseJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(pressed) {
+        if (!pressed) return@LaunchedEffect
+        impulseJob?.cancel()
+        impulseJob = scope.launch {
+            coroutineScope {
+                launch {
+                    scale.animateTo(
+                        targetValue = 0.93f,
+                        animationSpec = tween(durationMillis = 90)
+                    )
+                }
+                launch {
+                    morph.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 90)
+                    )
+                }
+            }
+            // Короткая фиксация формы, чтобы даже быстрый тап успел
+            // показать превращение в мягкий квадрат.
+            delay(110)
+            val elastic = spring<Float>(dampingRatio = 0.52f, stiffness = 350f)
+            coroutineScope {
+                launch { scale.animateTo(1f, animationSpec = elastic) }
+                launch { morph.animateTo(0f, animationSpec = elastic) }
+            }
+        }
+    }
+
+    this.graphicsLayer {
+        val pressAmount = morph.value
+        scaleX = scale.value
+        scaleY = scale.value
+        val minSide = minOf(size.width, size.height)
+        if (minSide > 0f) {
+            val restCorner = minSide / 2f
+            val pressedCorner = (if (isCircle) 11.dp else 13.dp)
+                .toPx()
+                .coerceAtMost(restCorner)
+            val corner = (restCorner + (pressedCorner - restCorner) * pressAmount)
+                .coerceIn(0f, restCorner)
+            shape = RoundedCornerShape(corner.toDp())
             clip = true
         }
+    }
 }
 
 /** Нажатие с мягкой пружиной для премиальных карточек. */
@@ -1309,12 +1340,6 @@ fun ExpressiveIconBubble(
 ) {
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateFloatAsState(
-        targetValue = if (pressed) 32f else 50f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "iconBubbleMorph"
-    )
     Surface(
         modifier = modifier
             .size(40.dp)
@@ -1325,7 +1350,7 @@ fun ExpressiveIconBubble(
                 indication = null,
                 onClick = onClick
             ),
-        shape = RoundedCornerShape(percent = corner.roundToInt()),
+        shape = RectangleShape,
         color = c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {

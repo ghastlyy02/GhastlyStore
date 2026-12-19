@@ -92,6 +92,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
@@ -2202,13 +2203,18 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            val attachInteraction = remember { MutableInteractionSource() }
             Surface(
-                shape = CircleShape,
+                shape = RectangleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(46.dp)
-                    .springClick {
+                    .pixelSpringMorph(attachInteraction, isCircle = true)
+                    .clickable(
+                        interactionSource = attachInteraction,
+                        indication = null
+                    ) {
                         if (!state.messageUploading) pickPhoto.launch("image/*")
                     }
             ) {
@@ -2248,8 +2254,9 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 )
             )
             Spacer(Modifier.width(8.dp))
+            val sendInteraction = remember { MutableInteractionSource() }
             Surface(
-                shape = CircleShape,
+                shape = RectangleShape,
                 color = if (canSend) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -2262,7 +2269,11 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 },
                 modifier = Modifier
                     .size(48.dp)
-                    .springClick {
+                    .pixelSpringMorph(sendInteraction, isCircle = true)
+                    .clickable(
+                        interactionSource = sendInteraction,
+                        indication = null
+                    ) {
                         if (canSend) {
                             state.sendMessage(draft)
                             draft = ""
@@ -2300,11 +2311,18 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
 
 @Composable
 private fun QuickChip(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
-        shape = CircleShape,
+        shape = RectangleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.springClick(onClick)
+        modifier = Modifier
+            .pixelSpringMorph(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
     ) {
         Text(
             text = label,

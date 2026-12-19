@@ -10,8 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,6 +33,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,7 +91,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -818,33 +820,29 @@ private fun SquareIconButton(
 @Composable
 private fun AppBottomBar(state: StoreState) {
     val container = MaterialTheme.colorScheme.surfaceContainer
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .navigationBarsPadding()
+    val contour = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = container,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = BorderStroke(1.dp, contour)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = container,
-            shadowElevation = 2.dp,
-            tonalElevation = 0.dp
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                AppTab.values().forEach { tab ->
-                    BottomTab(
-                        tab = tab,
-                        selected = tab == state.tab,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        state.selectTab(tab)
-                    }
+            AppTab.values().forEach { tab ->
+                BottomTab(
+                    tab = tab,
+                    selected = tab == state.tab,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    state.selectTab(tab)
                 }
             }
         }
@@ -869,26 +867,26 @@ private fun BottomTab(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) {
-            0.94f
-        } else if (selected) {
-            1f
-        } else {
-            0.96f
-        },
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "bottomTabScale"
-    )
-    val background = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
+    val iconScale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    var impulseJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(pressed) {
+        if (!pressed) return@LaunchedEffect
+        impulseJob?.cancel()
+        impulseJob = scope.launch {
+            iconScale.animateTo(0.88f, animationSpec = tween(durationMillis = 80))
+            delay(90)
+            iconScale.animateTo(1.06f, animationSpec = tween(durationMillis = 110))
+            iconScale.animateTo(
+                1f,
+                animationSpec = spring(dampingRatio = 0.52f, stiffness = 350f)
+            )
+        }
     }
-    val foreground = if (selected) {
+
+    val active = selected || pressed
+    val foreground = if (active) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -896,28 +894,39 @@ private fun BottomTab(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(background)
             // Явно без ripple: Material-индикатор на тапе оставлял тёмный след.
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .padding(vertical = 7.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = tabIcon(tab),
-            contentDescription = tab.label,
-            tint = foreground,
-            modifier = Modifier.size(21.dp)
-        )
+        Box(
+            modifier = Modifier
+                .width(54.dp)
+                .height(32.dp)
+                .pixelSpringMorph(interaction)
+                .background(
+                    if (active) MaterialTheme.colorScheme.secondaryContainer
+                    else Color.Transparent
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = tabIcon(tab),
+                contentDescription = tab.label,
+                tint = foreground,
+                modifier = Modifier
+                    .size(21.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale.value
+                        scaleY = iconScale.value
+                    }
+            )
+        }
         Spacer(Modifier.size(2.dp))
         Text(
             text = tab.shortLabel,

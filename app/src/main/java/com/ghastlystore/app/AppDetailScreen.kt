@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +77,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -584,12 +584,15 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                 }
                             }
                             AppActionState.DOWNLOADING -> {
+                                val cancelInteraction = remember { MutableInteractionSource() }
                                 OutlinedButton(
                                     onClick = { state.cancelDownload(app) },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(54.dp),
-                                    shape = CircleShape
+                                        .height(54.dp)
+                                        .pixelSpringMorph(cancelInteraction),
+                                    shape = RectangleShape,
+                                    interactionSource = cancelInteraction
                                 ) {
                                     Text(
                                         text = "Отмена",
@@ -620,12 +623,15 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val deleteInteraction = remember { MutableInteractionSource() }
                                     OutlinedButton(
                                         onClick = { state.uninstallApp(app) },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(54.dp),
-                                        shape = CircleShape
+                                            .height(54.dp)
+                                            .pixelSpringMorph(deleteInteraction),
+                                        shape = RectangleShape,
+                                        interactionSource = deleteInteraction
                                     ) {
                                         Text(
                                             text = "Удалить",
@@ -634,12 +640,6 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                         )
                                     }
                                     val updateInteraction = remember { MutableInteractionSource() }
-                                    val updatePressed by updateInteraction.collectIsPressedAsState()
-                                    val updateCorner by animateFloatAsState(
-                                        targetValue = if (updatePressed) 26f else 50f,
-                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                                        label = "updateButtonMorph"
-                                    )
                                     Button(
                                         onClick = {
                                             if (needsUpdate) {
@@ -652,7 +652,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                             .weight(1f)
                                             .height(54.dp)
                                             .pixelSpringMorph(updateInteraction),
-                                        shape = RoundedCornerShape(percent = updateCorner.roundToInt()),
+                                        shape = RectangleShape,
                                         interactionSource = updateInteraction
                                     ) {
                                         Text(
@@ -666,6 +666,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             AppActionState.FILE_DROP -> {
                                 val wallpaper = app.isWallpaper
                                 val fileName = fileDropName(app, wallpaper)
+                                val fileInteraction = remember { MutableInteractionSource() }
                                 Button(
                                     onClick = {
                                         if (fileBusy) return@Button
@@ -711,8 +712,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(54.dp),
-                                    shape = CircleShape
+                                        .height(54.dp)
+                                        .pixelSpringMorph(fileInteraction),
+                                    shape = RectangleShape,
+                                    interactionSource = fileInteraction
                                 ) {
                                     if (fileBusy) {
                                         CircularProgressIndicator(
@@ -743,19 +746,13 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             }
                             AppActionState.INSTALL -> {
                                 val installInteraction = remember { MutableInteractionSource() }
-                                val installPressed by installInteraction.collectIsPressedAsState()
-                                val installCorner by animateFloatAsState(
-                                    targetValue = if (installPressed) 26f else 50f,
-                                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                                    label = "installButtonMorph"
-                                )
                                 Button(
                                     onClick = { state.requestDownload(app) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(54.dp)
                                         .pixelSpringMorph(installInteraction),
-                                    shape = RoundedCornerShape(percent = installCorner.roundToInt()),
+                                    shape = RectangleShape,
                                     interactionSource = installInteraction,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary

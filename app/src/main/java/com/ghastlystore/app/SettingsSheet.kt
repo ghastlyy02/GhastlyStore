@@ -26,7 +26,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,6 +101,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -124,7 +124,6 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 import kotlin.random.Random
 import kotlin.math.PI
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -578,12 +577,6 @@ private fun SettingsHero(state: StoreState, onClose: () -> Unit) {
 private fun TelegramPill(onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateFloatAsState(
-        targetValue = if (pressed) 26f else 50f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "telegramPillMorph"
-    )
     Surface(
         modifier = Modifier
             .pixelSpringMorph(interaction)
@@ -592,7 +585,7 @@ private fun TelegramPill(onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             ),
-        shape = RoundedCornerShape(percent = corner.roundToInt()),
+        shape = RectangleShape,
         color = c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
@@ -1196,12 +1189,6 @@ private fun StyleChip(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateFloatAsState(
-        targetValue = if (pressed) 26f else 50f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "styleChipMorph"
-    )
     Surface(
         modifier = modifier
             .pixelSpringMorph(interaction)
@@ -1210,7 +1197,7 @@ private fun StyleChip(
                 indication = null,
                 onClick = onClick
             ),
-        shape = RoundedCornerShape(percent = corner.roundToInt()),
+        shape = RectangleShape,
         color = background,
         contentColor = foreground
     ) {
@@ -3194,9 +3181,16 @@ private fun CreatorChip(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Surface(
-        modifier = Modifier.springClick(onClick),
-        shape = PillShape,
+        modifier = Modifier
+            .pixelSpringMorph(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        shape = RectangleShape,
         color = if (active) c.primary else c.surfaceContainerLow,
         contentColor = if (active) c.onPrimary else c.onSurfaceVariant
     ) {

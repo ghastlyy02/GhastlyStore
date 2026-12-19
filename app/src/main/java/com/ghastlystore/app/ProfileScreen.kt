@@ -17,7 +17,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -89,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,7 +107,6 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -539,15 +538,9 @@ private fun ProfileActionBubble(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val interaction = remember { MutableInteractionSource() }
-        val pressed by interaction.collectIsPressedAsState()
-        val corner by animateFloatAsState(
-            targetValue = if (pressed) 26f else 50f,
-            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-            label = "profileActionMorph"
-        )
         Box(contentAlignment = Alignment.TopEnd) {
             Surface(
-                shape = RoundedCornerShape(percent = corner.roundToInt()),
+                shape = RectangleShape,
                 color = container,
                 contentColor = content,
                 modifier = Modifier
@@ -1850,12 +1843,6 @@ fun ProfileSettingsSheet(
                         val selected = selectedSection == section
                         val c = MaterialTheme.colorScheme
                         val interaction = remember { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        val corner by animateFloatAsState(
-                            targetValue = if (pressed) 26f else 50f,
-                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                            label = "profileTabMorph"
-                        )
                         Surface(
                             modifier = Modifier
                                 .pixelSpringMorph(interaction)
@@ -1867,7 +1854,7 @@ fun ProfileSettingsSheet(
                                         state.profileSettingsSection = section
                                     }
                                 ),
-                            shape = RoundedCornerShape(percent = corner.roundToInt()),
+                            shape = RectangleShape,
                             color = if (selected) c.primaryContainer else c.surfaceContainerHigh,
                             contentColor = if (selected) c.onPrimaryContainer else c.onSurfaceVariant
                         ) {
