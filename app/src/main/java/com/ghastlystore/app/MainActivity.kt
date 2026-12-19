@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -99,8 +102,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -886,46 +887,29 @@ private fun BottomTab(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
-    val pillScaleX = remember { Animatable(1f) }
     val iconScale = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
-    var animationJob by remember { mutableStateOf<Job?>(null) }
+    val pillWidth by animateDpAsState(
+        targetValue = if (selected) 64.dp else 20.dp,
+        animationSpec = tween(
+            durationMillis = 310,
+            easing = FastOutSlowInEasing
+        ),
+        label = "bottomNavPillWidth"
+    )
 
     LaunchedEffect(pressed) {
         if (!pressed) return@LaunchedEffect
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        animationJob?.cancel()
-        animationJob = scope.launch {
-            pillScaleX.snapTo(0.25f)
-            coroutineScope {
-                launch {
-                    pillScaleX.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.50f,
-                            stiffness = 380f
-                        )
-                    )
-                }
-                launch {
-                    iconScale.animateTo(
-                        targetValue = 0.84f,
-                        animationSpec = tween(durationMillis = 75)
-                    )
-                    iconScale.animateTo(
-                        targetValue = 1.10f,
-                        animationSpec = tween(durationMillis = 105)
-                    )
-                    iconScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.48f,
-                            stiffness = 340f
-                        )
-                    )
-                }
-            }
+    }
+    LaunchedEffect(selected) {
+        if (!selected) {
+            iconScale.snapTo(1f)
+            return@LaunchedEffect
         }
+        val iconSpring = spring<Float>(dampingRatio = 0.68f, stiffness = 230f)
+        iconScale.animateTo(0.90f, animationSpec = iconSpring)
+        iconScale.animateTo(1.06f, animationSpec = iconSpring)
+        iconScale.animateTo(1f, animationSpec = iconSpring)
     }
 
     val foreground = if (selected) {
@@ -948,15 +932,15 @@ private fun BottomTab(
     ) {
         Box(
             modifier = Modifier
-                .width(54.dp)
+                .requiredWidth(64.dp)
                 .height(32.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { scaleX = pillScaleX.value }
-                    .clip(RoundedCornerShape(16.dp))
+                    .width(pillWidth)
+                    .height(32.dp)
+                    .clip(CircleShape)
                     .background(
                         if (selected) {
                             MaterialTheme.colorScheme.secondaryContainer

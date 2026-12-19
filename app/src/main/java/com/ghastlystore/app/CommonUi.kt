@@ -1,5 +1,7 @@
 package com.ghastlystore.app
 
+import android.os.SystemClock
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +23,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,34 +162,69 @@ fun Modifier.pixelSpringMorph(
     interactionSource: MutableInteractionSource,
     isCircle: Boolean = false
 ): Modifier = composed {
-    val pressed by interactionSource.collectIsPressedAsState()
     val scale = remember { Animatable(1f) }
     val morph = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var impulseJob by remember { mutableStateOf<Job?>(null) }
+    var animationJob by remember { mutableStateOf<Job?>(null) }
+    var pressStartTime by remember { mutableStateOf(0L) }
 
-    LaunchedEffect(pressed) {
-        if (!pressed) return@LaunchedEffect
-        impulseJob?.cancel()
-        impulseJob = scope.launch {
-            coroutineScope {
-                launch {
-                    scale.animateTo(
-                        targetValue = 0.92f,
-                        animationSpec = tween(durationMillis = 85)
-                    )
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    pressStartTime = SystemClock.uptimeMillis()
+                    animationJob?.cancel()
+                    animationJob = scope.launch {
+                        coroutineScope {
+                            launch {
+                                scale.animateTo(
+                                    targetValue = 0.93f,
+                                    animationSpec = tween(durationMillis = 85)
+                                )
+                            }
+                            launch {
+                                morph.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 85)
+                                )
+                            }
+                        }
+                    }
                 }
-                launch {
-                    morph.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 85)
-                    )
+                is PressInteraction.Release,
+                is PressInteraction.Cancel -> {
+                    val elapsed = SystemClock.uptimeMillis() - pressStartTime
+                    animationJob?.cancel()
+                    animationJob = scope.launch {
+                        if (elapsed < 140L) {
+                            // Быстрый тап: сначала гарантированно показываем
+                            // мягкий квадрат, только потом отпускаем форму.
+                            coroutineScope {
+                                launch {
+                                    scale.animateTo(
+                                        targetValue = 0.93f,
+                                        animationSpec = tween(durationMillis = 85)
+                                    )
+                                }
+                                launch {
+                                    morph.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 85)
+                                    )
+                                }
+                            }
+                            delay(50)
+                        }
+                        val elastic = spring<Float>(
+                            dampingRatio = 0.56f,
+                            stiffness = 280f
+                        )
+                        coroutineScope {
+                            launch { scale.animateTo(1f, animationSpec = elastic) }
+                            launch { morph.animateTo(0f, animationSpec = elastic) }
+                        }
+                    }
                 }
-            }
-            val elastic = spring<Float>(dampingRatio = 0.48f, stiffness = 340f)
-            coroutineScope {
-                launch { scale.animateTo(1f, animationSpec = elastic) }
-                launch { morph.animateTo(0f, animationSpec = elastic) }
             }
         }
     }
@@ -200,7 +236,7 @@ fun Modifier.pixelSpringMorph(
         val minSide = minOf(size.width, size.height)
         if (minSide > 0f) {
             val restCorner = minSide / 2f
-            val pressedCorner = (if (isCircle) 14.dp else 16.dp)
+            val pressedCorner = (if (isCircle) 14.dp else 12.dp)
                 .toPx()
                 .coerceAtMost(restCorner)
             val corner = (restCorner + (pressedCorner - restCorner) * pressAmount)
