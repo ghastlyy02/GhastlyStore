@@ -42,6 +42,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Chat
@@ -82,7 +88,9 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +100,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -849,13 +858,22 @@ private fun AppBottomBar(state: StoreState) {
     }
 }
 
-private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
+private fun tabIconFilled(tab: AppTab): ImageVector = when (tab) {
     AppTab.APPS -> Icons.Rounded.Apps
     AppTab.GAMES -> Icons.Rounded.Extension
     AppTab.FEED -> Icons.Rounded.Forum
     AppTab.CHATS -> Icons.Rounded.Chat
     AppTab.NEWS -> Icons.Rounded.Newspaper
     AppTab.PROFILE -> Icons.Rounded.Person
+}
+
+private fun tabIconOutlined(tab: AppTab): ImageVector = when (tab) {
+    AppTab.APPS -> Icons.Outlined.Apps
+    AppTab.GAMES -> Icons.Outlined.Extension
+    AppTab.FEED -> Icons.Outlined.Forum
+    AppTab.CHATS -> Icons.Outlined.Chat
+    AppTab.NEWS -> Icons.Outlined.Newspaper
+    AppTab.PROFILE -> Icons.Outlined.Person
 }
 
 @Composable
@@ -867,26 +885,50 @@ private fun BottomTab(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    val pillScaleX = remember { Animatable(1f) }
     val iconScale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
-    var impulseJob by remember { mutableStateOf<Job?>(null) }
+    var animationJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(pressed) {
         if (!pressed) return@LaunchedEffect
-        impulseJob?.cancel()
-        impulseJob = scope.launch {
-            iconScale.animateTo(0.88f, animationSpec = tween(durationMillis = 80))
-            delay(90)
-            iconScale.animateTo(1.06f, animationSpec = tween(durationMillis = 110))
-            iconScale.animateTo(
-                1f,
-                animationSpec = spring(dampingRatio = 0.52f, stiffness = 350f)
-            )
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        animationJob?.cancel()
+        animationJob = scope.launch {
+            pillScaleX.snapTo(0.25f)
+            coroutineScope {
+                launch {
+                    pillScaleX.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.50f,
+                            stiffness = 380f
+                        )
+                    )
+                }
+                launch {
+                    iconScale.animateTo(
+                        targetValue = 0.84f,
+                        animationSpec = tween(durationMillis = 75)
+                    )
+                    iconScale.animateTo(
+                        targetValue = 1.10f,
+                        animationSpec = tween(durationMillis = 105)
+                    )
+                    iconScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.48f,
+                            stiffness = 340f
+                        )
+                    )
+                }
+            }
         }
     }
 
-    val active = selected || pressed
-    val foreground = if (active) {
+    val foreground = if (selected) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -907,16 +949,24 @@ private fun BottomTab(
         Box(
             modifier = Modifier
                 .width(54.dp)
-                .height(32.dp)
-                .pixelSpringMorph(interaction)
-                .background(
-                    if (active) MaterialTheme.colorScheme.secondaryContainer
-                    else Color.Transparent
-                ),
+                .height(32.dp),
             contentAlignment = Alignment.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { scaleX = pillScaleX.value }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            Color.Transparent
+                        }
+                    )
+            )
             Icon(
-                imageVector = tabIcon(tab),
+                imageVector = if (selected) tabIconFilled(tab) else tabIconOutlined(tab),
                 contentDescription = tab.label,
                 tint = foreground,
                 modifier = Modifier

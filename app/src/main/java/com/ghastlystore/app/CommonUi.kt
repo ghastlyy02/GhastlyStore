@@ -151,8 +151,8 @@ fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
 
 /**
  * Фирменный импульсный морфинг Google Pixel: капсула/круг при любом,
- * даже самом коротком тапе упруго сжимается в мягкий скруглённый квадрат,
- * на мгновение замирает и с живой пружиной отскакивает обратно.
+ * даже самом коротком тапе упруго сжимается в мягкий скруглённый квадрат
+ * и с живой пружиной отскакивает обратно.
  *
  * Скругление и масштаб считаются внутри `graphicsLayer`, поэтому
  * анимация не вызывает рекомпозицию соседних карточек и держит 120 FPS.
@@ -174,21 +174,18 @@ fun Modifier.pixelSpringMorph(
             coroutineScope {
                 launch {
                     scale.animateTo(
-                        targetValue = 0.93f,
-                        animationSpec = tween(durationMillis = 90)
+                        targetValue = 0.92f,
+                        animationSpec = tween(durationMillis = 85)
                     )
                 }
                 launch {
                     morph.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 90)
+                        animationSpec = tween(durationMillis = 85)
                     )
                 }
             }
-            // Короткая фиксация формы, чтобы даже быстрый тап успел
-            // показать превращение в мягкий квадрат.
-            delay(110)
-            val elastic = spring<Float>(dampingRatio = 0.52f, stiffness = 350f)
+            val elastic = spring<Float>(dampingRatio = 0.48f, stiffness = 340f)
             coroutineScope {
                 launch { scale.animateTo(1f, animationSpec = elastic) }
                 launch { morph.animateTo(0f, animationSpec = elastic) }
@@ -203,7 +200,7 @@ fun Modifier.pixelSpringMorph(
         val minSide = minOf(size.width, size.height)
         if (minSide > 0f) {
             val restCorner = minSide / 2f
-            val pressedCorner = (if (isCircle) 11.dp else 13.dp)
+            val pressedCorner = (if (isCircle) 14.dp else 16.dp)
                 .toPx()
                 .coerceAtMost(restCorner)
             val corner = (restCorner + (pressedCorner - restCorner) * pressAmount)

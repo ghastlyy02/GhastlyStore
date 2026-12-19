@@ -1696,10 +1696,11 @@ private fun ProfileTabs(
                 ProfileTab.APPS -> Icons.Rounded.Extension
                 ProfileTab.REPOSTS -> Icons.Rounded.Repeat
             }
+            val interaction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(PillShape)
+                    .pixelSpringMorph(interaction)
                     .background(
                         if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
@@ -1707,7 +1708,10 @@ private fun ProfileTabs(
                             Color.Transparent
                         }
                     )
-                    .springClick { onSelect(tab) }
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null
+                    ) { onSelect(tab) }
                     .padding(vertical = 9.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
