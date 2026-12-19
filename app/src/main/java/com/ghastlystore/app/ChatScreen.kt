@@ -2044,6 +2044,7 @@ private fun MessageActionPanel(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ActionButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -2052,27 +2053,32 @@ private fun ActionButton(
     tint: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .springClick { if (enabled) onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .widthIn(min = 64.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        contentColor = tint,
+        modifier = Modifier.widthIn(min = 64.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) tint else tint.copy(alpha = 0.35f),
-            maxLines = 1
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (enabled) tint else tint.copy(alpha = 0.35f),
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -2111,6 +2117,7 @@ private fun AwaitingReplyPlate(peer: Profile) {
 }
 
 /** Аккуратная капсула ввода: ответ-цитата, реакции, фото и отправка. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatInputBar(state: StoreState, peer: Profile) {
     var draft by remember(peer.id) { mutableStateOf("") }
@@ -2203,20 +2210,14 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            val attachInteraction = remember { MutableInteractionSource() }
             Surface(
-                shape = RectangleShape,
+                onClick = {
+                    if (!state.messageUploading) pickPhoto.launch("image/*")
+                },
+                shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(46.dp)
-                    .pixelSpringMorph(attachInteraction, isCircle = true)
-                    .clickable(
-                        interactionSource = attachInteraction,
-                        indication = null
-                    ) {
-                        if (!state.messageUploading) pickPhoto.launch("image/*")
-                    }
+                modifier = Modifier.size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.messageUploading) {
@@ -2254,9 +2255,14 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 )
             )
             Spacer(Modifier.width(8.dp))
-            val sendInteraction = remember { MutableInteractionSource() }
             Surface(
-                shape = RectangleShape,
+                onClick = {
+                    if (canSend) {
+                        state.sendMessage(draft)
+                        draft = ""
+                    }
+                },
+                shape = CircleShape,
                 color = if (canSend) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -2267,18 +2273,7 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier
-                    .size(48.dp)
-                    .pixelSpringMorph(sendInteraction, isCircle = true)
-                    .clickable(
-                        interactionSource = sendInteraction,
-                        indication = null
-                    ) {
-                        if (canSend) {
-                            state.sendMessage(draft)
-                            draft = ""
-                        }
-                    }
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.messagesSending) {
@@ -2309,20 +2304,14 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickChip(label: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
     Surface(
-        shape = RectangleShape,
+        onClick = onClick,
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .pixelSpringMorph(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     ) {
         Text(
             text = label,
@@ -2555,12 +2544,12 @@ private fun ChatSearchPanel(state: StoreState) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PersonResultRow(person: Profile, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .springClick(onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -2596,12 +2585,12 @@ private fun PersonResultRow(person: Profile, onClick: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageResultRow(message: DirectMessage, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .springClick(onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -2633,6 +2622,7 @@ private fun MessageResultRow(message: DirectMessage, onClick: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun DialogRow(
     dialog: DialogSummary,
@@ -2645,9 +2635,8 @@ private fun DialogRow(
     val badges = peer?.visibleBadges ?: emptyList()
     val online = peer?.isOnline() == true
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .springClick(onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(

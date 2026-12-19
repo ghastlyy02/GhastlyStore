@@ -458,6 +458,7 @@ fun AppSettingsSheet(state: StoreState) {
 
 // ---------------------------------------------------------------- шапка
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -466,13 +467,14 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
         ?: profile?.username?.takeIf { it.isNotBlank() }
         ?: "Профиль"
     val handle = "@" + (profile?.username?.trim().orEmpty().ifBlank { "guest" })
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = c.surfaceContainerLow
+    ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(c.surfaceContainerLow)
-            .pressableMaterial(onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         UserAvatar(
@@ -508,8 +510,10 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
             modifier = Modifier.size(22.dp)
         )
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsMenuRow(
     icon: ImageVector,
@@ -519,17 +523,14 @@ private fun SettingsMenuRow(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = c.surfaceContainerLow
+    ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(c.surfaceContainerLow)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -571,21 +572,16 @@ private fun SettingsMenuRow(
             modifier = Modifier.size(20.dp)
         )
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TelegramPill(onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
     Surface(
-        modifier = Modifier
-            .pixelSpringMorph(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        shape = RectangleShape,
+        onClick = onClick,
+        shape = CircleShape,
         color = c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
@@ -611,6 +607,7 @@ private fun TelegramPill(onClick: () -> Unit) {
 // ----------------------------------------------------------- оформление
 
 /** Карточка-вход в отдельный экран «Оформление» из главного списка настроек. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -623,14 +620,13 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
     val titleColor = c.onSurface
     val subtitleColor = c.onSurfaceVariant
     val shape = RoundedCornerShape(24.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(container)
-            .clipToBounds()
-            .pressableMaterial(onOpen)
+    Surface(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = container
     ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         ExpressiveBentoPattern(
             modifier = Modifier.matchParentSize(),
             tint = c.onSurfaceVariant,
@@ -678,17 +674,18 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
                 modifier = Modifier.size(22.dp)
             )
         }
+        }
     }
 }
 
 /** Плашка «Панель создателя» — видна строго аккаунту !Ghastly. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreatorEntry(onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressableMaterial(onOpen),
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = c.surfaceContainerLow,
         contentColor = c.onSurface
@@ -905,6 +902,7 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemePaletteCard(
     theme: UiTheme,
@@ -916,7 +914,8 @@ private fun ThemePaletteCard(
     val cardBackground = if (selected) c.primaryContainer else c.surfaceContainerLow
     val titleColor = c.onSurface
     Surface(
-        modifier = modifier.pressableMaterial(onClick),
+        onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(20.dp),
         color = cardBackground
     ) {
@@ -981,6 +980,7 @@ private enum class AppIconOption(
  * Бенто-блок «Иконка приложения»: живой предпросмотр пяти иконок
  * и переключение alias через PackageManager (выбор помнит LocalPrefs).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppIconBento(state: StoreState) {
     val c = MaterialTheme.colorScheme
@@ -1016,35 +1016,35 @@ private fun AppIconBento(state: StoreState) {
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    if (active) {
-                                        c.primary.copy(alpha = 0.16f)
-                                    } else {
-                                        c.surfaceContainerLowest.copy(alpha = 0.55f)
-                                    }
-                                )
-                                .border(
-                                    width = if (active) 2.dp else 1.dp,
-                                    color = if (active) c.primary else c.outlineVariant.copy(alpha = 0.4f),
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                .springClick {
-                                    if (!active && !busy) {
-                                        busy = true
-                                        selected = option.alias
-                                        LocalPrefs.setAppIcon(context, option.alias)
-                                        applyAppIcon(context, option.alias)
-                                        busy = false
-                                        state.toast("Иконка «${option.title}» включена")
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            onClick = {
+                                if (!active && !busy) {
+                                    busy = true
+                                    selected = option.alias
+                                    LocalPrefs.setAppIcon(context, option.alias)
+                                    applyAppIcon(context, option.alias)
+                                    busy = false
+                                    state.toast("Иконка «${option.title}» включена")
+                                }
+                            },
+                            modifier = Modifier.size(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (active) {
+                                c.primary.copy(alpha = 0.16f)
+                            } else {
+                                c.surfaceContainerLowest.copy(alpha = 0.55f)
+                            },
+                            border = BorderStroke(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) c.primary else c.outlineVariant.copy(alpha = 0.4f)
+                            )
                         ) {
-                            LauncherIconPreview(resId = option.iconRes, size = 42.dp)
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LauncherIconPreview(resId = option.iconRes, size = 42.dp)
+                            }
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(
@@ -1160,6 +1160,7 @@ private fun paletteColors(theme: UiTheme): List<Color> = when (theme) {
     UiTheme.HONEY -> listOf(Color(0xFF7A5900), Color(0xFF4A6363), Color(0xFFFFDF9E))
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StyleChip(
     style: UiStyle,
@@ -1178,16 +1179,10 @@ private fun StyleChip(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val interaction = remember { MutableInteractionSource() }
     Surface(
-        modifier = modifier
-            .pixelSpringMorph(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        shape = RectangleShape,
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
         color = background,
         contentColor = foreground
     ) {
@@ -1347,6 +1342,7 @@ private fun SettingsGrid(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsTile(
     title: String,
@@ -1356,48 +1352,54 @@ private fun SettingsTile(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(c.surfaceContainerLow)
-            .pressableMaterial(onClick)
-            .padding(14.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = c.surfaceContainerLow
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.secondaryContainer),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(14.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = c.primary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        if (showUpdateDot) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF22C55E))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = c.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            if (showUpdateDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF22C55E))
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = c.onSurface,
+                modifier = Modifier.align(Alignment.BottomStart),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = c.onSurface,
-            modifier = Modifier.align(Alignment.BottomStart),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UpdateSettingsCard(state: StoreState) {
     val c = MaterialTheme.colorScheme
@@ -1412,14 +1414,13 @@ private fun UpdateSettingsCard(state: StoreState) {
     }
     val primaryAccent = c.primary
     Surface(
+        onClick = {
+            state.updateDialogOpen = true
+            state.checkForAppUpdate(silent = true)
+        },
         shape = RoundedCornerShape(24.dp),
         color = c.surfaceContainerHigh,
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressableMaterial {
-                state.updateDialogOpen = true
-                state.checkForAppUpdate(silent = true)
-            }
+        modifier = Modifier.fillMaxWidth()
     ) {
         Box(
             modifier = Modifier
@@ -2014,14 +2015,21 @@ private fun AppUpdateDialog(state: StoreState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventTeaser(onClick: () -> Unit) {
     val phase = 0f
-    Box(
+    Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .height(180.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = Color.Transparent
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
             .background(
                 Brush.linearGradient(
                     colors = listOf(
@@ -2035,7 +2043,6 @@ private fun EventTeaser(onClick: () -> Unit) {
                 )
             )
             .clipToBounds()
-            .pressableMaterial(onClick)
     ) {
         // Мягкое лунное сияние и мерцающие снежинки на фоне.
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -2130,6 +2137,7 @@ private fun EventTeaser(onClick: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 
@@ -2246,29 +2254,29 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
             ) {
                 AvatarShapeKind.values().forEach { kind ->
                     val selected = profile?.shape == kind
-                    Column(
-                        modifier = Modifier
-                            .width(68.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (selected) c.primaryContainer else c.surfaceContainerLow
-                            )
-                            .springClick {
-                                profile?.let { state.persistProfile(it.copy(shape = kind)) }
-                            }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Surface(
+                        onClick = {
+                            profile?.let { state.persistProfile(it.copy(shape = kind)) }
+                        },
+                        modifier = Modifier.width(68.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) c.primaryContainer else c.surfaceContainerLow
                     ) {
-                        ShapePreview(kind = kind, selected = selected, size = 34.dp)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = kind.label,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ShapePreview(kind = kind, selected = selected, size = 34.dp)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = kind.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) c.onPrimaryContainer else c.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -3039,6 +3047,7 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreatorChip(
     label: String,
@@ -3046,16 +3055,9 @@ private fun CreatorChip(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
     Surface(
-        modifier = Modifier
-            .pixelSpringMorph(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        shape = RectangleShape,
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
         color = if (active) c.primary else c.surfaceContainerLow,
         contentColor = if (active) c.onPrimary else c.onSurfaceVariant
     ) {

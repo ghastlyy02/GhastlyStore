@@ -525,6 +525,7 @@ private fun ProfileActionRow(state: StoreState, onPickAvatar: () -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileActionBubble(
     icon: ImageVector,
@@ -539,20 +540,13 @@ private fun ProfileActionBubble(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val interaction = remember { MutableInteractionSource() }
         Box(contentAlignment = Alignment.TopEnd) {
             Surface(
-                shape = RectangleShape,
+                onClick = onClick,
+                shape = CircleShape,
                 color = container,
                 contentColor = content,
-                modifier = Modifier
-                    .size(58.dp)
-                    .pixelSpringMorph(interaction, isCircle = true)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onClick
-                    )
+                modifier = Modifier.size(58.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1806,10 +1800,16 @@ fun ProfileSettingsSheet(
 ) {
     val profile = state.profile ?: return
     val allowHide = remember { mutableStateOf(false) }
+    // Лямбда стабильна: rememberModalBottomSheetState использует её как ключ
+    // rememberSaveable, и новый экземпляр на каждую рекомпозицию пересоздавал
+    // бы SheetState, заставляя шторку заново выезжать при каждом переключателе.
+    val confirmValueChange = remember<(SheetValue) -> Boolean> {
+        { target -> target != SheetValue.Hidden || allowHide.value }
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         // Свайп-закрытие только с верхней шапки при прокрутке в самом верху.
-        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
+        confirmValueChange = confirmValueChange
     )
     val dismiss = { state.profileSettingsOpen = false }
     val sheetScroll = rememberScrollState()
@@ -1824,9 +1824,6 @@ fun ProfileSettingsSheet(
     // и не зависит от пересоздания внешнего экрана.
     var selectedSection by remember { mutableStateOf(state.profileSettingsSection) }
 
-    LaunchedEffect(state.profileSettingsSection) {
-        selectedSection = state.profileSettingsSection
-    }
     LaunchedEffect(selectedSection) {
         if (selectedSection == SettingsSection.BADGES) {
             state.markBadgesSeen()
@@ -1891,19 +1888,12 @@ fun ProfileSettingsSheet(
                     key(section) {
                         val selected = selectedSection == section
                         val c = MaterialTheme.colorScheme
-                        val interaction = remember { MutableInteractionSource() }
                         Surface(
-                            modifier = Modifier
-                                .pixelSpringMorph(interaction)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    onClick = {
-                                        selectedSection = section
-                                        state.profileSettingsSection = section
-                                    }
-                                ),
-                            shape = RectangleShape,
+                            onClick = {
+                                selectedSection = section
+                                state.profileSettingsSection = section
+                            },
+                            shape = RoundedCornerShape(18.dp),
                             color = if (selected) c.primaryContainer else c.surfaceContainerHigh,
                             contentColor = if (selected) c.onPrimaryContainer else c.onSurfaceVariant
                         ) {
@@ -1957,6 +1947,7 @@ fun ProfileSettingsSheet(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AvatarSection(
     state: StoreState,
@@ -1969,13 +1960,12 @@ private fun AvatarSection(
         // Главная карточка выбора фото аватарки: всегда сверху раздела,
         // с крупным превью текущей аватарки и иконкой камеры.
         Surface(
+            onClick = {
+                if (!state.avatarUploading) onPickAvatar()
+            },
             shape = CardShape,
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .springClick {
-                    if (!state.avatarUploading) onPickAvatar()
-                }
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
@@ -2062,27 +2052,34 @@ private fun AvatarSection(
         ) {
             AvatarShapeKind.values().forEach { kind ->
                 val selected = kind == profile.shape
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(SmallShape)
-                        .springClick { state.persistProfile(profile.copy(shape = kind)) }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Surface(
+                    onClick = { state.persistProfile(profile.copy(shape = kind)) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
                 ) {
-                    ShapePreview(kind = kind, selected = selected, size = 38.dp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = kind.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ShapePreview(kind = kind, selected = selected, size = 38.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = kind.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -2113,6 +2110,7 @@ private fun AvatarSection(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun FrameSection(
     state: StoreState,
@@ -2216,17 +2214,13 @@ private fun FrameSection(
         frames.forEach { (id, title) ->
             val selected = profile.avatarFrame == id
             Surface(
+                onClick = { state.setAvatarFrame(id) },
                 shape = SmallShape,
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .springClick {
-                        state.setAvatarFrame(id)
-                        state.profileSettingsSection = SettingsSection.FRAME
-                        state.profileSettingsOpen = true
-                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -2269,17 +2263,13 @@ private fun FrameSection(
         accessories.forEach { (id, title) ->
             val selected = profile.avatarAccessory == id
             Surface(
+                onClick = { state.setAvatarAccessory(id) },
                 shape = SmallShape,
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .springClick {
-                        state.setAvatarAccessory(id)
-                        state.profileSettingsSection = SettingsSection.FRAME
-                        state.profileSettingsOpen = true
-                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -2501,6 +2491,7 @@ private fun BadgesSection(state: StoreState, seen: Set<BadgeKind>) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PanelSection(state: StoreState) {
     val profile = state.profile ?: return
@@ -2529,33 +2520,38 @@ private fun PanelSection(state: StoreState) {
         ) {
             bannerColorChoices.forEach { value ->
                 val selected = profile.bannerColor == value
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (value == 0L) {
-                                softGradient()
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(Color(value), Color(value).copy(alpha = 0.65f))
-                                )
-                            }
-                        )
-                        .springClick { state.setBannerColor(value) },
-                    contentAlignment = Alignment.Center
+                Surface(
+                    onClick = { state.setBannerColor(value) },
+                    modifier = Modifier.size(34.dp),
+                    shape = CircleShape,
+                    color = Color.Transparent
                 ) {
-                    if (selected) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = if (value == 0L) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                Color.White
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (value == 0L) {
+                                    softGradient()
+                                } else {
+                                    Brush.linearGradient(
+                                        listOf(Color(value), Color(value).copy(alpha = 0.65f))
+                                    )
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = if (value == 0L) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    Color.White
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

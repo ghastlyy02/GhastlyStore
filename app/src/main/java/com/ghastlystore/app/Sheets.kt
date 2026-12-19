@@ -75,6 +75,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,10 +98,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun PublishAppSheet(state: StoreState) {
     val allowHide = remember { mutableStateOf(false) }
+    val confirmValueChange = remember<(SheetValue) -> Boolean> {
+        { target -> target != SheetValue.Hidden || allowHide.value }
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
         // Свайп закрывает шторку только с верхней шапки при скролле в самом верху.
-        confirmValueChange = { it != SheetValue.Hidden || allowHide.value }
+        confirmValueChange = confirmValueChange
     )
     val context = state.context
     val sheetScroll = rememberScrollState()
@@ -806,19 +810,23 @@ fun EditAppSheet(state: StoreState) {
     // Шторку нельзя «молча» увести вниз, пока в форме есть правки:
     // иначе редактор исчезает, а нижняя панель остаётся скрытой.
     // Вместо этого показываем вопрос о сбросе, а шторка остаётся на месте.
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target ->
+    val dirtyState = rememberUpdatedState(dirty)
+    val confirmValueChange = remember<(SheetValue) -> Boolean> {
+        { target ->
             when {
                 target != SheetValue.Hidden -> true
                 !allowHide.value -> false
-                dirty && !state.editingSaving -> {
+                dirtyState.value && !state.editingSaving -> {
                     showResetDialog = true
                     false
                 }
                 else -> true
             }
         }
+    }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = confirmValueChange
     )
 
     // «Нет» в диалоге: закрывается только сам диалог, редактор и форма остаются.

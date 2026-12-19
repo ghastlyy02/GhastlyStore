@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -61,9 +61,8 @@ fun KonataOverlay() {
     val ampPx = with(density) { 7.dp.toPx() }
     val waveLenPx = with(density) { 210.dp.toPx() }
     val bottomInset = with(density) { 7.dp.toPx() }
-    val strokeMain = with(density) { 3.dp.toPx() }
-    val strokeEcho = with(density) { 2.dp.toPx() }
-    val echoGap = with(density) { 13.dp.toPx() }
+    val strokeMain = with(density) { 1.dp.toPx() }
+    val floorColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
 
     val body = remember { KonataBody() }
     var area by remember { mutableStateOf(IntSize.Zero) }
@@ -176,16 +175,8 @@ fun KonataOverlay() {
                 phase = phase,
                 amp = ampPx,
                 wavelength = waveLenPx,
-                color = Color(0xFF38D6FF).copy(alpha = 0.55f),
+                color = floorColor,
                 strokeWidth = strokeMain
-            )
-            drawKonataWave(
-                baseline = baseline - echoGap,
-                phase = phase + 0.9f,
-                amp = ampPx * 1.5f,
-                wavelength = waveLenPx * 1.35f,
-                color = Color(0xFF42F5C8).copy(alpha = 0.22f),
-                strokeWidth = strokeEcho
             )
         }
 

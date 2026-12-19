@@ -264,6 +264,7 @@ private fun StoreApp.matchesSearch(query: String): Boolean =
         tags.any { it.contains(query, ignoreCase = true) }
 
 /** Две вкладки-пилюли «Ghastly / Все» в стиле Material You. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
     Surface(
@@ -274,37 +275,31 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
         Row(modifier = Modifier.padding(4.dp)) {
             listOf(true to "Ghastly", false to "Все").forEach { (official, label) ->
                 val selected = official == ghastlyOnly
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val active = selected || pressed
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .pixelSpringMorph(interaction)
-                        .background(
-                            if (active) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                Color.Transparent
-                            }
-                        )
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null
-                        ) { onChange(official) }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    onClick = { onChange(official) },
+                    modifier = Modifier.weight(1f),
+                    shape = CircleShape,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    contentColor = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                    Box(
+                        modifier = Modifier.padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -312,6 +307,7 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 /** Чип «Раздел: Все ▾» с выпадающим списком разделов каталога. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SectionFilterChip(
     section: StoreKind?,
@@ -320,31 +316,29 @@ private fun SectionFilterChip(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (StoreKind?) -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Box {
-        Row(
-            modifier = Modifier
-                .pixelSpringMorph(interaction)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null
-                ) { onExpandedChange(true) }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            onClick = { onExpandedChange(true) },
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Text(
-                text = "Раздел: ${section?.section ?: "Все"}",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Раздел: ${section?.section ?: "Все"}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         DropdownMenu(
             expanded = expanded,
@@ -372,6 +366,7 @@ private fun SectionFilterChip(
 }
 
 /** Строка каталога как в Google Play. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun StoreRow(state: StoreState, app: StoreApp) {
     val pastel = app.cardColor.pastel
@@ -383,13 +378,13 @@ fun StoreRow(state: StoreState, app: StoreApp) {
     val titleColor = if (pastel) PastelTitleColor else MaterialTheme.colorScheme.onSurface
     val bodyColor = if (pastel) PastelBodyColor else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(container)
-            .springClick { state.openDetail(app) }
+    Surface(
+        onClick = { state.openDetail(app) },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = container
     ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -448,8 +443,16 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                 Spacer(Modifier.height(5.dp))
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (app.pending) Color(0xFFFFE8C7) else Color(0xFFFFDAD6),
-                    contentColor = if (app.pending) Color(0xFF5D4200) else Color(0xFF410002)
+                    color = if (app.pending) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    contentColor = if (app.pending) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    }
                 ) {
                     Text(
                         text = app.moderationStatus.label,
@@ -540,6 +543,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
         theme = app.winterTheme,
         modifier = Modifier.matchParentSize()
     )
+    }
     }
 }
 

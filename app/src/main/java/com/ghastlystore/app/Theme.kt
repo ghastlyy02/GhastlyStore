@@ -449,6 +449,15 @@ private val SlopShapes = Shapes(
     extraLarge = RoundedCornerShape(0.dp)
 )
 
+/** Мягкие формы Pixel Material 3 Expressive: 24.dp/28.dp по умолчанию. */
+private val ExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp)
+)
+
 /** Кривые шрифты: засечки в заголовках и моноширинный текст. */
 private val SlopTypography = Typography(
     displayLarge = Typography().displayLarge.copy(fontFamily = FontFamily.Serif),
@@ -519,7 +528,7 @@ fun GhastlyTheme(
     CompositionLocalProvider(LocalSlopStyle provides slop) {
         MaterialTheme(
             colorScheme = scheme,
-            shapes = if (slop) SlopShapes else Shapes(),
+            shapes = if (slop) SlopShapes else ExpressiveShapes,
             typography = if (slop) SlopTypography else Typography(),
             content = content
         )
