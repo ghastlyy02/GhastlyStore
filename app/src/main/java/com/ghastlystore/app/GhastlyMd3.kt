@@ -2,6 +2,7 @@ package com.ghastlystore.app
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -330,12 +331,12 @@ fun GhastlyWavyProgressIndicator(
                 val path = Path()
                 path.moveTo(0f, cy + trackH / 2f)
                 val bottomY = cy + trackH / 2f
-                path.lineTo(0f, cy - trackH / 2f + sin(phase) * amp)
+                path.lineTo(0f, cy - trackH / 2f + sin(phase).toFloat() * amp)
                 var x = 0f
                 val step = 3.dp.toPx()
                 while (x <= fillW + step) {
                     val px = minOf(x, fillW)
-                    val y = cy - trackH / 2f + sin(px / waveLen * 2f * PI.toFloat() + phase) * amp
+                    val y = cy - trackH / 2f + sin(px / waveLen * 2f * PI.toFloat() + phase).toFloat() * amp
                     path.lineTo(px, y)
                     x += step
                 }

@@ -1,6 +1,5 @@
 package com.ghastlystore.app
 
-import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -58,7 +57,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -169,7 +170,9 @@ private fun buildLensEffect(
         shader.setFloatUniform("uDispersion", dispersion)
         shader.setFloatUniform("uRim", rim)
         shader.setFloatUniform("uMagnify", magnify)
-        RenderEffect.createRuntimeShaderEffect(shader, "content")
+        android.graphics.RenderEffect
+            .createRuntimeShaderEffect(shader, "content")
+            .asComposeRenderEffect()
     } catch (_: Throwable) {
         null
     }
@@ -258,6 +261,7 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
             val rightEdge = remember { Animatable(targetLeft(initialIndex) + dropW) }
             var animIndex by remember { mutableIntStateOf(initialIndex) }
             var dragging by remember { mutableStateOf(false) }
+            var dragCenter by remember { mutableStateOf<Float?>(null) }
             var capsulePos by remember { mutableStateOf(Offset.Zero) }
 
             suspend fun animateEdgesTo(index: Int) {
@@ -287,6 +291,12 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
             LaunchedEffect(state.tab.ordinal) {
                 val target = state.tab.ordinal
                 if (target != animIndex) {
+                    val dc = dragCenter
+                    if (dc != null) {
+                        leftEdge.snapTo(dc - dropW / 2f)
+                        rightEdge.snapTo(dc + dropW / 2f)
+                        dragCenter = null
+                    }
                     animateEdgesTo(target)
                     animIndex = target
                 }
@@ -313,6 +323,7 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                             val minCenter = padPx + dropW / 2f
                             val maxCenter = capWpx - padPx - dropW / 2f
                             var moved = false
+                            var lastCenter = startCenter
                             val pointerId = down.id
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -331,21 +342,27 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                                         raw > maxCenter -> maxCenter + (raw - maxCenter) * 0.28f
                                         else -> raw
                                     }
-                                    leftEdge.snapTo(center - dropW / 2f)
-                                    rightEdge.snapTo(center + dropW / 2f)
+                                    lastCenter = center
+                                    dragCenter = center
                                     change.consume()
                                 }
                             }
                             dragging = false
                             if (moved) {
-                                val finalCenter = (leftEdge.value + rightEdge.value) / 2f
+                                val finalCenter = dragCenter ?: lastCenter
                                 val nearest = (((finalCenter - padPx - slotPx / 2f) / slotPx).roundToInt())
                                     .coerceIn(0, tabs.lastIndex)
                                 if (nearest != state.tab.ordinal) {
                                     state.selectTab(tabs[nearest])
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 } else {
-                                    scope.launch { animateEdgesTo(nearest) }
+                                    val dc = dragCenter ?: lastCenter
+                                    scope.launch {
+                                        leftEdge.snapTo(dc - dropW / 2f)
+                                        rightEdge.snapTo(dc + dropW / 2f)
+                                        dragCenter = null
+                                        animateEdgesTo(nearest)
+                                    }
                                 }
                             } else {
                                 val idx = (((down.position.x - padPx) / slotPx).toInt())
@@ -408,8 +425,9 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         .width(dropWDp)
                         .height(dropHDp)
                         .graphicsLayer {
-                            val l = leftEdge.value
-                            val rr = rightEdge.value
+                            val dc = dragCenter
+                            val l = if (dc != null) dc - dropW / 2f else leftEdge.value
+                            val rr = if (dc != null) dc + dropW / 2f else rightEdge.value
                             val center = (l + rr) / 2f
                             val widthScale = ((rr - l) / dropW).coerceAtLeast(0.35f)
                             translationX = center - dropW / 2f
