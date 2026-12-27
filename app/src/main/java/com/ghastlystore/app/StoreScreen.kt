@@ -135,6 +135,39 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (glass) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Каталог",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (kind == StoreKind.GAME) {
+                                "Игры сообщества"
+                            } else {
+                                "Приложения и утилиты"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    GhastlyCompactToggle(
+                        options = listOf(AppTab.APPS.shortLabel, AppTab.GAMES.shortLabel),
+                        selected = if (kind == StoreKind.GAME) 1 else 0,
+                        onSelect = { index ->
+                            val next = if (index == 1) AppTab.GAMES else AppTab.APPS
+                            if (state.tab != next) state.selectTab(next)
+                        }
+                    )
+                }
+            }
+        }
         item {
             Box(
                 modifier = Modifier

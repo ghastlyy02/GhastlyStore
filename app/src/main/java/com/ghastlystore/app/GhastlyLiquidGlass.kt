@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,7 +99,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sqrt
+import kotlin.math.tan
 import kotlin.math.tanh
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Точные корневые и карточные цвета Liquid Glass. */
@@ -197,7 +203,7 @@ internal fun Modifier.ghastlyTopGlint(
     enabled: Boolean = true
 ): Modifier {
     if (!enabled) return this
-    val centerAlpha = if (dark) 0.14f else 0.42f
+    val centerAlpha = if (dark) 0.16f else 0.42f
     return this.drawWithContent {
         drawContent()
         drawGlintArc(
@@ -216,15 +222,14 @@ internal fun Modifier.ghastlyTopGlint(
  */
 internal fun Modifier.ghastlyCapsuleGlint(
     shape: Shape,
-    topAlpha: Float = 0.16f,
-    bottomAlpha: Float = 0.08f
+    dark: Boolean = LocalGhastlyDark.current
 ): Modifier = this.drawWithContent {
     drawContent()
     drawGlintArc(
         shape = shape,
         strokePx = 0.5.dp.toPx(),
-        topAlpha = topAlpha,
-        bottomAlpha = bottomAlpha,
+        topAlpha = if (dark) 0.16f else 0.42f,
+        bottomAlpha = 0.08f,
         layoutDirection = layoutDirection
     )
 }
@@ -297,6 +302,8 @@ half4 main(float2 fragCoord) {
     // Маска фаски: 1 на самой кромке (dist = 0), плавно гаснет к 0 на
     // глубине bevel внутри пилюли; снаружи (dist > 0) строго 0.
     float edgeMask = (1.0 - smoothstep(0.0, bevel, abs(dist))) * step(dist, 0.0);
+    // Дисперсия живёт строго в самой внешней 1.5px грани; глубже неё 0.0.
+    float dispMask = (1.0 - smoothstep(0.0, 1.5, -dist)) * step(dist, 0.0);
     if (edgeMask > 0.0) {
         float e = 1.5;
         float2 grad = float2(
@@ -318,10 +325,10 @@ half4 main(float2 fragCoord) {
     float2 hi = max(lo, size - float2(1.0));
     float2 clamped = clamp(samplePos, lo, hi);
     half4 col = content.eval(clamped);
-    if (uDispersion > 0.001 && edgeMask > 0.0) {
-        // Микроскопический сдвиг каналов: 0.4 / 0.7 / 1.1 px максимум и
-        // только в пределах фаски; глубже edgeMask == 0 -> сдвиг 0.0.
-        float shift = min(uDispersion, 1.1) * edgeMask;
+    if (uDispersion > 0.001 && dispMask > 0.0) {
+        // Микроскопический сдвиг каналов: 0.3 / 0.6 / 1.0 px максимум,
+        // строго на внешней 1.5px грани; внутри линзы ровно 0.0.
+        float shift = min(uDispersion, 1.0) * dispMask;
         float2 off = normal * shift;
         half4 cr = content.eval(clamp(samplePos - off, lo, hi));
         half4 cg = content.eval(clamped);
@@ -332,18 +339,18 @@ half4 main(float2 fragCoord) {
 }
 """
 
-/** Точная тёмная дымка внешней капсулы: rgba(18, 20, 25, 0.58). */
-private val GhastlyDarkSmoke: Color = Color(0xFF121419).copy(alpha = 0.58f)
+/** Точная тёмная дымка внешней капсулы: rgba(16, 18, 22, 0.50). */
+private val GhastlyDarkSmoke: Color = Color(0xFF101216).copy(alpha = 0.50f)
 
-/** Точная светлая прохладная дымка: rgba(244, 246, 250, 0.66). */
-private val GhastlyLightSmoke: Color = Color(0xFFF4F6FA).copy(alpha = 0.66f)
+/** Точная светлая прохладная дымка: rgba(244, 246, 250, 0.60). */
+private val GhastlyLightSmoke: Color = Color(0xFFF4F6FA).copy(alpha = 0.60f)
 
 /** Дымка одиночных/сгруппированных пузырьков шапки. */
 private val GhastlyDarkBubbleSmoke: Color = Color(0xFF222428).copy(alpha = 0.72f)
 private val GhastlyLightBubbleSmoke: Color = Color(0xFFF2F5FA).copy(alpha = 0.76f)
 
-/** Ширина фаски линзы в пикселях шейдера (9px по спецификации). */
-private const val GHASTLY_LENS_BEVEL_PX = 9f
+/** Ширина фаски линзы в пикселях шейдера (10px по спецификации). */
+private const val GHASTLY_LENS_BEVEL_PX = 10f
 
 /** Один раз созданный AGSL-шейдер; на API < 33 вернёт null. */
 private fun newLensShader(): Any? {
@@ -636,18 +643,35 @@ fun GhastlyHeaderBubbleGroup(
     }
 }
 
+/** Соответствие 6 родных разделов GhastlyStore 4 широким слотам капсулы. */
+private fun ghastlySlotForTab(tab: AppTab): Int = when (tab) {
+    AppTab.APPS, AppTab.GAMES -> 0
+    AppTab.FEED, AppTab.NEWS -> 1
+    AppTab.CHATS -> 2
+    AppTab.PROFILE -> 3
+}
+
 /**
  * Нижняя плавающая капсула Liquid Glass строго по центру снизу:
- * высота 62dp, внутренние поля 5dp по вертикали и 6dp по горизонтали,
- * радиус 31dp, отступ снизу navigationBars + 14dp. Вкладки — строго
- * существующие разделы GhastlyStore, без лишних кнопок и аватарок.
+ * ширина width - 28dp (maxWidth 372dp), высота 64dp, радиус 32dp,
+ * внутренние поля 5dp по вертикали и 6dp по горизонтали. Внешний
+ * контейнер не обрезает границы, чтобы поднятая линза не срезалась.
+ * Ровно 4 широких слота: Каталог (Прил./Игры), Лента (Лента/Новости),
+ * Чаты и Профиль — все 6 исходных экранов GhastlyStore сохранены.
  */
 @Composable
 fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
     val backdrop = LocalGhastlyBackdrop.current
     val preset = LocalGhastlyRefraction.current
     val dark = LocalGhastlyDark.current
-    val tabs = remember { AppTab.values().toList() }
+    val slots = remember {
+        listOf(
+            Triple("Каталог", Icons.Outlined.Apps, Icons.Rounded.Apps),
+            Triple("Лента", Icons.Outlined.Forum, Icons.Rounded.Forum),
+            Triple("Чаты", Icons.Outlined.Chat, Icons.Rounded.Chat),
+            Triple("Профиль", Icons.Outlined.Person, Icons.Rounded.Person)
+        )
+    }
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -659,11 +683,28 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
         Color(0xFF171A1E).copy(alpha = 0.78f)
     }
 
+    // Выбранные подразделы «Каталога» и «Ленты» переживают перезапуск
+    // и переключение слотов; сами экраны сохраняются через SaveableStateHolder.
+    var catalogSub by rememberSaveable { mutableIntStateOf(if (state.tab == AppTab.GAMES) 1 else 0) }
+    var feedSub by rememberSaveable { mutableIntStateOf(if (state.tab == AppTab.NEWS) 1 else 0) }
+    LaunchedEffect(state.tab) {
+        when (state.tab) {
+            AppTab.APPS -> catalogSub = 0
+            AppTab.GAMES -> catalogSub = 1
+            AppTab.FEED -> feedSub = 0
+            AppTab.NEWS -> feedSub = 1
+            else -> Unit
+        }
+    }
+    val catalogSubNow by rememberUpdatedState(catalogSub)
+    val feedSubNow by rememberUpdatedState(feedSub)
+    val selectedSlot = ghastlySlotForTab(state.tab)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(bottom = 14.dp),
+            .padding(vertical = 12.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         BoxWithConstraints(
@@ -675,8 +716,8 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
             val innerPadV = 5.dp
             val innerHeight = capsuleH - innerPadV * 2
             val dropHDp = innerHeight - 2.dp
-            val capsuleW = minOf(maxWidth - 16.dp, 420.dp).coerceAtLeast(260.dp)
-            val slotDp = (capsuleW - innerPadH * 2) / tabs.size
+            val capsuleW = minOf(maxWidth - 28.dp, 372.dp).coerceAtLeast(260.dp)
+            val slotDp = (capsuleW - innerPadH * 2) / slots.size
             val dropWDp = slotDp - 4.dp
             val capsuleShape = RoundedCornerShape(capsuleH / 2)
             val dropShape = RoundedCornerShape(dropHDp / 2)
@@ -690,17 +731,17 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
             val dropBaseW = with(density) { dropWDp.toPx() }
             val dropTopPx = with(density) { dropTopDp.toPx() }
             val slotPx = with(density) { slotDp.toPx() }
-            val blurRadiusPx = with(density) { 5.dp.toPx() }
-            val motionScaleX = 1.05f
-            val motionScaleY = 1.15f
+            val blurRadiusPx = with(density) { 4.dp.toPx() }
+            val motionScaleX = 1.08f
+            val motionScaleY = 1.22f
             val motionHalfPx = dropBaseW * motionScaleX / 2f
             val restHalfPx = dropBaseW / 2f
             val restMagnify = 1f
-            val holdMagnify = 1.10f
+            val holdMagnify = 1.15f
             val dropDispersionPx = when (preset) {
-                GhastlyRefractionPreset.WATER -> 0.4f
-                GhastlyRefractionPreset.GLASS -> 0.7f
-                GhastlyRefractionPreset.CRYSTAL -> 1.1f
+                GhastlyRefractionPreset.WATER -> 0.3f
+                GhastlyRefractionPreset.GLASS -> 0.6f
+                GhastlyRefractionPreset.CRYSTAL -> 1.0f
             }
 
             // RuntimeShader создаётся один раз за жизнь панели, а не на каждый кадр.
@@ -727,24 +768,24 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                     heightPx = dropHPx,
                     radiusPx = dropHPx / 2f,
                     bevelPx = GHASTLY_LENS_BEVEL_PX,
-                    eta = preset.n,
+                    eta = preset.n * 1.25f,
                     // В покое дисперсии нет; в удержании плавно проявляется
-                    // максимум 0.4 / 0.7 / 1.1 px только на кромке фаски.
+                    // максимум 0.3 / 0.6 / 1.0 px только на внешней грани.
                     dispersionPx = 0f,
                     magnify = restMagnify,
                     blurRadiusPx = blurRadiusPx
                 )
             }
 
-            // Фактические координаты дочерних вкладок из layout (positionInRoot).
+            // Фактические координаты слотов из layout (positionInRoot).
             val slotRootLeft = remember {
                 mutableStateListOf<Float>().also { list ->
-                    repeat(tabs.size) { list.add(Float.NaN) }
+                    repeat(slots.size) { list.add(Float.NaN) }
                 }
             }
             val slotWidthState = remember {
                 mutableStateListOf<Float>().also { list ->
-                    repeat(tabs.size) { list.add(0f) }
+                    repeat(slots.size) { list.add(0f) }
                 }
             }
             var capsuleRoot by remember { mutableStateOf(Offset.Zero) }
@@ -778,7 +819,7 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
             fun nearestIndex(center: Float): Int {
                 var best = 0
                 var bestDistance = Float.MAX_VALUE
-                for (i in tabs.indices) {
+                for (i in slots.indices) {
                     val distance = abs(center - slotCenterAt(i))
                     if (distance < bestDistance) {
                         bestDistance = distance
@@ -788,23 +829,28 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                 return best
             }
 
-            val initialIndex = remember { state.tab.ordinal.coerceIn(0, tabs.lastIndex) }
+            val initialIndex = remember { ghastlySlotForTab(state.tab) }
             val initialCenter = clampCenter(slotCenterAt(initialIndex), restHalfPx)
             val lensCenter = remember { Animatable(initialCenter) }
             var fingerCenter by remember { mutableFloatStateOf(initialCenter) }
             var positioned by remember { mutableStateOf(false) }
             var lastCapsuleW by remember { mutableFloatStateOf(-1f) }
 
-            val lensSpring = remember { spring<Float>(dampingRatio = 0.78f, stiffness = 520f) }
-            // Масштаб линзы — Animatable, читается только в graphicsLayer/draw фазе.
+            // Состояние А (покой) и Б (удержание/свайп/перелёт).
+            val holdSpring = remember { spring<Float>(dampingRatio = 0.72f, stiffness = 500f) }
+            val returnSpring = remember { spring<Float>(dampingRatio = 0.70f, stiffness = 540f) }
             val lensScaleX = remember { Animatable(1f) }
             val lensScaleY = remember { Animatable(1f) }
+            // Физика скорости и наклона читается только в graphicsLayer/draw фазе.
+            var velocityX by remember { mutableFloatStateOf(0f) }
+            var skewRad by remember { mutableFloatStateOf(0f) }
+            var skewVel by remember { mutableFloatStateOf(0f) }
+            val brakeJobRef = remember { arrayOfNulls<Job>(1) }
 
-            LaunchedEffect(state.tab.ordinal, layoutReady, capsuleW) {
+            LaunchedEffect(selectedSlot, layoutReady, capsuleW) {
                 if (!layoutReady || innerRight <= innerLeft) return@LaunchedEffect
                 val capWidthNow = innerRight - innerLeft + innerPadPx * 2f
-                val selectedIndex = state.tab.ordinal.coerceIn(0, tabs.lastIndex)
-                val slotTarget = clampCenter(slotCenterAt(selectedIndex), restHalfPx)
+                val slotTarget = clampCenter(slotCenterAt(selectedSlot), restHalfPx)
                 if (!positioned || abs(capWidthNow - lastCapsuleW) > 0.5f) {
                     lensCenter.snapTo(slotTarget)
                     positioned = true
@@ -813,7 +859,7 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                 }
                 lensCenter.animateTo(
                     targetValue = slotTarget,
-                    animationSpec = lensSpring
+                    animationSpec = returnSpring
                 )
             }
 
@@ -833,21 +879,46 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                     .pointerInput(capsuleW, layoutReady, innerLeft, innerRight, dropBaseW) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            brakeJobRef[0]?.cancel()
                             val downCenter = clampCenter(down.position.x, motionHalfPx)
                             fingerCenter = downCenter
-                            scope.launch { lensScaleX.animateTo(motionScaleX, lensSpring) }
-                            scope.launch { lensScaleY.animateTo(motionScaleY, lensSpring) }
-                            // Синхронное следование линзы за пальцем со сглаживанием
-                            // 0.55 за кадр и жёстким clamp внутри [innerLeft, innerRight].
+                            scope.launch { lensScaleX.animateTo(motionScaleX, holdSpring) }
+                            scope.launch { lensScaleY.animateTo(motionScaleY, holdSpring) }
+
+                            // Синхронное следование за пальцем (сглаживание 0.55
+                            // за кадр), жёсткий clamp и сглаженная скорость px/sec.
                             val follow = scope.launch {
+                                var lastFrame = 0L
                                 while (true) {
-                                    withFrameNanos { }
-                                    val target = clampCenter(fingerCenter, motionHalfPx)
-                                    val next = lensCenter.value +
-                                        (target - lensCenter.value) * 0.55f
-                                    lensCenter.snapTo(clampCenter(next, motionHalfPx))
+                                    withFrameNanos { frameTime ->
+                                        if (lastFrame != 0L) {
+                                            val dt = ((frameTime - lastFrame) / 1_000_000_000f)
+                                                .coerceIn(0.001f, 0.05f)
+                                            val target = clampCenter(fingerCenter, motionHalfPx)
+                                            val prev = lensCenter.value
+                                            val next = clampCenter(
+                                                prev + (target - prev) * 0.55f,
+                                                motionHalfPx
+                                            )
+                                            val instantVelocity = (next - prev) / dt
+                                            velocityX = (velocityX +
+                                                (instantVelocity - velocityX) * 0.35f)
+                                                .coerceIn(-4000f, 4000f)
+                                            lensCenter.snapTo(next)
+                                            val targetSkew =
+                                                (velocityX / 1800f).coerceIn(-0.14f, 0.14f)
+                                            val k = 500f
+                                            val c = 2f * sqrt(k) * 0.72f
+                                            val acc = -k * (skewRad - targetSkew) - c * skewVel
+                                            skewVel += acc * dt
+                                            skewRad = (skewRad + skewVel * dt)
+                                                .coerceIn(-0.14f, 0.14f)
+                                        }
+                                        lastFrame = frameTime
+                                    }
                                 }
                             }
+
                             var moved = false
                             var lastCenter = downCenter
                             var finished = false
@@ -859,7 +930,9 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                                     val dx = change.position.x - down.position.x
                                     if (!moved && abs(dx) > viewConfiguration.touchSlop) {
                                         moved = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
                                     }
                                     lastCenter = clampCenter(change.position.x, motionHalfPx)
                                     fingerCenter = lastCenter
@@ -868,35 +941,71 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                                 finished = true
                             } finally {
                                 follow.cancel()
+                                val nearest = if (finished) nearestIndex(lastCenter) else
+                                    ghastlySlotForTab(state.tab)
                                 if (finished) {
-                                    val nearest = nearestIndex(lastCenter)
                                     if (moved) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    } else if (nearest != state.tab.ordinal) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    } else if (nearest != ghastlySlotForTab(state.tab)) {
+                                        haptic.performHapticFeedback(
+                                            HapticFeedbackType.TextHandleMove
+                                        )
                                     }
-                                    if (nearest != state.tab.ordinal) {
-                                        // Маршрут меняется только на отпускании;
-                                        // LaunchedEffect пружинно доведёт линзу.
-                                        state.selectTab(tabs[nearest])
-                                    } else {
-                                        val target = clampCenter(slotCenterAt(nearest), restHalfPx)
-                                        scope.launch { lensCenter.animateTo(target, lensSpring) }
+                                    if (nearest != ghastlySlotForTab(state.tab)) {
+                                        val targetTab = when (nearest) {
+                                            0 -> if (catalogSubNow == 1) AppTab.GAMES else AppTab.APPS
+                                            1 -> if (feedSubNow == 1) AppTab.NEWS else AppTab.FEED
+                                            2 -> AppTab.CHATS
+                                            else -> AppTab.PROFILE
+                                        }
+                                        // Прогретая вкладка переключается сразу на отпускании.
+                                        state.selectTab(targetTab)
                                     }
-                                } else {
-                                    val current = state.tab.ordinal.coerceIn(0, tabs.lastIndex)
-                                    val target = clampCenter(slotCenterAt(current), restHalfPx)
-                                    scope.launch { lensCenter.animateTo(target, lensSpring) }
                                 }
-                                scope.launch { lensScaleX.animateTo(1f, lensSpring) }
-                                scope.launch { lensScaleY.animateTo(1f, lensSpring) }
+                                val targetCenter = clampCenter(slotCenterAt(nearest), restHalfPx)
+                                scope.launch {
+                                    lensCenter.animateTo(targetCenter, returnSpring)
+                                }
+                                // Возврат в состояние А за ~220ms без болтанки.
+                                scope.launch { lensScaleX.animateTo(1f, returnSpring) }
+                                scope.launch { lensScaleY.animateTo(1f, returnSpring) }
+
+                                // Торможение: скорость гаснет, наклон пружинно
+                                // выпрямляется в 0f, сохраняя объём при перелёте.
+                                brakeJobRef[0]?.cancel()
+                                brakeJobRef[0] = scope.launch {
+                                    var lastFrame = 0L
+                                    while (velocityX != 0f ||
+                                        abs(skewRad) > 0.0005f ||
+                                        abs(skewVel) > 0.001f
+                                    ) {
+                                        withFrameNanos { frameTime ->
+                                            if (lastFrame != 0L) {
+                                                val dt = ((frameTime - lastFrame) / 1_000_000_000f)
+                                                    .coerceIn(0.001f, 0.05f)
+                                                velocityX *= exp(-dt * 7f)
+                                                if (abs(velocityX) < 0.5f) velocityX = 0f
+                                                val k = 500f
+                                                val c = 2f * sqrt(k) * 0.72f
+                                                val acc = -k * skewRad - c * skewVel
+                                                skewVel += acc * dt
+                                                skewRad = (skewRad + skewVel * dt)
+                                                    .coerceIn(-0.14f, 0.14f)
+                                            }
+                                            lastFrame = frameTime
+                                        }
+                                    }
+                                    skewRad = 0f
+                                    skewVel = 0f
+                                    velocityX = 0f
+                                }
                             }
                         }
                     }
             ) {
-                // Внешняя дымчатая капсула: сначала мягкое размытие фона 5dp,
-                // затем преломление в фаске; поверх — дымка и тонкие дуги-блики
-                // 0.5dp (0.16 сверху / 0.08 снизу, по бокам 0.0).
+                // Внешняя дымчатая капсула: мягкое размытие фона 4dp,
+                // преломление у скруглений по выбранному n, дымка и
+                // тонкие дуги-блики 0.5dp (0.16/0.08 тёмная, 0.42 светлая).
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -925,26 +1034,47 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         .matchParentSize()
                         .clip(capsuleShape)
                         .background(if (dark) GhastlyDarkSmoke else GhastlyLightSmoke)
-                        .ghastlyCapsuleGlint(capsuleShape)
+                        .ghastlyCapsuleGlint(capsuleShape, dark)
                 )
 
-                // Активный пузырик — широкий горизонтальный овал-капсула,
-                // а при удержании/перетаскивании — единая выпуклая AGSL-линза.
-                // Позиция, масштаб и uniform-ы читаются только в graphicsLayer/draw.
+                // Активный овал-линза. Ширина slotWidth - 4dp, радиус height/2.
+                // В покое — внутри капсулы, при удержании/свайпе/перелёте —
+                // приподнятая AGSL-линза с желе-физикой скорости и наклона.
                 Box(
                     modifier = Modifier
                         .width(dropWDp)
                         .height(dropHDp)
+                        .drawWithContent {
+                            val skew = skewRad
+                            if (abs(skew) > 0.0005f) {
+                                val nc = drawContext.canvas.nativeCanvas
+                                val kx = tan(skew.toDouble()).toFloat()
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                nc.save()
+                                nc.translate(cx, cy)
+                                nc.skew(kx, 0f)
+                                nc.translate(-cx, -cy)
+                                drawContent()
+                                nc.restore()
+                            } else {
+                                drawContent()
+                            }
+                        }
                         .graphicsLayer {
-                            val sx = lensScaleX.value
-                            val sy = lensScaleY.value
-                            val hold = ((sy - 1f) / (motionScaleY - 1f)).coerceIn(0f, 1f)
+                            val baseSX = lensScaleX.value
+                            val baseSY = lensScaleY.value
+                            val hold = ((baseSY - 1f) / (motionScaleY - 1f))
+                                .coerceIn(0f, 1f)
+                            val stretch = (abs(velocityX) / 1400f).coerceIn(0f, 0.22f)
+                            val finalScaleX = baseSX * (1f + stretch)
+                            val finalScaleY = baseSY * (1f - stretch * 0.45f)
                             updateLensUniforms(
                                 shader = dropShader,
                                 magnify = restMagnify + (holdMagnify - restMagnify) * hold,
                                 dispersionPx = dropDispersionPx * hold
                             )
-                            val half = dropBaseW * sx / 2f
+                            val half = dropBaseW * finalScaleX / 2f
                             val minCenter = innerLeft + half
                             val maxCenter = innerRight - half
                             val center = if (maxCenter < minCenter) {
@@ -954,8 +1084,8 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                             }
                             translationX = center - dropBaseW / 2f
                             translationY = dropTopPx
-                            scaleX = sx
-                            scaleY = sy
+                            scaleX = finalScaleX
+                            scaleY = finalScaleY
                             transformOrigin = TransformOrigin(0.5f, 0.5f)
                         }
                 ) {
@@ -1015,8 +1145,8 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         }
                     }
                     // Заливка овала: в покое rgba(255,255,255,0.13 / 0.84),
-                    // в удержании — прозрачное стекло rgba(255,255,255,0.04)
-                    // и тонкие дуги-рефлексы 0.6dp (0.24 сверху / 0.16 снизу).
+                    // в удержании — прозрачное стекло rgba(255,255,255,0.03)
+                    // и рефлексы 0.6dp (0.26 сверху / 0.18 снизу, 0 по бокам).
                     Canvas(
                         modifier = Modifier
                             .matchParentSize()
@@ -1029,30 +1159,31 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         } else {
                             Color.White.copy(alpha = 0.84f)
                         }
-                        val holdFill = Color.White.copy(alpha = 0.04f)
+                        val holdFill = Color.White.copy(alpha = 0.03f)
                         drawRect(lerp(restFill, holdFill, hold))
                         if (hold > 0.001f) {
                             drawGlintArc(
                                 shape = dropShape,
                                 strokePx = 0.6.dp.toPx(),
-                                topAlpha = 0.24f * hold,
-                                bottomAlpha = 0.16f * hold,
+                                topAlpha = 0.26f * hold,
+                                bottomAlpha = 0.18f * hold,
                                 layoutDirection = layoutDirection
                             )
                         }
                     }
                 }
 
-                // Существующие вкладки GhastlyStore: иконки, подписи и маршруты.
-                // Активный слой (залитая иконка + синий акцент) — отдельный
-                // overlay, чьи alpha/scale читают линзу только в graphicsLayer.
+                // 4 широких слота GhastlyStore: иконка 23dp, подпись 11.5sp
+                // в одну строку. Активный слой (залитая иконка + акцент) —
+                // отдельный overlay, чьи alpha и scale читают линзу только
+                // в graphicsLayer/draw фазе (без рекомпозиции панели).
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = innerPadH),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    tabs.forEachIndexed { index, tab ->
+                    slots.forEachIndexed { index, slot ->
                         fun currentAccent(): Float {
                             val overlap = if (layoutReady) {
                                 val lensHalf = dropBaseW * lensScaleX.value / 2f
@@ -1064,11 +1195,10 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                                     abs(lensCenter.value - slotCenterAt(index)))
                                     .coerceIn(0f, span) / span
                             } else {
-                                if (tab == state.tab) 1f else 0f
+                                if (ghastlySlotForTab(state.tab) == index) 1f else 0f
                             }
                             return overlap * overlap * (3f - 2f * overlap)
                         }
-                        val labelSize = if (tab.shortLabel.length > 8) 7.5.sp else 8.5.sp
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1089,18 +1219,18 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = glassTabIcon(tab, false),
-                                    contentDescription = tab.label,
+                                    imageVector = slot.second,
+                                    contentDescription = slot.first,
                                     tint = inactiveText,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(23.dp)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = tab.shortLabel,
+                                    text = slot.first,
                                     color = inactiveText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = labelSize,
-                                    lineHeight = 10.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     letterSpacing = (-0.02f).em,
                                     textAlign = TextAlign.Center,
@@ -1114,28 +1244,26 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                                 modifier = Modifier
                                     .clearAndSetSemantics { }
                                     .graphicsLayer {
-                                        alpha = currentAccent()
+                                        val acc = currentAccent()
+                                        alpha = acc
+                                        val s = 1f + 0.14f * acc
+                                        scaleX = s
+                                        scaleY = s
                                     }
                             ) {
                                 Icon(
-                                    imageVector = glassTabIcon(tab, true),
+                                    imageVector = slot.third,
                                     contentDescription = null,
                                     tint = activeText,
-                                    modifier = Modifier
-                                        .size(21.dp)
-                                        .graphicsLayer {
-                                            val s = 1f + currentAccent() * 0.12f
-                                            scaleX = s
-                                            scaleY = s
-                                        }
+                                    modifier = Modifier.size(23.dp)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = tab.shortLabel,
+                                    text = slot.first,
                                     color = activeText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontSize = labelSize,
-                                    lineHeight = 10.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.02f).em,
                                     textAlign = TextAlign.Center,
@@ -1147,6 +1275,74 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Компактный капсульный переключатель подразделов в шапке экранов
+ * Liquid Glass: «Прил.» / «Игры» и «Лента» / «Новости». Спокойная
+ * дымчатая капсула с верхним бликом 0.5dp, ровно без белого ореола.
+ */
+@Composable
+fun GhastlyCompactToggle(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dark = LocalGhastlyDark.current
+    val smoke = if (dark) GhastlyDarkBubbleSmoke else GhastlyLightBubbleSmoke
+    val shape = RoundedCornerShape(18.dp)
+    val itemShape = RoundedCornerShape(14.dp)
+    val activeFill = if (dark) {
+        Color.White.copy(alpha = 0.13f)
+    } else {
+        Color.White.copy(alpha = 0.84f)
+    }
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = if (dark) {
+        Color.White.copy(alpha = 0.90f)
+    } else {
+        Color(0xFF171A1E).copy(alpha = 0.78f)
+    }
+    val interactions = remember(options.size) {
+        List(options.size) { MutableInteractionSource() }
+    }
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(smoke)
+            .ghastlyTopGlint(shape, dark)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { index, label ->
+            val selectedNow = index == selected
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(itemShape)
+                    .background(if (selectedNow) activeFill else Color.Transparent)
+                    .clickable(
+                        interactionSource = interactions[index],
+                        indication = null,
+                        onClick = { onSelect(index) }
+                    )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selectedNow) active else inactive,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 12.sp,
+                    fontWeight = if (selectedNow) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

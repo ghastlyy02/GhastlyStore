@@ -86,7 +86,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
@@ -488,7 +487,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .clipToBounds()
                 ) {
                     tabStates.SaveableStateProvider(state.tab.name) {
                         val noPadding = PaddingValues(0.dp)
@@ -621,6 +619,9 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
 @Composable
 private fun TopRewardToast(toast: RewardToast, onDismiss: () -> Unit) {
     var visible by remember(toast.stamp) { mutableStateOf(false) }
+    val glassToast = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val glassDark = LocalGhastlyDark.current
+    val toastShape = RoundedCornerShape(if (glassToast) 22.dp else 24.dp)
     LaunchedEffect(toast.stamp) {
         visible = true
         delay(3200)
@@ -642,11 +643,19 @@ private fun TopRewardToast(toast: RewardToast, onDismiss: () -> Unit) {
             exit = slideOutVertically(animationSpec = tween(280)) { -it } + fadeOut(tween(200))
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 12.dp,
-                modifier = Modifier.fillMaxWidth()
+                shape = toastShape,
+                color = if (glassToast) {
+                    ghastlyGlassCardColor(glassDark)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                tonalElevation = if (glassToast) 0.dp else 6.dp,
+                shadowElevation = if (glassToast) 0.dp else 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (glassToast) Modifier.ghastlyTopGlint(toastShape, glassDark) else Modifier
+                    )
             ) {
                 Row(
                     modifier = Modifier

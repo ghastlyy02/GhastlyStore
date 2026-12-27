@@ -98,6 +98,7 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
+            Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,6 +176,18 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
                         )
                     }
                 }
+            }
+            if (glass) {
+                Spacer(Modifier.height(8.dp))
+                GhastlyCompactToggle(
+                    options = listOf(AppTab.FEED.shortLabel, AppTab.NEWS.shortLabel),
+                    selected = if (state.tab == AppTab.NEWS) 1 else 0,
+                    onSelect = { index ->
+                        val next = if (index == 1) AppTab.NEWS else AppTab.FEED
+                        if (state.tab != next) state.selectTab(next)
+                    }
+                )
+            }
             }
         }
 

@@ -96,29 +96,42 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Лента сообщества",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Посты пользователей · без официальных новостей",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Лента сообщества",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Посты пользователей · без официальных новостей",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (glass) {
+                        GhastlyHeaderBubbleButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Обновить ленту",
+                            onClick = { state.refreshFeed() }
+                        )
+                    } else {
+                        IconButton(onClick = { state.refreshFeed() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Обновить ленту")
+                        }
+                    }
                 }
                 if (glass) {
-                    GhastlyHeaderBubbleButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "Обновить ленту",
-                        onClick = { state.refreshFeed() }
+                    Spacer(Modifier.height(8.dp))
+                    GhastlyCompactToggle(
+                        options = listOf(AppTab.FEED.shortLabel, AppTab.NEWS.shortLabel),
+                        selected = if (state.tab == AppTab.NEWS) 1 else 0,
+                        onSelect = { index ->
+                            val next = if (index == 1) AppTab.NEWS else AppTab.FEED
+                            if (state.tab != next) state.selectTab(next)
+                        }
                     )
-                } else {
-                    IconButton(onClick = { state.refreshFeed() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить ленту")
-                    }
                 }
             }
         }
