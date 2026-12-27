@@ -109,8 +109,16 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = { state.refreshFeed() }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Обновить ленту")
+                if (glass) {
+                    GhastlyHeaderBubbleButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Обновить ленту",
+                        onClick = { state.refreshFeed() }
+                    )
+                } else {
+                    IconButton(onClick = { state.refreshFeed() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить ленту")
+                    }
                 }
             }
         }

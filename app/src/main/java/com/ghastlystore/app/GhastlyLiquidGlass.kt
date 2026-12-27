@@ -198,6 +198,13 @@ internal fun ghastlySheetContainerColor(default: Color): Color {
     return if (glass) ghastlyGlassRootColor(LocalGhastlyDark.current) else default
 }
 
+/** Скругление обычных карточек: 22dp в Liquid Glass, исходное в MD3. */
+@Composable
+internal fun ghastlyCardShape(default: Dp = 24.dp): Shape {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    return RoundedCornerShape(if (glass) 22.dp else default)
+}
+
 /**
  * AGSL-линза: только чистое преломление по закону Снеллиуса в узкой
  * приграничной SDF-фазе и RGB-дисперсия. Никаких аддитивных бликов,

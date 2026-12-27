@@ -615,6 +615,7 @@ private fun MorphingAppIcon() {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val secondary = MaterialTheme.colorScheme.secondary
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
 
     Canvas(
         modifier = Modifier
@@ -622,12 +623,14 @@ private fun MorphingAppIcon() {
             .scale(pulse.value)
     ) {
         val center = Offset(size.width / 2f, size.height / 2f)
-        val glow = Brush.radialGradient(
-            colors = listOf(primary.copy(alpha = 0.26f), Color.Transparent),
-            center = center,
-            radius = size.minDimension * 0.7f
-        )
-        drawCircle(brush = glow, radius = size.minDimension * 0.7f, center = center)
+        if (!glass) {
+            val glow = Brush.radialGradient(
+                colors = listOf(primary.copy(alpha = 0.26f), Color.Transparent),
+                center = center,
+                radius = size.minDimension * 0.7f
+            )
+            drawCircle(brush = glow, radius = size.minDimension * 0.7f, center = center)
+        }
 
         val path = morphShapePath(size, cycle, spin * PI.toFloat() / 180f)
         drawPath(

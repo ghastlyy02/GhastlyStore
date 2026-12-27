@@ -802,10 +802,12 @@ private fun ChatBackdrop(modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val dark = c.background.luminance() < 0.5f
     val baseAlpha = if (dark) 0.55f else 1f
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        if (glass) return@Canvas
 
         // Верхний правый тёплый круг.
         drawCircle(
@@ -2127,6 +2129,9 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
     ) { uri ->
         if (uri != null) state.sendImage(uri)
     }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val inputShape = if (glass) RoundedCornerShape(22.dp) else CircleShape
     val locked = state.chatIsLocked()
     val canSend = draft.isNotBlank() && !state.messagesSending && !locked
 
@@ -2237,24 +2242,42 @@ private fun ChatInputBar(state: StoreState, peer: Profile) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            TextField(
-                value = draft,
-                onValueChange = { if (it.length <= 1000) draft = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Написать…") },
-                shape = CircleShape,
-                maxLines = 4,
-                enabled = !state.messagesSending,
-                textStyle = MaterialTheme.typography.bodyMedium,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (glass) Modifier.ghastlyTopGlint(inputShape, dark) else Modifier)
+            ) {
+                TextField(
+                    value = draft,
+                    onValueChange = { if (it.length <= 1000) draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Написать…") },
+                    shape = inputShape,
+                    maxLines = 4,
+                    enabled = !state.messagesSending,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        unfocusedContainerColor = if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        disabledContainerColor = if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    )
                 )
-            )
+            }
             Spacer(Modifier.width(8.dp))
             Surface(
                 onClick = {

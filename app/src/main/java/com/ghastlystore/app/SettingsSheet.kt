@@ -464,7 +464,7 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
         ?: "Профиль"
     val handle = "@" + (profile?.username?.trim().orEmpty().ifBlank { "guest" })
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
-    val shape = RoundedCornerShape(if (glass) 24.dp else 28.dp)
+    val shape = if (glass) RoundedCornerShape(22.dp) else RoundedCornerShape(28.dp)
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
@@ -631,7 +631,7 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
     val container = if (glass) Color.Transparent else c.surfaceContainerHigh
     val titleColor = c.onSurface
     val subtitleColor = c.onSurfaceVariant
-    val shape = RoundedCornerShape(24.dp)
+    val shape = ghastlyCardShape()
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
@@ -702,15 +702,16 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
 private fun CreatorEntry(onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val cardShape = ghastlyCardShape()
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         glass = glass
     ) {
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = if (glass) Color.Transparent else c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
@@ -1003,11 +1004,16 @@ private fun AppIconBento(state: StoreState) {
     val context = state.context
     var selected by remember { mutableStateOf(LocalPrefs.appIcon(context)) }
     var busy by remember { mutableStateOf(false) }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val cardShape = ghastlyCardShape(28.dp)
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = c.surfaceContainerHigh
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (glass) Modifier.ghastlyTopGlint(cardShape, dark) else Modifier),
+        shape = cardShape,
+        color = if (glass) ghastlyGlassCardColor(dark) else c.surfaceContainerHigh
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
             Text(
@@ -1707,15 +1713,16 @@ private fun SettingsTile(
 ) {
     val c = MaterialTheme.colorScheme
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val cardShape = ghastlyCardShape()
     GhastlyGlassBox(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         glass = glass
     ) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = if (glass) Color.Transparent else c.surfaceContainerHigh
     ) {
         Box(
@@ -1775,9 +1782,10 @@ private fun UpdateSettingsCard(state: StoreState) {
     }
     val primaryAccent = c.primary
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val cardShape = ghastlyCardShape()
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         glass = glass
     ) {
     Surface(
@@ -1785,7 +1793,7 @@ private fun UpdateSettingsCard(state: StoreState) {
             state.updateDialogOpen = true
             state.checkForAppUpdate(silent = true)
         },
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = if (glass) Color.Transparent else c.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -2076,11 +2084,20 @@ private fun AppUpdateDialog(state: StoreState) {
 
             if (notes.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
+                val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+                val dark = LocalGhastlyDark.current
+                val notesShape = ghastlyCardShape()
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = c.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.28f)),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = notesShape,
+                    color = if (glass) ghastlyGlassCardColor(dark) else c.surfaceContainerHigh,
+                    border = if (glass) {
+                        null
+                    } else {
+                        BorderStroke(1.dp, c.outlineVariant.copy(alpha = 0.28f))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (glass) Modifier.ghastlyTopGlint(notesShape, dark) else Modifier)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -2807,11 +2824,16 @@ private fun PromoCard(state: StoreState) {
     val c = MaterialTheme.colorScheme
     var code by remember { mutableStateOf("") }
     val message = state.promoMessage
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val cardShape = ghastlyCardShape()
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerHigh
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (glass) Modifier.ghastlyTopGlint(cardShape, dark) else Modifier),
+        shape = cardShape,
+        color = if (glass) ghastlyGlassCardColor(dark) else c.surfaceContainerHigh
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3017,10 +3039,15 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         // ---------- Конструктор промокодов ----------
+        val promoGlass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+        val promoDark = LocalGhastlyDark.current
+        val promoShape = ghastlyCardShape()
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = c.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
+            shape = promoShape,
+            color = if (promoGlass) ghastlyGlassCardColor(promoDark) else c.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (promoGlass) Modifier.ghastlyTopGlint(promoShape, promoDark) else Modifier)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -3318,10 +3345,15 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         // ---------- Выдача валюты пользователям ----------
+        val grantGlass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+        val grantDark = LocalGhastlyDark.current
+        val grantShape = ghastlyCardShape()
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = c.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
+            shape = grantShape,
+            color = if (grantGlass) ghastlyGlassCardColor(grantDark) else c.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (grantGlass) Modifier.ghastlyTopGlint(grantShape, grantDark) else Modifier)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -3399,11 +3431,16 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         // ---------- Тест-режим создателя ----------
+        val testGlass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+        val testDark = LocalGhastlyDark.current
+        val testShape = ghastlyCardShape()
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = c.tertiaryContainer.copy(alpha = 0.7f),
+            shape = testShape,
+            color = if (testGlass) ghastlyGlassCardColor(testDark) else c.tertiaryContainer.copy(alpha = 0.7f),
             contentColor = c.onTertiaryContainer,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (testGlass) Modifier.ghastlyTopGlint(testShape, testDark) else Modifier)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(

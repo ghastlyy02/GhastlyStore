@@ -128,30 +128,52 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = { state.refreshNews() }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
-                }
-                IconButton(onClick = { state.newsSearchOpen = !state.newsSearchOpen }) {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = "Поиск по новостям",
-                        tint = if (state.newsSearchOpen) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                if (glass) {
+                    GhastlyHeaderBubbleGroup(
+                        actions = listOf(
+                            GhastlyHeaderBubbleAction(
+                                icon = Icons.Rounded.Refresh,
+                                contentDescription = "Обновить",
+                                onClick = { state.refreshNews() }
+                            ),
+                            GhastlyHeaderBubbleAction(
+                                icon = Icons.Rounded.Search,
+                                contentDescription = "Поиск по новостям",
+                                onClick = { state.newsSearchOpen = !state.newsSearchOpen }
+                            ),
+                            GhastlyHeaderBubbleAction(
+                                icon = Icons.Rounded.Menu,
+                                contentDescription = "Фильтр категорий",
+                                onClick = { state.newsFilterOpen = true }
+                            )
+                        )
                     )
-                }
-                IconButton(onClick = { state.newsFilterOpen = true }) {
-                    Icon(
-                        Icons.Rounded.Menu,
-                        contentDescription = "Фильтр категорий",
-                        tint = if (selected.size < NewsCategories.all.size) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                } else {
+                    IconButton(onClick = { state.refreshNews() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
+                    }
+                    IconButton(onClick = { state.newsSearchOpen = !state.newsSearchOpen }) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "Поиск по новостям",
+                            tint = if (state.newsSearchOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    IconButton(onClick = { state.newsFilterOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Menu,
+                            contentDescription = "Фильтр категорий",
+                            tint = if (selected.size < NewsCategories.all.size) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
             }
         }
