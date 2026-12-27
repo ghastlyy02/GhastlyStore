@@ -152,6 +152,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
 
     val listState = rememberLazyListState()
     val smoothProgress = rememberProfileSmoothProgress(listState, scrollSpan = 92.dp)
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
 
     Column(
         modifier = Modifier
@@ -166,8 +167,16 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
                 .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { state.closePublicProfile() }) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад")
+            if (glass) {
+                GhastlyHeaderBubbleButton(
+                    icon = Icons.Rounded.ArrowBack,
+                    contentDescription = "Назад",
+                    onClick = { state.closePublicProfile() }
+                )
+            } else {
+                IconButton(onClick = { state.closePublicProfile() }) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад")
+                }
             }
             Text(
                 text = "Профиль",
