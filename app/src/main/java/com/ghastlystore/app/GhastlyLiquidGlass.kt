@@ -222,7 +222,7 @@ internal fun Modifier.ghastlyTopGlint(
  */
 internal fun Modifier.ghastlyCapsuleGlint(
     shape: Shape,
-    dark: Boolean = LocalGhastlyDark.current
+    dark: Boolean
 ): Modifier = this.drawWithContent {
     drawContent()
     drawGlintArc(
@@ -890,32 +890,31 @@ fun GhastlyLiquidGlassNavBar(state: StoreState, modifier: Modifier = Modifier) {
                             val follow = scope.launch {
                                 var lastFrame = 0L
                                 while (true) {
-                                    withFrameNanos { frameTime ->
-                                        if (lastFrame != 0L) {
-                                            val dt = ((frameTime - lastFrame) / 1_000_000_000f)
-                                                .coerceIn(0.001f, 0.05f)
-                                            val target = clampCenter(fingerCenter, motionHalfPx)
-                                            val prev = lensCenter.value
-                                            val next = clampCenter(
-                                                prev + (target - prev) * 0.55f,
-                                                motionHalfPx
-                                            )
-                                            val instantVelocity = (next - prev) / dt
-                                            velocityX = (velocityX +
-                                                (instantVelocity - velocityX) * 0.35f)
-                                                .coerceIn(-4000f, 4000f)
-                                            lensCenter.snapTo(next)
-                                            val targetSkew =
-                                                (velocityX / 1800f).coerceIn(-0.14f, 0.14f)
-                                            val k = 500f
-                                            val c = 2f * sqrt(k) * 0.72f
-                                            val acc = -k * (skewRad - targetSkew) - c * skewVel
-                                            skewVel += acc * dt
-                                            skewRad = (skewRad + skewVel * dt)
-                                                .coerceIn(-0.14f, 0.14f)
-                                        }
-                                        lastFrame = frameTime
+                                    val frameTime = withFrameNanos { it }
+                                    if (lastFrame != 0L) {
+                                        val dt = ((frameTime - lastFrame) / 1_000_000_000f)
+                                            .coerceIn(0.001f, 0.05f)
+                                        val target = clampCenter(fingerCenter, motionHalfPx)
+                                        val prev = lensCenter.value
+                                        val next = clampCenter(
+                                            prev + (target - prev) * 0.55f,
+                                            motionHalfPx
+                                        )
+                                        val instantVelocity = (next - prev) / dt
+                                        velocityX = (velocityX +
+                                            (instantVelocity - velocityX) * 0.35f)
+                                            .coerceIn(-4000f, 4000f)
+                                        lensCenter.snapTo(next)
+                                        val targetSkew =
+                                            (velocityX / 1800f).coerceIn(-0.14f, 0.14f)
+                                        val k = 500f
+                                        val c = 2f * sqrt(k) * 0.72f
+                                        val acc = -k * (skewRad - targetSkew) - c * skewVel
+                                        skewVel += acc * dt
+                                        skewRad = (skewRad + skewVel * dt)
+                                            .coerceIn(-0.14f, 0.14f)
                                     }
+                                    lastFrame = frameTime
                                 }
                             }
 
