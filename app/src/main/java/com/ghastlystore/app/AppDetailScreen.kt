@@ -131,7 +131,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     val md3Style = LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 && !LocalSlopStyle.current
     val glassRoot = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val glassDetail = glassRoot
-    val headerShape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp)
+    val headerShape = RoundedCornerShape(if (md3Style || glassRoot) 22.dp else 24.dp)
     val darkPalette = LocalGhastlyDark.current
     val tonalSeed = remember(app.name, app.cardColor, darkPalette) { ghastlySeedForApp(app) }
     val tonal = remember(tonalSeed, darkPalette) { ghastlyTonalPalette(tonalSeed, darkPalette) }
@@ -174,8 +174,13 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
         modifier = Modifier
             .fillMaxSize()
             .background(
-                if (glassRoot) Color.Transparent else MaterialTheme.colorScheme.background
+                if (glassRoot) {
+                    ghastlyGlassRootColor(darkPalette)
+                } else {
+                    MaterialTheme.colorScheme.background
+                }
             )
+            .then(if (glassRoot) Modifier.ghastlyRootSurface() else Modifier)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -191,22 +196,31 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                 ) {
                     PinnedBackBubble(onClick = { state.closeDetail() })
                     Spacer(Modifier.weight(1f))
-                    if (state.canEditApp(app)) {
-                        ExpressiveIconBubble(
-                            icon = Icons.Rounded.Edit,
-                            contentDescription = "Редактировать приложение",
-                            onClick = { state.openEditApp(app) }
-                        )
-                    }
-                    // «Три точки»: служебные действия только для модераторов и создателя.
-                    if (state.canModerate || ownApp) {
-                        Spacer(Modifier.width(6.dp))
+                    if (glassRoot) {
+                        val headerActions = buildList {
+                            if (state.canEditApp(app)) {
+                                add(
+                                    GhastlyHeaderBubbleAction(
+                                        icon = Icons.Rounded.Edit,
+                                        contentDescription = "Редактировать приложение",
+                                        onClick = { state.openEditApp(app) }
+                                    )
+                                )
+                            }
+                            if (state.canModerate || ownApp) {
+                                add(
+                                    GhastlyHeaderBubbleAction(
+                                        icon = Icons.Rounded.MoreVert,
+                                        contentDescription = "Ещё",
+                                        onClick = { menuOpen = true }
+                                    )
+                                )
+                            }
+                        }
                         Box {
-                            ExpressiveIconBubble(
-                                icon = Icons.Rounded.MoreVert,
-                                contentDescription = "Ещё",
-                                onClick = { menuOpen = true }
-                            )
+                            if (headerActions.isNotEmpty()) {
+                                GhastlyHeaderBubbleGroup(actions = headerActions)
+                            }
                             DropdownMenu(
                                 expanded = menuOpen,
                                 onDismissRequest = { menuOpen = false }
@@ -226,6 +240,46 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                                             state.downloadApkToFiles(app)
                                         }
                                     )
+                                }
+                            }
+                        }
+                    } else {
+                        if (state.canEditApp(app)) {
+                            ExpressiveIconBubble(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = "Редактировать приложение",
+                                onClick = { state.openEditApp(app) }
+                            )
+                        }
+                        // «Три точки»: служебные действия только для модераторов и создателя.
+                        if (state.canModerate || ownApp) {
+                            Spacer(Modifier.width(6.dp))
+                            Box {
+                                ExpressiveIconBubble(
+                                    icon = Icons.Rounded.MoreVert,
+                                    contentDescription = "Ещё",
+                                    onClick = { menuOpen = true }
+                                )
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false }
+                                ) {
+                                    if (app.apkUrl.isNotBlank()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Скачать APK в файлы") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                state.downloadApkToFiles(app)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -462,16 +516,17 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Статистика ----------
             item {
+                val statsShape = RoundedCornerShape(if (glassDetail) 22.dp else 24.dp)
                 GhastlyGlassBox(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = statsShape,
                     glass = glassDetail
                 ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = statsShape,
                     color = if (glassDetail) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Row(

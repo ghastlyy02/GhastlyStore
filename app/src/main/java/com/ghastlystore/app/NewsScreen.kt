@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,12 +84,16 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
     LaunchedEffect(state.tabScrollReset) {
         listState.scrollToItem(0)
     }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val searchShape = RoundedCornerShape(if (glass) 22.dp else 50)
 
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .then(if (glass) Modifier.ghastlyRootSurface() else Modifier),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -152,24 +158,42 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
 
         if (state.newsSearchOpen) {
             item {
-                OutlinedTextField(
-                    value = state.newsQuery,
-                    onValueChange = { state.newsQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = PillShape,
-                    placeholder = { Text("Поиск по заголовку и тексту") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                    },
-                    trailingIcon = {
-                        if (state.newsQuery.isNotBlank()) {
-                            IconButton(onClick = { state.newsQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (glass) Modifier.ghastlyTopGlint(searchShape, dark) else Modifier)
+                ) {
+                    OutlinedTextField(
+                        value = state.newsQuery,
+                        onValueChange = { state.newsQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = if (glass) searchShape else PillShape,
+                        placeholder = { Text("Поиск по заголовку и тексту") },
+                        colors = if (glass) {
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ghastlyGlassCardColor(dark),
+                                unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                                disabledContainerColor = ghastlyGlassCardColor(dark),
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                disabledBorderColor = Color.Transparent
+                            )
+                        } else {
+                            OutlinedTextFieldDefaults.colors()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                        },
+                        trailingIcon = {
+                            if (state.newsQuery.isNotBlank()) {
+                                IconButton(onClick = { state.newsQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
 
@@ -228,16 +252,18 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
 private fun NewsFilterSheet(state: StoreState) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     ModalBottomSheet(
         onDismissRequest = { state.newsFilterOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (glass) Modifier.ghastlyRootSurface() else Modifier)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -303,18 +329,29 @@ private fun NewsFilterSheet(state: StoreState) {
 private fun NewsCard(state: StoreState, item: NewsItem) {
     var menuOpen by remember(item.id) { mutableStateOf(false) }
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(CardShape),
+            .clip(CardShape)
+            .then(if (glass) Modifier.ghastlyTopGlint(CardShape, dark) else Modifier),
         shape = CardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = if (glass) {
+                ghastlyGlassCardColor(dark)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
         ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        ),
+        border = if (glass) {
+            null
+        } else {
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+        },
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.fillMaxWidth()) {

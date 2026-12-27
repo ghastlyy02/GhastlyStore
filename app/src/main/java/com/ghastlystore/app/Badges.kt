@@ -239,11 +239,19 @@ fun BadgeZoomOverlay(kind: BadgeKind, onDismiss: () -> Unit) {
         label = "badgeZoomScrim"
     )
     val interaction = remember { MutableInteractionSource() }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f * scrim))
+            .background(
+                if (glass) {
+                    ghastlyGlassRootColor(dark)
+                } else {
+                    Color.Black.copy(alpha = 0.45f * scrim)
+                }
+            )
             .statusBarsPadding()
             .navigationBarsPadding()
             .clickable(

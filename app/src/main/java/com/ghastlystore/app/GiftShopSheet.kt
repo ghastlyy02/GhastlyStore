@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,16 +120,20 @@ fun GiftShopSheet(state: StoreState) {
             if (picked.isExclusive) 0.22f else 0.10f
         )
     } ?: sheetBase
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val fieldShape = RoundedCornerShape(if (glass) 22.dp else 18.dp)
     ModalBottomSheet(
         onDismissRequest = { state.closeGiftShop() },
         sheetState = sheetState,
-        containerColor = sheetColor,
+        containerColor = ghastlySheetContainerColor(sheetColor),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(scroll)
                 .statusBarsPadding()
@@ -259,14 +264,32 @@ fun GiftShopSheet(state: StoreState) {
                         }
                     }
                 } else {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it.take(32) },
-                        label = { Text("Ник пользователя") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it.take(32) },
+                            label = { Text("Ник пользователя") },
+                            singleLine = true,
+                            shape = fieldShape,
+                            colors = if (glass) {
+                                OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = ghastlyGlassCardColor(dark),
+                                    unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                                    disabledContainerColor = ghastlyGlassCardColor(dark),
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    disabledBorderColor = Color.Transparent
+                                )
+                            } else {
+                                OutlinedTextFieldDefaults.colors()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -487,15 +510,33 @@ fun GiftShopSheet(state: StoreState) {
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = message,
-                            onValueChange = { message = it.take(160) },
-                            label = { Text("Подпись к подарку (необязательно)") },
-                            minLines = 2,
-                            maxLines = 3,
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+                        ) {
+                            OutlinedTextField(
+                                value = message,
+                                onValueChange = { message = it.take(160) },
+                                label = { Text("Подпись к подарку (необязательно)") },
+                                minLines = 2,
+                                maxLines = 3,
+                                shape = fieldShape,
+                                colors = if (glass) {
+                                    OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = ghastlyGlassCardColor(dark),
+                                        unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                                        disabledContainerColor = ghastlyGlassCardColor(dark),
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        disabledBorderColor = Color.Transparent
+                                    )
+                                } else {
+                                    OutlinedTextFieldDefaults.colors()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         if (state.tokens < picked.priceTokens) {
                             Spacer(Modifier.height(8.dp))
                             Text(

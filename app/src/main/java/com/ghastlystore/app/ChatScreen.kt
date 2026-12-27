@@ -278,6 +278,7 @@ private fun ChatDialogContent(state: StoreState, peer: Profile) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .ghastlyRootSurface()
     ) {
         // Фон чата плавно размывается, пока открыто меню сообщения.
         Box(
@@ -2342,11 +2343,13 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
     LaunchedEffect(state.tabScrollReset) {
         listState.scrollToItem(0)
     }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
+            .ghastlyRootSurface()
     ) {
         Row(
             modifier = Modifier
@@ -2372,19 +2375,46 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            ExpressiveIconBubble(
-                icon = if (state.chatSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = "Поиск",
-                onClick = {
-                    if (state.chatSearchOpen) state.closeChatSearch() else state.openChatSearch()
-                }
-            )
-            Spacer(Modifier.width(6.dp))
-            ExpressiveIconBubble(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = "Обновить диалоги",
-                onClick = { state.refreshDialogs() }
-            )
+            if (glass) {
+                GhastlyHeaderBubbleGroup(
+                    actions = listOf(
+                        GhastlyHeaderBubbleAction(
+                            icon = if (state.chatSearchOpen) {
+                                Icons.Rounded.Close
+                            } else {
+                                Icons.Rounded.Search
+                            },
+                            contentDescription = "Поиск",
+                            onClick = {
+                                if (state.chatSearchOpen) {
+                                    state.closeChatSearch()
+                                } else {
+                                    state.openChatSearch()
+                                }
+                            }
+                        ),
+                        GhastlyHeaderBubbleAction(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Обновить диалоги",
+                            onClick = { state.refreshDialogs() }
+                        )
+                    )
+                )
+            } else {
+                ExpressiveIconBubble(
+                    icon = if (state.chatSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = "Поиск",
+                    onClick = {
+                        if (state.chatSearchOpen) state.closeChatSearch() else state.openChatSearch()
+                    }
+                )
+                Spacer(Modifier.width(6.dp))
+                ExpressiveIconBubble(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Обновить диалоги",
+                    onClick = { state.refreshDialogs() }
+                )
+            }
         }
 
         // Никаких ранних return внутри Column: он ломает стек групп
@@ -2438,24 +2468,45 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
 /** Поиск: люди по @username и найденные сообщения. */
 @Composable
 private fun ChatSearchPanel(state: StoreState) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val searchShape = RoundedCornerShape(if (glass) 22.dp else 50)
     Column(modifier = Modifier.fillMaxSize()) {
-        TextField(
-            value = state.chatSearchQuery,
-            onValueChange = { state.searchChats(it) },
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            placeholder = { Text("Ник или слово из переписки") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            singleLine = true,
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent
-            )
-        )
+                .padding(horizontal = 16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(searchShape, dark) else Modifier)
+            ) {
+                TextField(
+                    value = state.chatSearchQuery,
+                    onValueChange = { state.searchChats(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Ник или слово из переписки") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = if (glass) searchShape else CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        unfocusedContainerColor = if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    )
+                )
+            }
+        }
         Spacer(Modifier.height(10.dp))
 
         // Ветвление без return: ранний выход из Column разваливает группы.

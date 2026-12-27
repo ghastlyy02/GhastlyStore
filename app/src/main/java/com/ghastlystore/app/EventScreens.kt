@@ -67,13 +67,14 @@ fun NyEventSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.nyEventOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .statusBarsPadding()
                 .padding(horizontal = 18.dp)
                 .padding(top = 8.dp, bottom = 30.dp)
@@ -270,6 +271,7 @@ fun FunZoneScreen(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .ghastlyRootSurface()
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {

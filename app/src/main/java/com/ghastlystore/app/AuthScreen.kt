@@ -104,9 +104,11 @@ fun AuthScreen(state: StoreState) {
         }
     }
 
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
-    val background = MaterialTheme.colorScheme.background
+    val background = if (glass) ghastlyGlassRootColor(dark) else MaterialTheme.colorScheme.background
     val wave = 0f
     val start = lerp(
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
@@ -123,31 +125,34 @@ fun AuthScreen(state: StoreState) {
         modifier = Modifier
             .fillMaxSize()
             .background(background)
+            .ghastlyRootSurface()
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(listOf(start, background, end)))
-        )
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(size.width * 0.1f, size.height * 0.12f),
-                    radius = size.width * 0.8f
-                ),
-                radius = size.width * 0.8f,
-                center = Offset(size.width * 0.1f, size.height * 0.12f)
+        if (!glass) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(listOf(start, background, end)))
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(tertiary.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(size.width * 0.95f, size.height * 0.85f),
-                    radius = size.width * 0.9f
-                ),
-                radius = size.width * 0.9f,
-                center = Offset(size.width * 0.95f, size.height * 0.85f)
-            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.1f, size.height * 0.12f),
+                        radius = size.width * 0.8f
+                    ),
+                    radius = size.width * 0.8f,
+                    center = Offset(size.width * 0.1f, size.height * 0.12f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(tertiary.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.95f, size.height * 0.85f),
+                        radius = size.width * 0.9f
+                    ),
+                    radius = size.width * 0.9f,
+                    center = Offset(size.width * 0.95f, size.height * 0.85f)
+                )
+            }
         }
 
         Column(
@@ -313,14 +318,42 @@ private fun AuthForm(
 ) {
     val isRegister = state.authMode == AuthMode.REGISTER
     val fieldColors = authFieldColors()
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val passwordShape = if (glass) RoundedCornerShape(22.dp) else SmallShape
+    val glassFieldContainer = if (dark) Color(0xFF151820) else Color(0xFF20232C)
+    val glassFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        disabledTextColor = Color.White.copy(alpha = 0.55f),
+        cursorColor = Color.White,
+        errorCursorColor = Color.White,
+        focusedContainerColor = glassFieldContainer,
+        unfocusedContainerColor = glassFieldContainer,
+        disabledContainerColor = glassFieldContainer,
+        errorContainerColor = glassFieldContainer,
+        focusedBorderColor = Color.Transparent,
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
+        errorBorderColor = Color.Transparent,
+        focusedLabelColor = Color.White,
+        unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+        disabledLabelColor = Color.White.copy(alpha = 0.4f),
+        focusedLeadingIconColor = Color.White,
+        unfocusedLeadingIconColor = Color.White.copy(alpha = 0.6f),
+        focusedTrailingIconColor = Color.White,
+        unfocusedTrailingIconColor = Color.White.copy(alpha = 0.7f)
+    )
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (glass) Modifier.ghastlyTopGlint(CardShape, dark) else Modifier),
         shape = CardShape,
-        color = Color(0xFF17161D).copy(alpha = 0.96f),
+        color = if (glass) Color(0xFF17161D) else Color(0xFF17161D).copy(alpha = 0.96f),
         contentColor = Color.White,
-        tonalElevation = 4.dp,
-        shadowElevation = 10.dp
+        tonalElevation = if (glass) 0.dp else 4.dp,
+        shadowElevation = if (glass) 0.dp else 10.dp
     ) {
         Column(
             modifier = Modifier
@@ -389,46 +422,52 @@ private fun AuthForm(
                 Spacer(Modifier.height(12.dp))
             }
 
-            OutlinedTextField(
-                value = password,
-                onValueChange = { if (it.length <= 64) onPasswordChange(it) },
-                label = { Text("Пароль") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !state.authLoading,
-                shape = SmallShape,
-                colors = fieldColors,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = if (passwordVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                leadingIcon = {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = {
-                    IconButton(onClick = onTogglePassword) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(passwordShape, dark) else Modifier)
+            ) {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { if (it.length <= 64) onPasswordChange(it) },
+                    label = { Text("Пароль") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !state.authLoading,
+                    shape = passwordShape,
+                    colors = if (glass) glassFieldColors else fieldColors,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    leadingIcon = {
                         Icon(
-                            imageVector = if (passwordVisible) {
-                                Icons.Rounded.VisibilityOff
-                            } else {
-                                Icons.Rounded.Visibility
-                            },
-                            contentDescription = if (passwordVisible) {
-                                "Скрыть пароль"
-                            } else {
-                                "Показать пароль"
-                            },
-                            modifier = Modifier.size(19.dp)
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = onTogglePassword) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = if (passwordVisible) {
+                                    "Скрыть пароль"
+                                } else {
+                                    "Показать пароль"
+                                },
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
-                }
-            )
+                )
+            }
 
             if (isRegister) {
                 Spacer(Modifier.height(8.dp))

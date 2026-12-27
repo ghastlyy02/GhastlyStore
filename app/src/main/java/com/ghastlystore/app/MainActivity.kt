@@ -169,12 +169,16 @@ fun GhastlyStoreApp() {
                 .fillMaxSize()
                 .then(
                     if (glassStyle) {
-                        Modifier.background(ghastlyGlassBackdropBrush(darkTheme))
+                        Modifier.ghastlyRootSurface()
                     } else {
                         Modifier
                     }
                 ),
-            color = if (glassStyle) Color.Transparent else MaterialTheme.colorScheme.background,
+            color = if (glassStyle) {
+                ghastlyGlassRootColor(darkTheme)
+            } else {
+                MaterialTheme.colorScheme.background
+            },
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
             // Рассыпание включается глобально: контроллер и сенсор живут
@@ -453,7 +457,11 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         // Всё содержимое приложения: при крупном просмотре бейджа размывается.
         Box(modifier = Modifier.fillMaxSize().then(recordModifier).then(blurModifier)) {
             Scaffold(
-                containerColor = if (glassStyle) Color.Transparent else MaterialTheme.colorScheme.background,
+                containerColor = if (glassStyle) {
+                    ghastlyGlassRootColor(LocalGhastlyDark.current)
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
                 snackbarHost = { SnackbarHost(snackbar) },
                 topBar = { AppHeader(state) },
                 bottomBar = {
@@ -830,49 +838,100 @@ private fun AppHeader(state: StoreState) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            // Ящик сообщений с индикатором непрочитанных.
-            Box {
-                SquareIconButton(
-                    icon = Icons.Rounded.Notifications,
-                    contentDescription = "Сообщения",
-                    onClick = { state.openNotifications() }
-                )
-                if (state.unreadNotifications > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(3.dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
-                            color = MaterialTheme.colorScheme.onError,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
+            if (glass) {
+                // Liquid Glass: два соседних действия — одна общая дымчатая
+                // капсула 44dp с центрами иконок строго через 42dp.
+                GhastlyHeaderBubbleGroup(
+                    actions = listOf(
+                        GhastlyHeaderBubbleAction(
+                            icon = Icons.Rounded.Notifications,
+                            contentDescription = "Сообщения",
+                            onClick = { state.openNotifications() },
+                            badge = {
+                                if (state.unreadNotifications > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 3.dp, end = 4.dp)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.error),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
+                                            color = MaterialTheme.colorScheme.onError,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        ),
+                        GhastlyHeaderBubbleAction(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = "Настройки приложения",
+                            onClick = {
+                                state.appSettingsOpen = true
+                                state.markBadgesSeen()
+                            },
+                            badge = {
+                                if (state.hasNewBadges) {
+                                    NewBadgeDot(
+                                        small = true,
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                    )
+                                }
+                            }
                         )
+                    )
+                )
+            } else {
+                // Ящик сообщений с индикатором непрочитанных.
+                Box {
+                    SquareIconButton(
+                        icon = Icons.Rounded.Notifications,
+                        contentDescription = "Сообщения",
+                        onClick = { state.openNotifications() }
+                    )
+                    if (state.unreadNotifications > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.unreadNotifications > 9) "9+" else state.unreadNotifications.toString(),
+                                color = MaterialTheme.colorScheme.onError,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-            }
-            Spacer(Modifier.width(8.dp))
-            // Квадратная кнопка настроек приложения правее логотипа.
-            Box {
-                SquareIconButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Настройки приложения",
-                    onClick = {
-                        state.appSettingsOpen = true
-                        state.markBadgesSeen()
-                    }
-                )
-                if (state.hasNewBadges) {
-                    NewBadgeDot(
-                        small = true,
-                        modifier = Modifier.align(Alignment.TopEnd)
+                Spacer(Modifier.width(8.dp))
+                // Квадратная кнопка настроек приложения правее логотипа.
+                Box {
+                    SquareIconButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Настройки приложения",
+                        onClick = {
+                            state.appSettingsOpen = true
+                            state.markBadgesSeen()
+                        }
                     )
+                    if (state.hasNewBadges) {
+                        NewBadgeDot(
+                            small = true,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
+                    }
                 }
             }
         }
@@ -887,21 +946,11 @@ private fun SquareIconButton(
 ) {
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     if (glass) {
-        GhastlyGlassSurface(
-            modifier = Modifier
-                .size(44.dp)
-                .springClick(onClick),
-            shape = CircleShape,
-            cornerRadiusDp = 22.dp,
-            pill = true
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
-            )
-        }
+        GhastlyHeaderBubbleButton(
+            icon = icon,
+            contentDescription = contentDescription,
+            onClick = onClick
+        )
         return
     }
     Surface(

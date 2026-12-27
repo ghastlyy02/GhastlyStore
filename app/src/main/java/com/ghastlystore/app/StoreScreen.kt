@@ -122,40 +122,50 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
     LaunchedEffect(state.tabScrollReset) {
         listState.scrollToItem(0)
     }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val searchShape = RoundedCornerShape(if (glass) 22.dp else 24.dp)
 
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .then(if (glass) Modifier.ghastlyRootSurface() else Modifier),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            OutlinedTextField(
-                value = state.search,
-                onValueChange = { state.search = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text(
-                        if (section != null) {
-                            "Поиск: ${section.section.lowercase(Locale.US)}"
-                        } else {
-                            "Поиск по каталогу"
-                        }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(searchShape, dark) else Modifier)
+            ) {
+                OutlinedTextField(
+                    value = state.search,
+                    onValueChange = { state.search = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text(
+                            if (section != null) {
+                                "Поиск: ${section.section.lowercase(Locale.US)}"
+                            } else {
+                                "Поиск по каталогу"
+                            }
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = searchShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        disabledBorderColor = Color.Transparent
                     )
-                },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    disabledBorderColor = Color.Transparent
                 )
-            )
+            }
         }
 
         item {
@@ -173,12 +183,20 @@ fun AppsScreen(state: StoreState, kind: StoreKind, contentPadding: PaddingValues
         }
 
         item {
+            val bannerShape = RoundedCornerShape(if (glass) 22.dp else 26.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .clip(bannerShape)
+                    .background(
+                        if (glass) {
+                            ghastlyGlassCardColor(dark)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        }
+                    )
+                    .then(if (glass) Modifier.ghastlyTopGlint(bannerShape, dark) else Modifier)
             ) {
                 GooglePattern(modifier = Modifier.matchParentSize(), alpha = 0.06f)
                 Row(
@@ -416,7 +434,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val rowShape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp)
+    val rowShape = RoundedCornerShape(if (md3Style || glassStyle) 22.dp else 24.dp)
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
         shape = rowShape,

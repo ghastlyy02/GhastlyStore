@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,9 @@ fun DevApplicationDialog(state: StoreState) {
     if (!state.devApplicationOpen) return
     var text by remember { mutableStateOf("") }
     val error = state.devApplyError
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val fieldShape = RoundedCornerShape(if (glass) 22.dp else 18.dp)
 
     AlertDialog(
         onDismissRequest = { state.closeDevApplication() },
@@ -99,31 +104,49 @@ fun DevApplicationDialog(state: StoreState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 1_200) text = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Расскажите о себе") },
-                    placeholder = {
-                        Text("Почему вы хотите стать разработчиком и какие моды или приложения планируете публиковать")
-                    },
-                    minLines = 4,
-                    maxLines = 9,
-                    shape = RoundedCornerShape(18.dp),
-                    supportingText = {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Минимум 20 символов",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+                ) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 1_200) text = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Расскажите о себе") },
+                        placeholder = {
+                            Text("Почему вы хотите стать разработчиком и какие моды или приложения планируете публиковать")
+                        },
+                        minLines = 4,
+                        maxLines = 9,
+                        shape = fieldShape,
+                        colors = if (glass) {
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ghastlyGlassCardColor(dark),
+                                unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                                disabledContainerColor = ghastlyGlassCardColor(dark),
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                disabledBorderColor = Color.Transparent
                             )
-                            Text(
-                                text = "${text.length}/1200",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                        } else {
+                            OutlinedTextFieldDefaults.colors()
+                        },
+                        supportingText = {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Минимум 20 символов",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${text.length}/1200",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -337,6 +360,9 @@ private fun DevStatusLine(text: String, color: androidx.compose.ui.graphics.Colo
 @Composable
 private fun DevRejectDialog(state: StoreState, note: AppNotification) {
     val error = state.devRejectError
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val fieldShape = RoundedCornerShape(if (glass) 22.dp else 18.dp)
     AlertDialog(
         onDismissRequest = { state.closeDevReject() },
         icon = {
@@ -356,18 +382,36 @@ private fun DevRejectDialog(state: StoreState, note: AppNotification) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = state.devRejectReason,
-                    onValueChange = {
-                        if (it.length <= 400) state.devRejectReason = it
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Причина отказа") },
-                    placeholder = { Text("Например: мало опыта, пришлите примеры модов") },
-                    minLines = 3,
-                    maxLines = 6,
-                    shape = RoundedCornerShape(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+                ) {
+                    OutlinedTextField(
+                        value = state.devRejectReason,
+                        onValueChange = {
+                            if (it.length <= 400) state.devRejectReason = it
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Причина отказа") },
+                        placeholder = { Text("Например: мало опыта, пришлите примеры модов") },
+                        minLines = 3,
+                        maxLines = 6,
+                        shape = fieldShape,
+                        colors = if (glass) {
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ghastlyGlassCardColor(dark),
+                                unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                                disabledContainerColor = ghastlyGlassCardColor(dark),
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                disabledBorderColor = Color.Transparent
+                            )
+                        } else {
+                            OutlinedTextFieldDefaults.colors()
+                        }
+                    )
+                }
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(

@@ -62,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -198,13 +199,14 @@ fun PublishAppSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { closeSheet() },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
@@ -890,13 +892,14 @@ fun EditAppSheet(state: StoreState) {
             }
         },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(sheetScroll)
                 .padding(horizontal = 20.dp)
@@ -1301,13 +1304,14 @@ fun NotificationsSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { state.notificationsOpen = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .heightIn(max = 620.dp)
                 .navigationBarsPadding()
         ) {
@@ -1562,13 +1566,14 @@ fun PublishNewsSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = { if (!state.publishing) state.showPublishNews = false },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1735,6 +1740,9 @@ fun PostComposerSheet(state: StoreState) {
     )
     val context = state.context
     val editing = state.editingPost
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val fieldShape = if (glass) RoundedCornerShape(22.dp) else SmallShape
 
     var text by remember(editing?.id) { mutableStateOf(editing?.content ?: "") }
     var mediaUri by remember(editing?.id) { mutableStateOf<Uri?>(null) }
@@ -1765,13 +1773,14 @@ fun PostComposerSheet(state: StoreState) {
     ModalBottomSheet(
         onDismissRequest = closeSheet,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -1797,16 +1806,34 @@ fun PostComposerSheet(state: StoreState) {
             )
             Spacer(Modifier.height(14.dp))
 
-            OutlinedTextField(
-                value = text,
-                onValueChange = { if (it.length <= 1200) text = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Что нового?") },
-                minLines = 4,
-                maxLines = 10,
-                shape = SmallShape,
-                enabled = !state.postSaving
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+            ) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 1200) text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Что нового?") },
+                    minLines = 4,
+                    maxLines = 10,
+                    shape = fieldShape,
+                    colors = if (glass) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ghastlyGlassCardColor(dark),
+                            unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                            disabledContainerColor = ghastlyGlassCardColor(dark),
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    },
+                    enabled = !state.postSaving
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1975,17 +2002,21 @@ fun RepostSheet(state: StoreState) {
         confirmValueChange = { it != SheetValue.Hidden }
     )
     var note by remember(target.kind, target.targetId) { mutableStateOf(target.note) }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val fieldShape = if (glass) RoundedCornerShape(22.dp) else SmallShape
 
     ModalBottomSheet(
         onDismissRequest = { state.repostTarget = null },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
@@ -2049,16 +2080,34 @@ fun RepostSheet(state: StoreState) {
             }
 
             Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { if (it.length <= 140) note = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Подпись к репосту") },
-                placeholder = { Text("Например: «о это я ахахах»") },
-                minLines = 2,
-                maxLines = 4,
-                shape = SmallShape
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(fieldShape, dark) else Modifier)
+            ) {
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { if (it.length <= 140) note = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Подпись к репосту") },
+                    placeholder = { Text("Например: «о это я ахахах»") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = fieldShape,
+                    colors = if (glass) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ghastlyGlassCardColor(dark),
+                            unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                            disabledContainerColor = ghastlyGlassCardColor(dark),
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    }
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { state.saveRepostNote(target, note) },
@@ -2235,13 +2284,14 @@ fun AuthorProfileSheet(state: StoreState, username: String) {
     ModalBottomSheet(
         onDismissRequest = { state.authorTarget = null },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .navigationBarsPadding()
                 .padding(start = 22.dp, end = 22.dp, bottom = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally

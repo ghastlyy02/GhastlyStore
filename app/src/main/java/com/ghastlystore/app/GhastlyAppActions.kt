@@ -334,7 +334,7 @@ fun GhastlyGlassProgressBar(progress: Float, modifier: Modifier = Modifier) {
         modifier = modifier
             .height(12.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.18f))
+            .background(c.surfaceVariant)
     ) {
         Box(
             modifier = Modifier

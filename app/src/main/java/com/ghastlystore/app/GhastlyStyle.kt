@@ -148,21 +148,21 @@ val GhastlyMd3Shapes = Shapes(
 val GhastlyGlassLight: ColorScheme = lightColorScheme(
     primary = Color(0xFF0C6B8C),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD8EAF2).copy(alpha = 0.72f),
+    primaryContainer = Color(0xFFD8EAF2),
     onPrimaryContainer = Color(0xFF073746),
     secondary = Color(0xFF5B6470),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE1E5EB).copy(alpha = 0.72f),
+    secondaryContainer = Color(0xFFE1E5EB),
     onSecondaryContainer = Color(0xFF1B1F24),
     tertiary = Color(0xFF4E7B92),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFDCEAF1).copy(alpha = 0.72f),
+    tertiaryContainer = Color(0xFFDCEAF1),
     onTertiaryContainer = Color(0xFF163541),
-    background = Color(0xFFE6E9EE),
+    background = Color(0xFFF2F4F8),
     onBackground = Color(0xFF15171A),
-    surface = Color(0xFFE6E9EE),
+    surface = Color(0xFFF2F4F8),
     onSurface = Color(0xFF15171A),
-    surfaceVariant = Color(0xFFE4E8EE).copy(alpha = 0.62f),
+    surfaceVariant = Color(0xFFE7EBF0),
     onSurfaceVariant = Color(0xFF4A515B),
     outline = Color(0xFF8C949F),
     outlineVariant = Color(0xFFC8CED6),
@@ -170,34 +170,34 @@ val GhastlyGlassLight: ColorScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    surfaceContainerLowest = Color(0xFFF7F9FC),
-    surfaceContainerLow = Color(0xFFF2F5FA).copy(alpha = 0.62f),
-    surfaceContainer = Color(0xFFEEF1F6).copy(alpha = 0.68f),
-    surfaceContainerHigh = Color(0xFFF2F5FA).copy(alpha = 0.74f),
-    surfaceContainerHighest = Color(0xFFE7EBF1).copy(alpha = 0.80f),
-    surfaceDim = Color(0xFFDDE2E9),
-    surfaceBright = Color(0xFFFAFBFD)
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFE2E6EC),
+    surfaceBright = Color(0xFFFFFFFF)
 )
 
 /** Нейтральная дымчато-кристаллическая палитра Liquid Glass (тёмная). */
 val GhastlyGlassDark: ColorScheme = darkColorScheme(
     primary = Color(0xFF9BD9FA),
     onPrimary = Color(0xFF052534),
-    primaryContainer = Color(0xFF173B4D).copy(alpha = 0.72f),
+    primaryContainer = Color(0xFF173B4D),
     onPrimaryContainer = Color(0xFFDDF4FF),
     secondary = Color(0xFFB4BBC5),
     onSecondary = Color(0xFF1A1D21),
-    secondaryContainer = Color(0xFF2A2E34).copy(alpha = 0.72f),
+    secondaryContainer = Color(0xFF2A2E34),
     onSecondaryContainer = Color(0xFFE8EBF0),
     tertiary = Color(0xFF9CC6DB),
     onTertiary = Color(0xFF092733),
-    tertiaryContainer = Color(0xFF243B46).copy(alpha = 0.72f),
+    tertiaryContainer = Color(0xFF243B46),
     onTertiaryContainer = Color(0xFFD7EEF8),
-    background = Color(0xFF0E0F12),
+    background = Color(0xFF0B0D12),
     onBackground = Color(0xFFF1F3F6),
-    surface = Color(0xFF0E0F12),
+    surface = Color(0xFF0B0D12),
     onSurface = Color(0xFFF1F3F6),
-    surfaceVariant = Color(0xFF22252A).copy(alpha = 0.56f),
+    surfaceVariant = Color(0xFF1D212A),
     onSurfaceVariant = Color(0xFFAAB1BB),
     outline = Color(0xFF7A828D),
     outlineVariant = Color(0xFF343942),
@@ -205,22 +205,22 @@ val GhastlyGlassDark: ColorScheme = darkColorScheme(
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    surfaceContainerLowest = Color(0xFF14161A),
-    surfaceContainerLow = Color(0xFF1C1E22).copy(alpha = 0.56f),
-    surfaceContainer = Color(0xFF202328).copy(alpha = 0.62f),
-    surfaceContainerHigh = Color(0xFF24272D).copy(alpha = 0.72f),
-    surfaceContainerHighest = Color(0xFF2C3037).copy(alpha = 0.78f),
-    surfaceDim = Color(0xFF0B0C0E),
-    surfaceBright = Color(0xFF2C3037)
+    surfaceContainerLowest = Color(0xFF151820),
+    surfaceContainerLow = Color(0xFF151820),
+    surfaceContainer = Color(0xFF151820),
+    surfaceContainerHigh = Color(0xFF151820),
+    surfaceContainerHighest = Color(0xFF151820),
+    surfaceDim = Color(0xFF0B0D12),
+    surfaceBright = Color(0xFF1D212A)
 )
 
-/** Liquid Glass: 24dp внешние карточки, 10dp вложенные элементы. */
+/** Liquid Glass: 22dp карточки, 10dp вложенные элементы. */
 val GhastlyGlassShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 /** Нейтральный дымчато-кристаллический фон, на котором видна работа линзы. */

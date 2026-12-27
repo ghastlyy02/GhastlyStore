@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,12 +82,16 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
     LaunchedEffect(state.tabScrollReset) {
         listState.scrollToItem(0)
     }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val searchShape = RoundedCornerShape(if (glass) 22.dp else 50)
 
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .then(if (glass) Modifier.ghastlyRootSurface() else Modifier),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -111,24 +116,42 @@ fun FeedScreen(state: StoreState, contentPadding: PaddingValues) {
         }
 
         item {
-            OutlinedTextField(
-                value = state.feedQuery,
-                onValueChange = { state.feedQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = PillShape,
-                placeholder = { Text("Поиск по постам") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                },
-                trailingIcon = {
-                    if (state.feedQuery.isNotBlank()) {
-                        IconButton(onClick = { state.feedQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (glass) Modifier.ghastlyTopGlint(searchShape, dark) else Modifier)
+            ) {
+                OutlinedTextField(
+                    value = state.feedQuery,
+                    onValueChange = { state.feedQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = if (glass) searchShape else PillShape,
+                    placeholder = { Text("Поиск по постам") },
+                    colors = if (glass) {
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ghastlyGlassCardColor(dark),
+                            unfocusedContainerColor = ghastlyGlassCardColor(dark),
+                            disabledContainerColor = ghastlyGlassCardColor(dark),
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent
+                        )
+                    } else {
+                        OutlinedTextFieldDefaults.colors()
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
+                    },
+                    trailingIcon = {
+                        if (state.feedQuery.isNotBlank()) {
+                            IconButton(onClick = { state.feedQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         }
 
         if (state.feedLoading) {
@@ -678,7 +701,7 @@ fun ReviewTile(
 ) {
     val author = state.profileForName(review.author)
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
-    val reviewShape = RoundedCornerShape(if (glass) 24.dp else 22.dp)
+    val reviewShape = RoundedCornerShape(22.dp)
     GhastlyGlassBox(
         modifier = Modifier.fillMaxWidth(),
         shape = reviewShape,

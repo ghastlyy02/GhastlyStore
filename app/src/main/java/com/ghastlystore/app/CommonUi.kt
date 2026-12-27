@@ -254,19 +254,20 @@ fun Modifier.pixelSpringMorph(
 fun segmentedCardShape(index: Int, count: Int): Shape {
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val inner = if (glass) 10.dp else 6.dp
+    val outer = if (glass) 22.dp else 24.dp
     return when {
-        count <= 1 -> RoundedCornerShape(24.dp)
+        count <= 1 -> RoundedCornerShape(outer)
         index == 0 -> RoundedCornerShape(
-            topStart = 24.dp,
-            topEnd = 24.dp,
+            topStart = outer,
+            topEnd = outer,
             bottomStart = inner,
             bottomEnd = inner
         )
         index == count - 1 -> RoundedCornerShape(
             topStart = inner,
             topEnd = inner,
-            bottomStart = 24.dp,
-            bottomEnd = 24.dp
+            bottomStart = outer,
+            bottomEnd = outer
         )
         else -> RoundedCornerShape(inner)
     }
@@ -305,23 +306,24 @@ fun ExpressiveToggleRow(
     val colorMix = morph.coerceIn(0f, 1f)
     val interaction = remember { MutableInteractionSource() }
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val resolvedShape = if (glass) RoundedCornerShape(22.dp) else shape
 
     GhastlyGlassBox(
         modifier = modifier.fillMaxWidth(),
-        shape = shape,
+        shape = resolvedShape,
         glass = glass
     ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
+            .clip(resolvedShape)
             .background(if (glass) Color.Transparent else c.surfaceContainerHigh)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled
             ) { onCheckedChange(!checked) },
-        shape = shape,
+        shape = resolvedShape,
         color = Color.Transparent
     ) {
         Row(
@@ -618,6 +620,8 @@ fun ExpressiveHeaderGlow(
     secondaryTint: Color = MaterialTheme.colorScheme.tertiary,
     intensity: Float = 1f
 ) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    if (glass) return
     val first = tint
     val second = secondaryTint
     Canvas(modifier = modifier) {
@@ -1101,6 +1105,71 @@ fun FormField(
     keyboardType: KeyboardType = KeyboardType.Text,
     colors: TextFieldColors? = null
 ) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    if (glass) {
+        val dark = LocalGhastlyDark.current
+        val shape = RoundedCornerShape(22.dp)
+        val card = if (colors != null) {
+            if (dark) Color(0xFF151820) else Color(0xFF20232C)
+        } else {
+            ghastlyGlassCardColor(dark)
+        }
+        val glassColors = if (colors != null) {
+            OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                disabledTextColor = Color.White.copy(alpha = 0.55f),
+                cursorColor = Color.White,
+                errorCursorColor = Color.White,
+                focusedContainerColor = card,
+                unfocusedContainerColor = card,
+                disabledContainerColor = card,
+                errorContainerColor = card,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                disabledBorderColor = Color.Transparent,
+                errorBorderColor = Color.Transparent,
+                focusedLabelColor = Color.White,
+                unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+                disabledLabelColor = Color.White.copy(alpha = 0.4f),
+                focusedLeadingIconColor = Color.White,
+                unfocusedLeadingIconColor = Color.White.copy(alpha = 0.6f),
+                focusedTrailingIconColor = Color.White,
+                unfocusedTrailingIconColor = Color.White.copy(alpha = 0.7f)
+            )
+        } else {
+            OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = card,
+                unfocusedContainerColor = card,
+                disabledContainerColor = card,
+                errorContainerColor = card,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                disabledBorderColor = Color.Transparent,
+                errorBorderColor = Color.Transparent
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .ghastlyTopGlint(shape, dark)
+        ) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                label = { Text(label) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = singleLine,
+                minLines = minLines,
+                isError = isError,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                colors = glassColors,
+                shape = shape
+            )
+        }
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1648,24 +1717,12 @@ fun ExpressiveIconBubble(
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val interaction = remember { MutableInteractionSource() }
     if (glass) {
-        GhastlyGlassSurface(
+        GhastlyHeaderBubbleButton(
+            icon = icon,
+            contentDescription = contentDescription ?: "",
+            onClick = onClick,
             modifier = modifier
-                .size(40.dp)
-                .slopFrame(1)
-                .pixelSpringMorph(interaction, isCircle = true),
-            shape = CircleShape,
-            cornerRadiusDp = 20.dp,
-            pill = true,
-            interactionSource = interaction,
-            onClick = onClick
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = c.onSurface,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        )
         return
     }
     Surface(

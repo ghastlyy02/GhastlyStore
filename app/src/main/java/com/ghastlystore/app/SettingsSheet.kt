@@ -206,7 +206,7 @@ fun AppSettingsSheet(state: StoreState) {
         clearTransientModals()
     }
 
-    val sheetContainer = MaterialTheme.colorScheme.surfaceContainerLow
+    val sheetContainer = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow)
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -256,6 +256,7 @@ fun AppSettingsSheet(state: StoreState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 // Жест прокрутки контента не должен тянуть саму шторку.
                 .blockSheetDrag()
                 .verticalScroll(scroll)
@@ -384,7 +385,7 @@ fun AppSettingsSheet(state: StoreState) {
     if (aboutOpen) {
         AlertDialog(
             onDismissRequest = { aboutOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
             icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
             title = { Text("GhastlyStore", fontWeight = FontWeight.ExtraBold) },
             text = {
@@ -778,6 +779,7 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .ghastlyRootSurface()
             .blockSheetDrag()
             .verticalScroll(scroll)
             .statusBarsPadding()
@@ -1393,6 +1395,7 @@ private fun CacheSettingsPage(state: StoreState, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .ghastlyRootSurface()
             .blockSheetDrag()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
@@ -1512,6 +1515,7 @@ private fun MediaSettingsPage(state: StoreState, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .ghastlyRootSurface()
             .blockSheetDrag()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
@@ -1903,13 +1907,14 @@ private fun AppUpdateDialog(state: StoreState) {
             if (!state.updateUploading) state.updateDialogOpen = false
         },
         sheetState = sheetState,
-        containerColor = c.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(c.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -2547,12 +2552,13 @@ private fun AvatarStyleDialog(state: StoreState, onClose: () -> Unit) {
         onDismissRequest = onClose,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = c.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(c.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .ghastlyRootSurface()
                 .blockSheetDrag()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
@@ -2670,7 +2676,7 @@ private fun PasswordDialog(state: StoreState, onClose: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onClose,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
         title = { Text("Пароль и аккаунт", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -2982,6 +2988,7 @@ private fun CreatorPanelPage(state: StoreState, onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .ghastlyRootSurface()
             .blockSheetDrag()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()

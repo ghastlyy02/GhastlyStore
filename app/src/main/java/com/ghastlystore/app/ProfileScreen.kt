@@ -195,7 +195,7 @@ fun ProfileScreen(state: StoreState, contentPadding: PaddingValues) {
     }
     val outlinePhaseProvider: () -> Float = { outlinePhase.value }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().ghastlyRootSurface()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -658,13 +658,16 @@ private fun ProfileInfoCard(
     val containerColor = container
     val contentColor = content
     val valueTint = valueColor
-    val surfaceLow = c.surfaceContainerLow
-    val shape = RoundedCornerShape(24.dp)
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val dark = LocalGhastlyDark.current
+    val surfaceLow = if (glass) ghastlyGlassCardColor(dark) else c.surfaceContainerLow
+    val shape = RoundedCornerShape(if (glass) 22.dp else 24.dp)
     Surface(
         shape = shape,
         color = surfaceLow,
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (glass) Modifier.ghastlyTopGlint(shape, dark) else Modifier)
             .then(if (onClick != null) Modifier.pressableMaterial(onClick) else Modifier)
     ) {
         Row(
@@ -952,6 +955,7 @@ fun GiftCollectionSheet(
     onDismiss: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val item = gift.catalogItem
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nowMs by remember(gift.id) { mutableStateOf(System.currentTimeMillis()) }
@@ -985,10 +989,12 @@ fun GiftCollectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = lerp(
-            c.surfaceContainerLow,
-            base,
-            if (exclusive) 0.24f else 0.08f
+        containerColor = ghastlySheetContainerColor(
+            lerp(
+                c.surfaceContainerLow,
+                base,
+                if (exclusive) 0.24f else 0.08f
+            )
         ),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { PixelSheetDragHandle() }
@@ -996,6 +1002,7 @@ fun GiftCollectionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (glass) Modifier.ghastlyRootSurface() else Modifier)
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
@@ -1837,16 +1844,18 @@ fun ProfileSettingsSheet(
         }
     }
 
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = ghastlySheetContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (glass) Modifier.ghastlyRootSurface() else Modifier)
                 // Прокрутка внутри шторки не должна тянуть и закрывать её.
                 .blockSheetDrag()
                 .verticalScroll(sheetScroll)

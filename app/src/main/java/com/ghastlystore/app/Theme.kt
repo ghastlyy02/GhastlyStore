@@ -28,8 +28,7 @@ import androidx.compose.ui.unit.dp
 val CardShape: RoundedCornerShape
     @Composable get() = when {
         LocalSlopStyle.current -> RoundedCornerShape(0.dp)
-        LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 -> RoundedCornerShape(22.dp)
-        else -> RoundedCornerShape(24.dp)
+        else -> RoundedCornerShape(22.dp)
     }
 val SmallShape = RoundedCornerShape(16.dp)
 val PillShape = RoundedCornerShape(50)

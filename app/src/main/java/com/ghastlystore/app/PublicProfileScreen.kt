@@ -157,6 +157,7 @@ fun PublicProfileScreen(state: StoreState, profile: Profile) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .ghastlyRootSurface()
             .statusBarsPadding()
     ) {
         Row(
