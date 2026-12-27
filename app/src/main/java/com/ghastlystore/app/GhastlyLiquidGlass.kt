@@ -143,8 +143,8 @@ internal fun Modifier.ghastlyTopGlint(
                         val radius = rr.topLeftCornerRadius
                         drawRoundRect(
                             brush = brush,
-                            topLeft = rr.topLeft,
-                            size = rr.size,
+                            topLeft = Offset(rr.left, rr.top),
+                            size = Size(rr.width, rr.height),
                             cornerRadius = radius,
                             style = strokeStyle
                         )
