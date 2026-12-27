@@ -86,7 +86,7 @@ fun NewsScreen(state: StoreState, contentPadding: PaddingValues) {
     }
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val dark = LocalGhastlyDark.current
-    val searchShape = RoundedCornerShape(if (glass) 22.dp else 50)
+    val searchShape = if (glass) RoundedCornerShape(22.dp) else RoundedCornerShape(50)
 
     LazyColumn(
         state = listState,

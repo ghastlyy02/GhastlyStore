@@ -65,13 +65,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -136,11 +136,36 @@ internal fun Modifier.ghastlyTopGlint(
         )
         clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height * 0.5f) {
             translate(left = stroke * 0.5f, top = stroke * 0.5f) {
-                drawOutline(
-                    outline = outline,
-                    brush = brush,
-                    style = Stroke(width = stroke)
-                )
+                val strokeStyle = Stroke(width = stroke)
+                when (outline) {
+                    is Outline.Rounded -> {
+                        val rr = outline.roundRect
+                        val radius = rr.topLeftCornerRadius
+                        drawRoundRect(
+                            brush = brush,
+                            topLeft = rr.topLeft,
+                            size = rr.size,
+                            cornerRadius = radius,
+                            style = strokeStyle
+                        )
+                    }
+                    is Outline.Rectangle -> {
+                        val rect = outline.rect
+                        drawRect(
+                            brush = brush,
+                            topLeft = rect.topLeft,
+                            size = rect.size,
+                            style = strokeStyle
+                        )
+                    }
+                    is Outline.Generic -> {
+                        drawPath(
+                            path = outline.path,
+                            brush = brush,
+                            style = strokeStyle
+                        )
+                    }
+                }
             }
         }
     }

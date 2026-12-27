@@ -2470,7 +2470,7 @@ fun DialogsScreen(state: StoreState, contentPadding: PaddingValues = PaddingValu
 private fun ChatSearchPanel(state: StoreState) {
     val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val dark = LocalGhastlyDark.current
-    val searchShape = RoundedCornerShape(if (glass) 22.dp else 50)
+    val searchShape = if (glass) RoundedCornerShape(22.dp) else RoundedCornerShape(50)
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
