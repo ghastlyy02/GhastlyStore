@@ -29,7 +29,7 @@ val CardShape: RoundedCornerShape
     @Composable get() = when {
         LocalSlopStyle.current -> RoundedCornerShape(0.dp)
         LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 -> RoundedCornerShape(22.dp)
-        else -> RoundedCornerShape(26.dp)
+        else -> RoundedCornerShape(24.dp)
     }
 val SmallShape = RoundedCornerShape(16.dp)
 val PillShape = RoundedCornerShape(50)
@@ -529,27 +529,16 @@ fun GhastlyTheme(
     // формы и собственная отрисовка/физика экранов.
     val scheme = when {
         slop -> SlopScheme
-        uiStyle == GhastlyUiStyle.MD3 -> if (darkTheme) GhastlyMd3Dark else GhastlyMd3Light
-        else -> {
-            // Liquid Glass берёт акцент из выбранной палитры, а поверхности
-            // остаются ледяными полупрозрачными.
-            val base = if (darkTheme) GhastlyGlassDark else GhastlyGlassLight
-            val accent = schemeFor(theme, darkTheme)
-            base.copy(
-                primary = accent.primary,
-                onPrimary = accent.onPrimary,
-                primaryContainer = accent.primaryContainer,
-                onPrimaryContainer = accent.onPrimaryContainer,
-                secondary = accent.secondary,
-                onSecondary = accent.onSecondary,
-                secondaryContainer = accent.secondaryContainer,
-                onSecondaryContainer = accent.onSecondaryContainer,
-                tertiary = accent.tertiary,
-                onTertiary = accent.onTertiary,
-                tertiaryContainer = accent.tertiaryContainer,
-                onTertiaryContainer = accent.onTertiaryContainer
-            )
+        uiStyle == GhastlyUiStyle.MD3 -> when (theme) {
+            // Базовая облачно-небесная пара MD3 остаётся точной парой из ТЗ.
+            UiTheme.OCEAN -> if (darkTheme) GhastlyMd3Dark else GhastlyMd3Light
+            // Остальные палитры Material You теперь реально применяются в MD3
+            // и мгновенно перекрашивают всё дерево при выборе в «Оформлении».
+            else -> schemeFor(theme, darkTheme)
         }
+        // Liquid Glass ПОЛНОСТЬЮ игнорирует Material You: только нейтральное
+        // дымчато-кристаллическое стекло, независимо от выбранной палитры.
+        else -> if (darkTheme) GhastlyGlassDark else GhastlyGlassLight
     }
     val shapes = when {
         slop -> SlopShapes

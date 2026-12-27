@@ -462,11 +462,18 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
         ?: profile?.username?.takeIf { it.isNotBlank() }
         ?: "Профиль"
     val handle = "@" + (profile?.username?.trim().orEmpty().ifBlank { "guest" })
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val shape = RoundedCornerShape(if (glass) 24.dp else 28.dp)
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        glass = glass
+    ) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = c.surfaceContainerHigh
+        shape = shape,
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh
     ) {
     Row(
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -506,6 +513,7 @@ private fun SettingsProfileCard(state: StoreState, onClick: () -> Unit) {
         )
     }
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -518,11 +526,17 @@ private fun SettingsMenuRow(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        glass = glass
+    ) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = c.surfaceContainerHigh
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh
     ) {
     Row(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -568,6 +582,7 @@ private fun SettingsMenuRow(
         )
     }
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -611,10 +626,16 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
         UiMode.DARK -> "тёмная"
         UiMode.SYSTEM -> "как в системе"
     }
-    val container = c.surfaceContainerHigh
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val container = if (glass) Color.Transparent else c.surfaceContainerHigh
     val titleColor = c.onSurface
     val subtitleColor = c.onSurfaceVariant
     val shape = RoundedCornerShape(24.dp)
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        glass = glass
+    ) {
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
@@ -622,7 +643,7 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
         color = container
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-        ExpressiveBentoPattern(
+        if (!glass) ExpressiveBentoPattern(
             modifier = Modifier.matchParentSize(),
             tint = c.onSurfaceVariant,
             seed = 2,
@@ -671,6 +692,7 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
         }
         }
     }
+    }
 }
 
 /** Плашка «Панель создателя» — видна строго аккаунту !Ghastly. */
@@ -678,11 +700,17 @@ private fun AppearanceEntry(state: StoreState, onOpen: () -> Unit) {
 @Composable
 private fun CreatorEntry(onOpen: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        glass = glass
+    ) {
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerHigh,
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
         Row(
@@ -726,6 +754,7 @@ private fun CreatorEntry(onOpen: () -> Unit) {
                 modifier = Modifier.size(22.dp)
             )
         }
+    }
     }
 }
 
@@ -773,7 +802,11 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
                     color = titleColor
                 )
                 Text(
-                    text = "Тема, палитра, стиль и иконка приложения",
+                    text = if (state.ghastlyUiStyle == GhastlyUiStyle.MD3) {
+                        "Тема, палитра, стиль и иконка приложения"
+                    } else {
+                        "Liquid Glass, преломление и иконка приложения"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = subtitleColor
                 )
@@ -811,47 +844,59 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
             )
         }
 
-        Spacer(Modifier.height(14.dp))
-        ExpressiveWavyDivider(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            intensity = 0.45f
-        )
-        Spacer(Modifier.height(14.dp))
-        SectionLabel(
-            title = "Цветовая палитра",
-            subtitle = "6 тем Material You — применяются сразу"
-        )
-        Spacer(Modifier.height(10.dp))
-        UiTheme.values().toList().chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                pair.forEach { theme ->
-                    ThemePaletteCard(
-                        theme = theme,
-                        selected = state.theme == theme,
-                        onClick = { state.selectTheme(theme) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
+        // Material You палитры доступны только в MD3. В Liquid Glass выбор
+        // цветовых палитр полностью скрыт, вместо него — пресеты преломления.
+        if (state.ghastlyUiStyle == GhastlyUiStyle.MD3) {
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                intensity = 0.45f
+            )
+            Spacer(Modifier.height(14.dp))
+            SectionLabel(
+                title = "Цветовая палитра",
+                subtitle = "6 тем Material You — применяются сразу"
+            )
             Spacer(Modifier.height(10.dp))
+            UiTheme.values().toList().chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { theme ->
+                        ThemePaletteCard(
+                            theme = theme,
+                            selected = state.theme == theme,
+                            onClick = { state.selectTheme(theme) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                color = c.tertiary,
+                height = 12.dp,
+                intensity = 0.38f
+            )
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Spacer(Modifier.height(14.dp))
+            ExpressiveWavyDivider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                intensity = 0.45f
+            )
+            Spacer(Modifier.height(14.dp))
         }
-
-        Spacer(Modifier.height(8.dp))
-        ExpressiveWavyDivider(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            color = c.tertiary,
-            height = 12.dp,
-            intensity = 0.38f
-        )
-        Spacer(Modifier.height(12.dp))
         SectionLabel(
             title = "Стиль интерфейса",
             subtitle = "MD3 или Liquid Glass — без перезапуска"
@@ -1255,12 +1300,18 @@ private fun SettingsActionRow(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        glass = glass
+    ) {
     Surface(
         onClick = onClick,
         enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = c.surfaceContainerHigh,
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh,
         contentColor = c.onSurface
     ) {
         Row(
@@ -1317,6 +1368,7 @@ private fun SettingsActionRow(
                 )
             }
         }
+    }
     }
 }
 
@@ -1650,11 +1702,17 @@ private fun SettingsTile(
     onClick: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerHigh
+        glass = glass
+    ) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(24.dp),
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh
     ) {
         Box(
             modifier = Modifier
@@ -1695,6 +1753,7 @@ private fun SettingsTile(
             )
         }
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1711,13 +1770,19 @@ private fun UpdateSettingsCard(state: StoreState) {
         else -> "Версия ${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}"
     }
     val primaryAccent = c.primary
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        glass = glass
+    ) {
     Surface(
         onClick = {
             state.updateDialogOpen = true
             state.checkForAppUpdate(silent = true)
         },
         shape = RoundedCornerShape(24.dp),
-        color = c.surfaceContainerHigh,
+        color = if (glass) Color.Transparent else c.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -1808,6 +1873,7 @@ private fun UpdateSettingsCard(state: StoreState) {
                 }
             }
         }
+    }
     }
 }
 

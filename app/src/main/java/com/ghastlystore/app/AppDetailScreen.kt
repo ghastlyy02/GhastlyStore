@@ -129,6 +129,9 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var menuOpen by remember(app.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val md3Style = LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 && !LocalSlopStyle.current
+    val glassRoot = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val glassDetail = glassRoot
+    val headerShape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp)
     val darkPalette = LocalGhastlyDark.current
     val tonalSeed = remember(app.name, app.cardColor, darkPalette) { ghastlySeedForApp(app) }
     val tonal = remember(tonalSeed, darkPalette) { ghastlyTonalPalette(tonalSeed, darkPalette) }
@@ -170,7 +173,9 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                if (glassRoot) Color.Transparent else MaterialTheme.colorScheme.background
+            )
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -235,13 +240,25 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
             // ---------- Шапка ----------
             item {
               ShatterPiece(seed = 11) {
+                GhastlyGlassBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    shape = headerShape,
+                    glass = glassDetail
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(if (md3Style) 22.dp else 28.dp))
+                        .clip(headerShape)
                         .background(
-                            if (md3Style) tonal.background else MaterialTheme.colorScheme.surfaceContainerLow
+                            if (glassDetail) {
+                                Color.Transparent
+                            } else if (md3Style) {
+                                tonal.background
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            }
                         )
                 ) {
                     GooglePattern(modifier = Modifier.matchParentSize())
@@ -365,6 +382,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                         }
                     }
                 }
+                }
               }
             }
 
@@ -444,12 +462,17 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
 
             // ---------- Статистика ----------
             item {
-                Surface(
+                GhastlyGlassBox(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                    glass = glassDetail
+                ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (glassDetail) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Row(
                         modifier = Modifier
@@ -515,6 +538,7 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                             )
                         }
                     }
+                }
                 }
             }
 

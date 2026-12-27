@@ -247,24 +247,29 @@ fun Modifier.pixelSpringMorph(
 }
 
 /**
- * Форма элемента сегментированного списка Pixel: верхняя карточка
- * скруглена сверху на 24dp, нижняя снизу, внутренние углы — 6dp.
+ * Форма элемента сегментированного списка: внешние углы 24dp,
+ * внутренние — 10dp в Liquid Glass и 6dp в MD3.
  */
-fun segmentedCardShape(index: Int, count: Int): Shape = when {
-    count <= 1 -> RoundedCornerShape(24.dp)
-    index == 0 -> RoundedCornerShape(
-        topStart = 24.dp,
-        topEnd = 24.dp,
-        bottomStart = 6.dp,
-        bottomEnd = 6.dp
-    )
-    index == count - 1 -> RoundedCornerShape(
-        topStart = 6.dp,
-        topEnd = 6.dp,
-        bottomStart = 24.dp,
-        bottomEnd = 24.dp
-    )
-    else -> RoundedCornerShape(6.dp)
+@Composable
+fun segmentedCardShape(index: Int, count: Int): Shape {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val inner = if (glass) 10.dp else 6.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(24.dp)
+        index == 0 -> RoundedCornerShape(
+            topStart = 24.dp,
+            topEnd = 24.dp,
+            bottomStart = inner,
+            bottomEnd = inner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = inner,
+            topEnd = inner,
+            bottomStart = 24.dp,
+            bottomEnd = 24.dp
+        )
+        else -> RoundedCornerShape(inner)
+    }
 }
 
 /**
@@ -299,12 +304,18 @@ fun ExpressiveToggleRow(
     )
     val colorMix = morph.coerceIn(0f, 1f)
     val interaction = remember { MutableInteractionSource() }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
 
+    GhastlyGlassBox(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        glass = glass
+    ) {
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(c.surfaceContainerHigh)
+            .background(if (glass) Color.Transparent else c.surfaceContainerHigh)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -408,6 +419,7 @@ fun ExpressiveToggleRow(
                 enabled = enabled
             )
         }
+    }
     }
 }
 
@@ -1190,7 +1202,51 @@ fun LikeButton(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val tint = if (liked) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    if (glass) {
+        GhastlyGlassSurface(
+            modifier = modifier,
+            shape = RoundedCornerShape(50),
+            cornerRadiusDp = 18.dp,
+            pill = true,
+            refraction = false,
+            onClick = onClick
+        ) {
+            Row(
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 8.dp else 11.dp,
+                    vertical = if (compact) 5.dp else 7.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (liked) "Убрать лайк" else "Поставить лайк",
+                    tint = tint,
+                    modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = count.coerceAtLeast(0).toString(),
+                    style = if (compact) {
+                        MaterialTheme.typography.labelSmall
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = tint
+                )
+            }
+        }
+        return
+    }
+    val md3Tint = if (liked) {
         MaterialTheme.colorScheme.error
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -1215,7 +1271,7 @@ fun LikeButton(
         Icon(
             imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = if (liked) "Убрать лайк" else "Поставить лайк",
-            tint = tint,
+            tint = md3Tint,
             modifier = Modifier.size(if (compact) 16.dp else 18.dp)
         )
         Spacer(Modifier.width(4.dp))
@@ -1227,7 +1283,7 @@ fun LikeButton(
                 MaterialTheme.typography.labelMedium
             },
             fontWeight = FontWeight.Bold,
-            color = tint
+            color = md3Tint
         )
     }
 }
@@ -1589,7 +1645,29 @@ fun ExpressiveIconBubble(
     modifier: Modifier = Modifier
 ) {
     val c = MaterialTheme.colorScheme
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val interaction = remember { MutableInteractionSource() }
+    if (glass) {
+        GhastlyGlassSurface(
+            modifier = modifier
+                .size(40.dp)
+                .slopFrame(1)
+                .pixelSpringMorph(interaction, isCircle = true),
+            shape = CircleShape,
+            cornerRadiusDp = 20.dp,
+            pill = true,
+            interactionSource = interaction,
+            onClick = onClick
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = c.onSurface,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        return
+    }
     Surface(
         modifier = modifier
             .size(40.dp)

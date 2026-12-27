@@ -190,16 +190,24 @@ fun PostCard(
     var warnOpen by remember(post.id) { mutableStateOf(false) }
     var warnText by remember(post.id) { mutableStateOf("") }
     var commentsOpen by remember(post.id) { mutableStateOf(false) }
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
 
+    GhastlyGlassBox(
+        modifier = modifier.fillMaxWidth(),
+        shape = CardShape,
+        glass = glass
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                shape = CardShape
+            .background(if (glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow)
+            .then(
+                if (glass) Modifier else Modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = CardShape
+                )
             )
             .padding(14.dp)
     ) {
@@ -382,6 +390,7 @@ fun PostCard(
             )
         }
     }
+    }
 
     if (confirmDelete) {
         AlertDialog(
@@ -489,11 +498,17 @@ fun RepostTile(
 ) {
     val clickModifier = if (onClick != null) Modifier.springClick(onClick) else Modifier
     val reposter = state.profileForName(reposterName)
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = modifier.fillMaxWidth(),
+        shape = CardShape,
+        glass = glass
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(if (glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh)
             .then(clickModifier)
             .padding(14.dp)
     ) {
@@ -650,6 +665,7 @@ fun RepostTile(
             }
         }
     }
+    }
 }
 
 /** Отзыв в листе отзывов: автор, звёзды, текст и кнопка репоста. */
@@ -661,23 +677,37 @@ fun ReviewTile(
     reposted: Boolean = false
 ) {
     val author = state.profileForName(review.author)
-    val reviewShape = RoundedCornerShape(22.dp)
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val reviewShape = RoundedCornerShape(if (glass) 24.dp else 22.dp)
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = reviewShape,
+        glass = glass
+    ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(reviewShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.34f)
+            .then(
+                if (glass) {
+                    Modifier
+                } else {
+                    Modifier.background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.34f)
+                            )
+                        )
                     )
-                )
+                }
             )
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                shape = reviewShape
+            .then(
+                if (glass) Modifier else Modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    shape = reviewShape
+                )
             )
             .padding(12.dp)
     ) {
@@ -765,6 +795,7 @@ fun ReviewTile(
             }
         }
     }
+    }
 }
 
 // ------------------------------------------- комментарии в карточке поста
@@ -785,6 +816,45 @@ private fun CommentPill(
     val people = if (open) emptyList() else preview?.latest.orEmpty()
     val accent = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+
+    if (glass) {
+        GhastlyGlassSurface(
+            shape = PillShape,
+            cornerRadiusDp = 18.dp,
+            pill = true,
+            refraction = false,
+            onClick = onClick
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Forum,
+                    contentDescription = "Комментарии",
+                    modifier = Modifier.size(17.dp),
+                    tint = if (open) accent else idle
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = when {
+                        open -> "Скрыть"
+                        count > 0 -> count.toString()
+                        else -> "Комментарии"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (open) accent else idle
+                )
+                if (people.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    CommenterStack(state = state, people = people)
+                }
+            }
+        }
+        return
+    }
 
     Row(
         modifier = Modifier
@@ -867,6 +937,37 @@ private fun CommenterStack(
 private fun RepostPill(reposted: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+
+    if (glass) {
+        GhastlyGlassSurface(
+            shape = PillShape,
+            cornerRadiusDp = 18.dp,
+            pill = true,
+            refraction = false,
+            onClick = onClick
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Repeat,
+                    contentDescription = "Репост",
+                    modifier = Modifier.size(17.dp),
+                    tint = if (reposted) accent else idle
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (reposted) "В профиле" else "Репост",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (reposted) accent else idle
+                )
+            }
+        }
+        return
+    }
 
     Row(
         modifier = Modifier

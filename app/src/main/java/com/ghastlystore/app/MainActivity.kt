@@ -449,7 +449,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         Modifier
     }
 
-    CompositionLocalProvider(LocalGhastlyBackdrop provides if (glassStyle) backdrop else null) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Всё содержимое приложения: при крупном просмотре бейджа размывается.
         Box(modifier = Modifier.fillMaxSize().then(recordModifier).then(blurModifier)) {
@@ -520,10 +519,16 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             !overlayOpen &&
             state.publicProfileTarget == null
         ) {
-            GhastlyLiquidGlassNavBar(
-                state = state,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            // Записанный слой фона нужен ТОЛЬКО капсуле: её AGSL-линза
+            // преломляет ленту. Карточки внутри ленты не должны семплить
+            // записываемый слой рекурсивно — они видят null и рисуют
+            // собственный дымчатый фолбэк.
+            CompositionLocalProvider(LocalGhastlyBackdrop provides backdrop) {
+                GhastlyLiquidGlassNavBar(
+                    state = state,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
         }
 
         // Мягкий новогодний снегопад поверх всех экранов и вкладок.
@@ -546,7 +551,6 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         if (state.konataEnabled) {
             KonataOverlay()
         }
-    }
     }
 
     if (state.showPublishApp) {
@@ -684,38 +688,63 @@ private fun TopRewardToast(toast: RewardToast, onDismiss: () -> Unit) {
 
 @Composable
 private fun AppFab(state: StoreState) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     when (state.tab) {
         AppTab.PROFILE -> {
             if (state.profileTab == ProfileTab.POSTS) {
-                ExtendedFloatingActionButton(
-                    onClick = { state.openPostComposer() },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Пост") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                if (glass) {
+                    GhastlyGlassButton(
+                        text = "Пост",
+                        icon = Icons.Rounded.Add,
+                        onClick = { state.openPostComposer() }
+                    )
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { state.openPostComposer() },
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text("Пост") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
             }
         }
         AppTab.NEWS -> {
             if (state.canPostNews) {
-                ExtendedFloatingActionButton(
-                    onClick = { state.showPublishNews = true },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Новость") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                if (glass) {
+                    GhastlyGlassButton(
+                        text = "Новость",
+                        icon = Icons.Rounded.Add,
+                        onClick = { state.showPublishNews = true }
+                    )
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { state.showPublishNews = true },
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text("Новость") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
             }
         }
         AppTab.APPS, AppTab.GAMES -> {
             if (state.canPublishApps) {
-                ExtendedFloatingActionButton(
-                    onClick = { state.showPublishApp = true },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(if (state.tab == AppTab.GAMES) "Игра" else "Приложение") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                if (glass) {
+                    GhastlyGlassButton(
+                        text = if (state.tab == AppTab.GAMES) "Игра" else "Приложение",
+                        icon = Icons.Rounded.Add,
+                        onClick = { state.showPublishApp = true }
+                    )
+                } else {
+                    ExtendedFloatingActionButton(
+                        onClick = { state.showPublishApp = true },
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text(if (state.tab == AppTab.GAMES) "Игра" else "Приложение") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
             }
         }
         AppTab.FEED, AppTab.CHATS -> Unit
@@ -724,7 +753,8 @@ private fun AppFab(state: StoreState) {
 
 @Composable
 private fun AppHeader(state: StoreState) {
-    val headerBackground = MaterialTheme.colorScheme.background
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    val headerBackground = if (glass) Color.Transparent else MaterialTheme.colorScheme.background
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -855,6 +885,25 @@ private fun SquareIconButton(
     contentDescription: String,
     onClick: () -> Unit
 ) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    if (glass) {
+        GhastlyGlassSurface(
+            modifier = Modifier
+                .size(44.dp)
+                .springClick(onClick),
+            shape = CircleShape,
+            cornerRadiusDp = 22.dp,
+            pill = true
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        return
+    }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),

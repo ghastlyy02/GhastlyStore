@@ -140,102 +140,106 @@ val GhastlyMd3Shapes = Shapes(
 
 // ---------------------------------------------------------- Liquid Glass база
 
-/** Полупрозрачная ледяная палитра Liquid Glass (светлая). */
+/**
+ * Нейтральная дымчато-кристаллическая палитра Liquid Glass (светлая).
+ * Никаких цветных Material You палитр: только прохладный дым, стекло и
+ * один чистый ледяной акцент для активных элементов.
+ */
 val GhastlyGlassLight: ColorScheme = lightColorScheme(
-    primary = Color(0xFF0B67A3),
+    primary = Color(0xFF0C6B8C),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCBE6FF),
-    onPrimaryContainer = Color(0xFF063B61),
-    secondary = Color(0xFF486076),
+    primaryContainer = Color(0xFFD8EAF2).copy(alpha = 0.72f),
+    onPrimaryContainer = Color(0xFF073746),
+    secondary = Color(0xFF5B6470),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD6E8F8),
-    onSecondaryContainer = Color(0xFF063B61),
-    tertiary = Color(0xFF2E7EAE),
+    secondaryContainer = Color(0xFFE1E5EB).copy(alpha = 0.72f),
+    onSecondaryContainer = Color(0xFF1B1F24),
+    tertiary = Color(0xFF4E7B92),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD9EAF8),
-    onTertiaryContainer = Color(0xFF063B61),
-    background = Color(0xFFDCEBF8),
-    onBackground = Color(0xFF0A1A28),
-    surface = Color(0xFFDCEBF8),
-    onSurface = Color(0xFF0A1A28),
-    surfaceVariant = Color(0xFFD2E4F3),
-    onSurfaceVariant = Color(0xFF3C556B),
-    outline = Color(0xFF7F9AB1),
-    outlineVariant = Color(0xFFB9D0E3),
+    tertiaryContainer = Color(0xFFDCEAF1).copy(alpha = 0.72f),
+    onTertiaryContainer = Color(0xFF163541),
+    background = Color(0xFFE6E9EE),
+    onBackground = Color(0xFF15171A),
+    surface = Color(0xFFE6E9EE),
+    onSurface = Color(0xFF15171A),
+    surfaceVariant = Color(0xFFE4E8EE).copy(alpha = 0.62f),
+    onSurfaceVariant = Color(0xFF4A515B),
+    outline = Color(0xFF8C949F),
+    outlineVariant = Color(0xFFC8CED6),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    surfaceContainerLowest = Color(0xFFF4FAFF),
-    surfaceContainerLow = Color(0xFFF0F8FF),
-    surfaceContainer = Color(0xFFE7F2FC),
-    surfaceContainerHigh = Color(0xFFDCEBF8),
-    surfaceContainerHighest = Color(0xFFD0E3F4),
-    surfaceDim = Color(0xFFC8DCEF),
-    surfaceBright = Color(0xFFFFFFFF)
+    surfaceContainerLowest = Color(0xFFF7F9FC),
+    surfaceContainerLow = Color(0xFFF2F5FA).copy(alpha = 0.62f),
+    surfaceContainer = Color(0xFFEEF1F6).copy(alpha = 0.68f),
+    surfaceContainerHigh = Color(0xFFF2F5FA).copy(alpha = 0.74f),
+    surfaceContainerHighest = Color(0xFFE7EBF1).copy(alpha = 0.80f),
+    surfaceDim = Color(0xFFDDE2E9),
+    surfaceBright = Color(0xFFFAFBFD)
 )
 
-/** Полупрозрачная ледяная палитра Liquid Glass (тёмная). */
+/** Нейтральная дымчато-кристаллическая палитра Liquid Glass (тёмная). */
 val GhastlyGlassDark: ColorScheme = darkColorScheme(
-    primary = Color(0xFF8CCBFF),
-    onPrimary = Color(0xFF082740),
-    primaryContainer = Color(0xFF1B3B5A),
-    onPrimaryContainer = Color(0xFFD2E9FF),
-    secondary = Color(0xFF8DA4BA),
-    onSecondary = Color(0xFF0E2433),
-    secondaryContainer = Color(0xFF24394C),
-    onSecondaryContainer = Color(0xFFD2E9FF),
-    tertiary = Color(0xFF6FB6E8),
-    onTertiary = Color(0xFF062133),
-    tertiaryContainer = Color(0xFF1B3B5A),
-    onTertiaryContainer = Color(0xFFD2E9FF),
-    background = Color(0xFF07121D),
-    onBackground = Color(0xFFE8F4FF),
-    surface = Color(0xFF07121D),
-    onSurface = Color(0xFFE8F4FF),
-    surfaceVariant = Color(0xFF17293A),
-    onSurfaceVariant = Color(0xFF9DB6CC),
-    outline = Color(0xFF5C7A94),
-    outlineVariant = Color(0xFF243A4F),
+    primary = Color(0xFF9BD9FA),
+    onPrimary = Color(0xFF052534),
+    primaryContainer = Color(0xFF173B4D).copy(alpha = 0.72f),
+    onPrimaryContainer = Color(0xFFDDF4FF),
+    secondary = Color(0xFFB4BBC5),
+    onSecondary = Color(0xFF1A1D21),
+    secondaryContainer = Color(0xFF2A2E34).copy(alpha = 0.72f),
+    onSecondaryContainer = Color(0xFFE8EBF0),
+    tertiary = Color(0xFF9CC6DB),
+    onTertiary = Color(0xFF092733),
+    tertiaryContainer = Color(0xFF243B46).copy(alpha = 0.72f),
+    onTertiaryContainer = Color(0xFFD7EEF8),
+    background = Color(0xFF0E0F12),
+    onBackground = Color(0xFFF1F3F6),
+    surface = Color(0xFF0E0F12),
+    onSurface = Color(0xFFF1F3F6),
+    surfaceVariant = Color(0xFF22252A).copy(alpha = 0.56f),
+    onSurfaceVariant = Color(0xFFAAB1BB),
+    outline = Color(0xFF7A828D),
+    outlineVariant = Color(0xFF343942),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    surfaceContainerLowest = Color(0xFF07121D),
-    surfaceContainerLow = Color(0xFF0D1B2A),
-    surfaceContainer = Color(0xFF122336),
-    surfaceContainerHigh = Color(0xFF1A2E44),
-    surfaceContainerHighest = Color(0xFF223A52),
-    surfaceDim = Color(0xFF07121D),
-    surfaceBright = Color(0xFF294864)
+    surfaceContainerLowest = Color(0xFF14161A),
+    surfaceContainerLow = Color(0xFF1C1E22).copy(alpha = 0.56f),
+    surfaceContainer = Color(0xFF202328).copy(alpha = 0.62f),
+    surfaceContainerHigh = Color(0xFF24272D).copy(alpha = 0.72f),
+    surfaceContainerHighest = Color(0xFF2C3037).copy(alpha = 0.78f),
+    surfaceDim = Color(0xFF0B0C0E),
+    surfaceBright = Color(0xFF2C3037)
 )
 
-/** Liquid Glass: мягкие крупные капсулы и формы. */
+/** Liquid Glass: 24dp внешние карточки, 10dp вложенные элементы. */
 val GhastlyGlassShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
-/** Живой градиентный фон Liquid Glass, на котором видна работа линзы. */
+/** Нейтральный дымчато-кристаллический фон, на котором видна работа линзы. */
 fun ghastlyGlassBackdropBrush(dark: Boolean): Brush = if (dark) {
     Brush.verticalGradient(
         listOf(
-            Color(0xFF0B2238),
-            Color(0xFF0A3A55),
-            Color(0xFF0D2032),
-            Color(0xFF102C4A)
+            Color(0xFF17191D),
+            Color(0xFF262A30),
+            Color(0xFF111316),
+            Color(0xFF1E2228)
         )
     )
 } else {
     Brush.verticalGradient(
         listOf(
-            Color(0xFFCFE8FF),
-            Color(0xFFE8F4FF),
-            Color(0xFFD5EBFB),
-            Color(0xFFBFE0F7)
+            Color(0xFFDFE4EA),
+            Color(0xFFF4F6F9),
+            Color(0xFFDCE1E8),
+            Color(0xFFEEF1F5)
         )
     )
 }

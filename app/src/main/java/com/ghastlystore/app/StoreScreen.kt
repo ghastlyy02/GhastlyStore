@@ -267,10 +267,16 @@ private fun StoreApp.matchesSearch(query: String): Boolean =
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        glass = glass
+    ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = if (glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(modifier = Modifier.padding(4.dp)) {
             listOf(true to "Ghastly", false to "Все").forEach { (official, label) ->
@@ -280,12 +286,20 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
                     modifier = Modifier.weight(1f),
                     shape = CircleShape,
                     color = if (selected) {
-                        MaterialTheme.colorScheme.secondaryContainer
+                        if (glass) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        }
                     } else {
                         Color.Transparent
                     },
                     contentColor = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
+                        if (glass) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
@@ -304,6 +318,7 @@ private fun CatalogPills(ghastlyOnly: Boolean, onChange: (Boolean) -> Unit) {
             }
         }
     }
+    }
 }
 
 /** Чип «Раздел: Все ▾» с выпадающим списком разделов каталога. */
@@ -316,11 +331,16 @@ private fun SectionFilterChip(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (StoreKind?) -> Unit
 ) {
+    val glass = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     Box {
+        GhastlyGlassBox(
+            shape = RoundedCornerShape(50),
+            glass = glass
+        ) {
         Surface(
             onClick = { onExpandedChange(true) },
             shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = if (glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -339,6 +359,7 @@ private fun SectionFilterChip(
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
         }
         DropdownMenu(
             expanded = expanded,
@@ -371,31 +392,40 @@ private fun SectionFilterChip(
 fun StoreRow(state: StoreState, app: StoreApp) {
     val pastel = app.cardColor.pastel
     val md3Style = LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 && !LocalSlopStyle.current
+    val glassStyle = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS && !LocalSlopStyle.current
     val darkPalette = LocalGhastlyDark.current
     val tonalSeed = remember(app.name, app.cardColor, darkPalette) { ghastlySeedForApp(app) }
     val tonal = remember(tonalSeed, darkPalette) { ghastlyTonalPalette(tonalSeed, darkPalette) }
     val container = if (pastel) {
-        Color(app.cardColor.base)
+        if (glassStyle) Color.Transparent else Color(app.cardColor.base)
     } else if (md3Style) {
         tonal.background
+    } else if (glassStyle) {
+        Color.Transparent
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val titleColor = when {
-        pastel -> PastelTitleColor
+        pastel && !glassStyle -> PastelTitleColor
         md3Style -> tonal.title
         else -> MaterialTheme.colorScheme.onSurface
     }
     val bodyColor = when {
-        pastel -> PastelBodyColor
+        pastel && !glassStyle -> PastelBodyColor
         md3Style -> tonal.body
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val rowShape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp)
+    GhastlyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = rowShape,
+        glass = glassStyle
+    ) {
     Surface(
         onClick = { state.openDetail(app) },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp),
+        shape = rowShape,
         color = container
     ) {
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -538,7 +568,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
                     Text(
                         text = app.displayDownloads,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (pastel) {
+                        color = if (pastel && !glassStyle) {
                             PastelBodyColor
                         } else if (app.inDevelopment) {
                             MaterialTheme.colorScheme.primary
@@ -557,6 +587,7 @@ fun StoreRow(state: StoreState, app: StoreApp) {
         theme = app.winterTheme,
         modifier = Modifier.matchParentSize()
     )
+    }
     }
     }
 }
