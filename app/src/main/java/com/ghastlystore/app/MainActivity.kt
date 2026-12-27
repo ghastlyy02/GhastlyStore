@@ -87,9 +87,12 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -152,15 +155,26 @@ fun GhastlyStoreApp() {
     GhastlyTheme(
         theme = state.theme,
         darkTheme = darkTheme,
-        slop = state.materialSlop
+        slop = state.materialSlop,
+        uiStyle = state.ghastlyUiStyle,
+        refraction = state.ghastlyRefraction
     ) {
         // Surface задаёт onBackground как цвет текста по умолчанию для ВСЕГО
         // дерева: без него Text вне Surface/Scaffold (оверлеи, диалоги,
         // полноэкранные экраны) рисовался системным чёрным и сливался
         // с тёмным фоном.
+        val glassStyle = state.ghastlyUiStyle == GhastlyUiStyle.LIQUID_GLASS && !state.materialSlop
         Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (glassStyle) {
+                        Modifier.background(ghastlyGlassBackdropBrush(darkTheme))
+                    } else {
+                        Modifier
+                    }
+                ),
+            color = if (glassStyle) Color.Transparent else MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
             // Рассыпание включается глобально: контроллер и сенсор живут
@@ -423,15 +437,28 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
     // Сохраняет состояние каждой вкладки между переключениями.
     val tabStates = rememberSaveableStateHolder()
 
+    // Liquid Glass: снимок ленты под плавающей капсулой для AGSL-линзы.
+    val glassStyle = LocalGhastlyUiStyle.current == GhastlyUiStyle.LIQUID_GLASS
+    val backdrop = rememberGraphicsLayer()
+    val recordModifier = if (glassStyle) {
+        Modifier.drawWithContent {
+            backdrop.record { this@drawWithContent.drawContent() }
+            drawLayer(backdrop)
+        }
+    } else {
+        Modifier
+    }
+
+    CompositionLocalProvider(LocalGhastlyBackdrop provides if (glassStyle) backdrop else null) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Всё содержимое приложения: при крупном просмотре бейджа размывается.
-        Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
+        Box(modifier = Modifier.fillMaxSize().then(recordModifier).then(blurModifier)) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = if (glassStyle) Color.Transparent else MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
                 topBar = { AppHeader(state) },
                 bottomBar = {
-                    if (state.detailApp == null && !overlayOpen) {
+                    if (!glassStyle && state.detailApp == null && !overlayOpen) {
                         // Нижняя панель — тоже «осколок»: при включённом
                         // рассыпании она падает и подпрыгивает вместе со всем.
                         ShatterPiece(seed = 7331) { AppBottomBar(state) }
@@ -439,7 +466,11 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
                 },
                 floatingActionButton = {
                     if (state.detailApp == null && !overlayOpen && state.publicProfileTarget == null) {
-                        ShatterPiece(seed = 7332) { AppFab(state) }
+                        ShatterPiece(seed = 7332) {
+                            Box(modifier = Modifier.padding(bottom = if (glassStyle) 78.dp else 0.dp)) {
+                                AppFab(state)
+                            }
+                        }
                     }
                 }
             ) { innerPadding ->
@@ -482,6 +513,19 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
             }
         }
 
+        // Плавающая капсула Liquid Glass: строго по центру снизу, не прячется
+        // при скролле и преломляет содержимое ленты под собой.
+        if (glassStyle &&
+            state.detailApp == null &&
+            !overlayOpen &&
+            state.publicProfileTarget == null
+        ) {
+            GhastlyLiquidGlassNavBar(
+                state = state,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
         // Мягкий новогодний снегопад поверх всех экранов и вкладок.
         // Canvas не перехватывает нажатия, а после 8 января ивент гаснет сам.
         if (isNewYearEventActive() && state.snowfallEnabled) {
@@ -502,6 +546,7 @@ private fun MainApp(state: StoreState, snackbar: SnackbarHostState) {
         if (state.konataEnabled) {
             KonataOverlay()
         }
+    }
     }
 
     if (state.showPublishApp) {
@@ -830,15 +875,15 @@ private fun SquareIconButton(
 
 @Composable
 private fun AppBottomBar(state: StoreState) {
-    val container = MaterialTheme.colorScheme.surfaceContainer
-    val contour = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    // MD3: плотная тональная поверхность без рамок и прозрачного стекла.
+    val container = MaterialTheme.colorScheme.surfaceContainerLow
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         color = container,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, contour)
+        border = null
     ) {
         Row(
             modifier = Modifier
@@ -915,7 +960,7 @@ private fun BottomTab(
     }
 
     val foreground = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
+        MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -945,7 +990,7 @@ private fun BottomTab(
                     .clip(CircleShape)
                     .background(
                         if (selected) {
-                            MaterialTheme.colorScheme.secondaryContainer
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
                             Color.Transparent
                         }

@@ -854,36 +854,10 @@ private fun AppearanceSettingsPage(state: StoreState, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         SectionLabel(
             title = "Стиль интерфейса",
-            subtitle = "Material You уже активен"
+            subtitle = "MD3 или Liquid Glass — без перезапуска"
         )
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            UiStyle.values().forEach { style ->
-                StyleChip(
-                    style = style,
-                    active = style == UiStyle.MD3,
-                    locked = style != UiStyle.MD3,
-                    onClick = {
-                        if (style == UiStyle.MD3) {
-                            state.selectUiStyle(UiStyle.MD3)
-                        } else {
-                            state.toast("Стиль «${style.label}» скоро появится")
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Expressive и Liquid Glass готовим к следующему обновлению.",
-            style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant
-        )
+        GhastlyStyleSettingsSection(state)
 
         Spacer(Modifier.height(14.dp))
         ExpressiveWavyDivider(

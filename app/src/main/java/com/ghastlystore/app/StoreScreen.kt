@@ -370,18 +370,32 @@ private fun SectionFilterChip(
 @Composable
 fun StoreRow(state: StoreState, app: StoreApp) {
     val pastel = app.cardColor.pastel
+    val md3Style = LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 && !LocalSlopStyle.current
+    val darkPalette = LocalGhastlyDark.current
+    val tonalSeed = remember(app.name, app.cardColor, darkPalette) { ghastlySeedForApp(app) }
+    val tonal = remember(tonalSeed, darkPalette) { ghastlyTonalPalette(tonalSeed, darkPalette) }
     val container = if (pastel) {
         Color(app.cardColor.base)
+    } else if (md3Style) {
+        tonal.background
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val titleColor = if (pastel) PastelTitleColor else MaterialTheme.colorScheme.onSurface
-    val bodyColor = if (pastel) PastelBodyColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val titleColor = when {
+        pastel -> PastelTitleColor
+        md3Style -> tonal.title
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val bodyColor = when {
+        pastel -> PastelBodyColor
+        md3Style -> tonal.body
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Surface(
         onClick = { state.openDetail(app) },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(if (md3Style) 22.dp else 24.dp),
         color = container
     ) {
     Box(modifier = Modifier.fillMaxWidth()) {

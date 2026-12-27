@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.dp
  * карточка становится грубым прямоугольником.
  */
 val CardShape: RoundedCornerShape
-    @Composable get() = if (LocalSlopStyle.current) {
-        RoundedCornerShape(0.dp)
-    } else {
-        RoundedCornerShape(28.dp)
+    @Composable get() = when {
+        LocalSlopStyle.current -> RoundedCornerShape(0.dp)
+        LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 -> RoundedCornerShape(22.dp)
+        else -> RoundedCornerShape(26.dp)
     }
 val SmallShape = RoundedCornerShape(16.dp)
 val PillShape = RoundedCornerShape(50)
@@ -520,15 +520,51 @@ fun GhastlyTheme(
     theme: UiTheme = UiTheme.OCEAN,
     darkTheme: Boolean = isSystemInDarkTheme(),
     slop: Boolean = false,
+    uiStyle: GhastlyUiStyle = GhastlyUiStyle.MD3,
+    refraction: GhastlyRefractionPreset = GhastlyRefractionPreset.GLASS,
     content: @Composable () -> Unit
 ) {
-    // Тема переключается мгновенно: без покадровых animateColorAsState на
-    // каждом цвете схемы (они перекомпоновывали всё дерево на каждом кадре).
-    val scheme = if (slop) SlopScheme else schemeFor(theme, darkTheme)
-    CompositionLocalProvider(LocalSlopStyle provides slop) {
+    // Стиль переключается мгновенно: без покадровых анимаций цветов схемы.
+    // MD3 и Liquid Glass полностью изолированы: у каждого своя палитра,
+    // формы и собственная отрисовка/физика экранов.
+    val scheme = when {
+        slop -> SlopScheme
+        uiStyle == GhastlyUiStyle.MD3 -> if (darkTheme) GhastlyMd3Dark else GhastlyMd3Light
+        else -> {
+            // Liquid Glass берёт акцент из выбранной палитры, а поверхности
+            // остаются ледяными полупрозрачными.
+            val base = if (darkTheme) GhastlyGlassDark else GhastlyGlassLight
+            val accent = schemeFor(theme, darkTheme)
+            base.copy(
+                primary = accent.primary,
+                onPrimary = accent.onPrimary,
+                primaryContainer = accent.primaryContainer,
+                onPrimaryContainer = accent.onPrimaryContainer,
+                secondary = accent.secondary,
+                onSecondary = accent.onSecondary,
+                secondaryContainer = accent.secondaryContainer,
+                onSecondaryContainer = accent.onSecondaryContainer,
+                tertiary = accent.tertiary,
+                onTertiary = accent.onTertiary,
+                tertiaryContainer = accent.tertiaryContainer,
+                onTertiaryContainer = accent.onTertiaryContainer
+            )
+        }
+    }
+    val shapes = when {
+        slop -> SlopShapes
+        uiStyle == GhastlyUiStyle.MD3 -> GhastlyMd3Shapes
+        else -> GhastlyGlassShapes
+    }
+    CompositionLocalProvider(
+        LocalSlopStyle provides slop,
+        LocalGhastlyUiStyle provides uiStyle,
+        LocalGhastlyRefraction provides refraction,
+        LocalGhastlyDark provides darkTheme
+    ) {
         MaterialTheme(
             colorScheme = scheme,
-            shapes = if (slop) SlopShapes else ExpressiveShapes,
+            shapes = shapes,
             typography = if (slop) SlopTypography else Typography(),
             content = content
         )

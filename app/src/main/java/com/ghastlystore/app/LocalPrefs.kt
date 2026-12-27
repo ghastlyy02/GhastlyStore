@@ -17,6 +17,8 @@ object LocalPrefs {
     private const val KEY_THEME = "ui_theme"
     private const val KEY_UI_MODE = "ui_mode"
     private const val KEY_UI_STYLE = "ui_style"
+    private const val KEY_GHASTLY_UI_STYLE = "ghastly_ui_style"
+    private const val KEY_GHASTLY_REFRACTION = "ghastly_refraction"
     private const val KEY_KONATA = "konata_walk"
     private const val KEY_MATERIAL_SLOP = "material_slop"
     private const val KEY_DEV = "dev_unlocked"
@@ -97,6 +99,24 @@ object LocalPrefs {
 
     fun setUiStyle(context: Context, style: UiStyle) {
         prefs(context).edit().putString(KEY_UI_STYLE, style.id).apply()
+    }
+
+    // ---------- GhastlyStore: MD3 / Liquid Glass ----------
+
+    fun ghastlyUiStyle(context: Context): GhastlyUiStyle =
+        GhastlyUiStyle.from(prefs(context).getString(KEY_GHASTLY_UI_STYLE, GhastlyUiStyle.MD3.id))
+
+    fun setGhastlyUiStyle(context: Context, style: GhastlyUiStyle) {
+        prefs(context).edit().putString(KEY_GHASTLY_UI_STYLE, style.id).apply()
+    }
+
+    fun ghastlyRefraction(context: Context): GhastlyRefractionPreset =
+        GhastlyRefractionPreset.from(
+            prefs(context).getString(KEY_GHASTLY_REFRACTION, GhastlyRefractionPreset.GLASS.id)
+        )
+
+    fun setGhastlyRefraction(context: Context, preset: GhastlyRefractionPreset) {
+        prefs(context).edit().putString(KEY_GHASTLY_REFRACTION, preset.id).apply()
     }
 
     // ---------- Смешнявки ----------

@@ -103,7 +103,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Состояния главной кнопки приложения (Google Play-стиль). */
-private enum class AppActionState {
+internal enum class AppActionState {
     COMING_SOON,
     IN_DEVELOPMENT,
     DOWNLOADING,
@@ -128,6 +128,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
     var fileProgress by remember(app.id) { mutableStateOf(0f) }
     var menuOpen by remember(app.id) { mutableStateOf(false) }
     val context = LocalContext.current
+    val md3Style = LocalGhastlyUiStyle.current == GhastlyUiStyle.MD3 && !LocalSlopStyle.current
+    val darkPalette = LocalGhastlyDark.current
+    val tonalSeed = remember(app.name, app.cardColor, darkPalette) { ghastlySeedForApp(app) }
+    val tonal = remember(tonalSeed, darkPalette) { ghastlyTonalPalette(tonalSeed, darkPalette) }
 
     val stage = if (state.installingId == app.id) state.installStage else InstallStage.IDLE
     val isDownloading = stage == InstallStage.DOWNLOADING
@@ -235,8 +239,10 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clip(RoundedCornerShape(if (md3Style) 22.dp else 28.dp))
+                        .background(
+                            if (md3Style) tonal.background else MaterialTheme.colorScheme.surfaceContainerLow
+                        )
                 ) {
                     GooglePattern(modifier = Modifier.matchParentSize())
                     Row(
@@ -529,7 +535,17 @@ fun AppDetailScreen(state: StoreState, app: StoreApp) {
             item {
               ShatterPiece(seed = 12) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    AnimatedContent(
+                    if (true) {
+                        GhastlyAppActionArea(
+                            state = state,
+                            app = app,
+                            mode = actionState,
+                            fileBusy = fileBusy,
+                            fileProgress = fileProgress,
+                            onFileBusy = { fileBusy = it },
+                            onFileProgress = { fileProgress = it }
+                        )
+                    } else AnimatedContent(
                         targetState = actionState,
                         transitionSpec = {
                             fadeIn(tween(180)) togetherWith fadeOut(tween(120))
@@ -1548,7 +1564,7 @@ fun GooglePattern(
  * Имя файла при скачивании обоев и виджетов: обои сохраняют своё расширение
  * (jpg/png/webp), виджеты всегда получают `.kwgt`.
  */
-private fun fileDropName(app: StoreApp, wallpaper: Boolean): String {
+internal fun fileDropName(app: StoreApp, wallpaper: Boolean): String {
     val raw = app.apkUrl.substringBefore('?').substringAfterLast('/')
     val ext = raw.substringAfterLast('.', "").lowercase(Locale.US)
     val safe = app.name.trim()

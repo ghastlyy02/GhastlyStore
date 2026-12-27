@@ -232,6 +232,9 @@ class StoreState(
     var theme by mutableStateOf(LocalPrefs.theme(context))
     var uiMode by mutableStateOf(LocalPrefs.uiMode(context))
     var uiStyle by mutableStateOf(LocalPrefs.uiStyle(context))
+    // Новый переключатель стилей GhastlyStore: MD3 (по умолчанию) и Liquid Glass.
+    var ghastlyUiStyle by mutableStateOf(LocalPrefs.ghastlyUiStyle(context))
+    var ghastlyRefraction by mutableStateOf(LocalPrefs.ghastlyRefraction(context))
     /** Растёт при смене темы/палитры: шторка настроек сбрасывает вложенные модалки. */
     var appearanceRevision by mutableIntStateOf(0)
         private set
@@ -1574,6 +1577,24 @@ class StoreState(
         LocalPrefs.setUiStyle(context, value)
         appearanceRevision += 1
         toast("Стиль интерфейса: ${value.label}")
+    }
+
+    /** Мгновенное переключение MD3 <-> Liquid Glass без перезапуска. */
+    fun selectGhastlyUiStyle(value: GhastlyUiStyle) {
+        resetTransientModalsBeforeThemeChange()
+        ghastlyUiStyle = value
+        LocalPrefs.setGhastlyUiStyle(context, value)
+        appearanceRevision += 1
+        toast("Стиль: ${value.label}")
+    }
+
+    /** Смена показателя преломления линзы Liquid Glass. */
+    fun selectGhastlyRefraction(value: GhastlyRefractionPreset) {
+        resetTransientModalsBeforeThemeChange()
+        ghastlyRefraction = value
+        LocalPrefs.setGhastlyRefraction(context, value)
+        appearanceRevision += 1
+        toast("Преломление: ${value.label} · n = ${value.n}")
     }
 
     init {
